@@ -694,6 +694,9 @@ pub struct CityTraffic {
     signal_state: Vec<u8>,
     /// Every FUN_00507EC0 call since the last `take_signal_sets`, in order: (signal, light bits), for its props.
     signal_sets: Vec<(usize, u8)>,
+    /// The signals of every controller reset by a signal event since the last `take_signal_resets` (FUN_00507D58:
+    /// each one's props' vt+0x50).
+    signal_resets: Vec<usize>,
     /// Per controller, the drawbridges FUN_00507A48 keeps at +0x30 / +0x34 (their spheres, set each frame by the
     /// caller from the props, `PropGlows::bridges`) for the hold FUN_00507AF8.
     pub bridges: Vec<Vec<(Vec3, f32)>>,
@@ -887,7 +890,7 @@ impl CityTraffic {
             .collect();
         let held = vec![false; graph.vertices.len()];
         log::info!("{city}: traffic {} pools, {} cars", models.len(), cars.len());
-        Ok(Some(CityTraffic { parts: Default::default(), bursts: Vec::new(), glass: Vec::new(), road_density: ROAD_DENSITY, radii: [VIEW_NEAR, SPAWN_RADIUS, DESPAWN_RADIUS], graph, models, density, road_area, cars, edge_occupied, road_occupied, signal_state, signal_sets, bridges: Vec::new(), controllers, held, rand, accumulator: 0.0, clock: 0.0, cursors: [0, 0], lane_cursor: 0, scripted_lane_cursor: 0, lane_changes: 0, attempts: INITIAL_ATTEMPTS, player: None, others: Vec::new(), spawn_list: Vec::new(), scan_cursor: 0, graph_frame: 0, regions: Vec::new(), list_accum: 0.0, walk_cursor: 0, walk_pass: 0, scripted: Vec::new(), scripted_cursors: [0, 0], ambient_slots: Vec::new(), touched: Vec::new(), city: city.to_owned() }))
+        Ok(Some(CityTraffic { parts: Default::default(), bursts: Vec::new(), glass: Vec::new(), road_density: ROAD_DENSITY, radii: [VIEW_NEAR, SPAWN_RADIUS, DESPAWN_RADIUS], graph, models, density, road_area, cars, edge_occupied, road_occupied, signal_state, signal_sets, signal_resets: Vec::new(), bridges: Vec::new(), controllers, held, rand, accumulator: 0.0, clock: 0.0, cursors: [0, 0], lane_cursor: 0, scripted_lane_cursor: 0, lane_changes: 0, attempts: INITIAL_ATTEMPTS, player: None, others: Vec::new(), spawn_list: Vec::new(), scan_cursor: 0, graph_frame: 0, regions: Vec::new(), list_accum: 0.0, walk_cursor: 0, walk_pass: 0, scripted: Vec::new(), scripted_cursors: [0, 0], ambient_slots: Vec::new(), touched: Vec::new(), city: city.to_owned() }))
     }
 
     /// Runs the traffic at the game's frame rate around `focus` (the player car or camera); `player` is the player
@@ -1060,6 +1063,7 @@ impl CityTraffic {
         for &s in &sig {
             self.signal_state[s] = GREEN;
             self.signal_sets.push((s, GREEN));
+            self.signal_resets.push(s);
         }
         if mode == 0 && group {
             let pos = sig.iter().position(|&s| s as i32 == approach).unwrap_or(n);
@@ -2413,6 +2417,11 @@ impl CityTraffic {
     /// The signal writes (FUN_00507EC0: signal, light bits) since the last call, in order.
     pub fn take_signal_sets(&mut self) -> Vec<(usize, u8)> {
         std::mem::take(&mut self.signal_sets)
+    }
+
+    /// The signals whose props are handed back to the level (FUN_00507D58) since the last call.
+    pub fn take_signal_resets(&mut self) -> Vec<usize> {
+        std::mem::take(&mut self.signal_resets)
     }
 
     /// The active cars' slots (stable while a car lives, as the game's object pointers) and positions.
@@ -3865,6 +3874,8 @@ va_odessey_sh	5	1").unwrap();
         t.force_signal(k, sig[2] as i32, -1.0, 0);
         let states = |t: &CityTraffic| sig.iter().map(|&s| t.signal_state[s as usize]).collect::<Vec<_>>();
         assert_eq!(states(&t), vec![RED, RED, GREEN, GREEN]);
+        assert_eq!(t.take_signal_resets(), sig.iter().map(|&s| s as usize).collect::<Vec<_>>(), "FUN_00507D58 on each signal");
+        assert!(t.take_signal_resets().is_empty());
         for _ in 0..600 {
             t.update_signals(STEP);
         }

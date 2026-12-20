@@ -396,8 +396,8 @@ fn strip(t: &Trail, table: &[f32; 256]) -> [StripVertex; 2 * POINTS] {
         let rgb = |c: f32| ((byte(c) & 0xFE) >> 1) as f32 / 128.0;
         let color = [rgb(p.rgba[0]), rgb(p.rgba[1]), rgb(p.rgba[2]), ((a + 1) >> 1) as f32 / 128.0];
         let s = p.side * HALF_WIDTH;
-        out[2 * k] = StripVertex { ndc: [p.ndc[0] + s.x, p.ndc[1] + s.y], uv: [u, (t.row + 1.5) / size], color };
-        out[2 * k + 1] = StripVertex { ndc: [p.ndc[0] - s.x, p.ndc[1] - s.y], uv: [u, (t.row - 0.5) / size], color };
+        out[2 * k] = StripVertex { ndc: [p.ndc[0] + s.x, p.ndc[1] + s.y, p.depth + s.z], uv: [u, (t.row + 1.5) / size], color };
+        out[2 * k + 1] = StripVertex { ndc: [p.ndc[0] - s.x, p.ndc[1] - s.y, p.depth - s.z], uv: [u, (t.row - 0.5) / size], color };
     }
     out
 }
@@ -530,7 +530,7 @@ mod tests {
         let s = strip(&t, &alpha_table());
         // Ring index 30 first: u = 30.5 / 64, v = (2 + 1.5) / 64 and (2 − 0.5) / 64.
         assert_eq!((s[0].uv, s[1].uv), ([30.5 / 64.0, 3.5 / 64.0], [30.5 / 64.0, 1.5 / 64.0]));
-        assert_eq!((s[0].ndc, s[1].ndc), ([0.0, 0.025], [0.0, -0.025]));
+        assert_eq!((s[0].ndc, s[1].ndc), ([0.0, 0.025, -10.0], [0.0, -0.025, -10.0]));
         // RGB 255 → 0xFE >> 1 = 127; alpha table[255] = 1 → 255 → (255 + 1) >> 1 = 128.
         assert_eq!(s[0].color, [127.0 / 128.0, 127.0 / 128.0, 127.0 / 128.0, 1.0]);
         // Then index 31 and 0 (reset: alpha 0).

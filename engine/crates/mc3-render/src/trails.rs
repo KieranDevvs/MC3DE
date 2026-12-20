@@ -6,7 +6,7 @@
 //! strip's alpha, so a streak is only drawn over the samples where the light was visible (FUN_001D0878).
 //!
 //! The port tests the mark against the scene's depth in the copy pass (`trails.wgsl`): the quads face the camera, so
-//! their depth at the point's pixel is the moved point's own (GU-142).
+//! their depth at the point's pixels is the moved point's own.
 
 use bytemuck::{Pod, Zeroable};
 
@@ -30,11 +30,11 @@ pub struct Sample {
     pub marked: bool,
 }
 
-/// A strip vertex: the orthographic camera's −1..1 position, the `led` UV and the vertex colour (PS2 scale, 0x80 = 1).
+/// A strip vertex: the orthographic camera's −1..1 position and the z it clips (seen between −0.01 and −1000), the `led` UV and the vertex colour (PS2 scale, 0x80 = 1).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
 pub struct StripVertex {
-    pub ndc: [f32; 2],
+    pub ndc: [f32; 3],
     pub uv: [f32; 2],
     pub color: [f32; 4],
 }
@@ -155,7 +155,7 @@ impl TrailPipelines {
                 buffers: &[Some(wgpu::VertexBufferLayout {
                     array_stride: std::mem::size_of::<StripVertex>() as u64,
                     step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Float32x4],
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32x4],
                 })],
             },
             primitive: strip_primitive,
@@ -188,8 +188,9 @@ impl TrailPipelines {
                 view_formats: &[],
             })
             .create_view(&Default::default());
-        // Bilinear and clamped, as the engine's other work targets (GU-142).
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor { mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, ..Default::default() });
+        // The target class FUN_002B9070 (texture dictionary vt+0x14 FUN_002B9CC8): TEX1 0x121 (bilinear), CLAMP 0
+        // (repeat), so the first row's strip reaches the never-written last row.
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor { address_mode_u: wgpu::AddressMode::Repeat, address_mode_v: wgpu::AddressMode::Repeat, mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, ..Default::default() });
         let strip_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("trails strip"),
             layout: &strip_layout,

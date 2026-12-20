@@ -230,7 +230,7 @@ pub fn drawn(pool: &mut SharedPool, fx: &Effects, class: u8, rows: &Rows, origin
 }
 
 /// A sound record as the props' sound events carry it.
-fn sound_def(slot: u8, s: &mc3_assets::prop::PropSound) -> crate::props::SoundDef {
+pub fn sound_def(slot: u8, s: &mc3_assets::prop::PropSound) -> crate::props::SoundDef {
     crate::props::SoundDef { slot, name: s.name.clone(), volume: s.volume, threshold: s.threshold, near: s.near, far: s.far, exponent: s.exponent }
 }
 
@@ -338,6 +338,31 @@ mod tests {
         assert_eq!(voices(&ex, at, Vec3::new(13.0, 0.0, 0.0), fast, false).len(), 1);
         assert_eq!(voices(&ex, at, Vec3::new(10.0, 0.0, 4.5), fast, true).len(), 1);
         assert!(voices(&ex, at, Vec3::new(10.0, 0.0, 31.0), fast, true).is_empty());
+    }
+
+    /// A race prop's packed origin: the height truncated to the centimetre for a banger, the matrix's own otherwise.
+    #[test]
+    fn the_packed_origin_keeps_centimetres() {
+        let o = Vec3::new(1.234567, 12.3478, -9.876543);
+        let p = mc3_assets::prop::packed_origin(9, o);
+        assert!(p.x == o.x && p.z == o.z && (p.y - 12.34).abs() < 1e-3, "{p}");
+        assert_eq!(mc3_assets::prop::packed_origin(5, o), o);
+    }
+
+    /// The shipped props that run effects without a body (the classes 1 / 2) have no slot-3 voice in any city, while
+    /// the hydrants have theirs in the library as in the physics export.
+    #[test]
+    fn bodiless_effects_are_silent() {
+        for city in ["atlanta", "detroit", "sd"] {
+            let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/resources/prop");
+            let Ok(d) = mc3_assets::overlay::read(dir.join(format!("{city}_midnight_clear_props.pck"))) else { return };
+            let lib = mc3_assets::prop::library(&d).unwrap();
+            let fx: Vec<_> = lib.props.iter().filter(|p| p.effects.is_some()).collect();
+            assert!(fx.iter().filter(|p| matches!(p.class, 1 | 2)).all(|p| p.extras.effects.is_none()), "{city}");
+            if city == "atlanta" {
+                assert!(fx.iter().any(|p| p.class == 9 && p.extras.effects.as_ref().is_some_and(|e| e.name == "PROP_A:HYDRANT")));
+            }
+        }
     }
 
     /// The disc's whoosh records: a street light's `Impacts_2:STLIGHT_WSHBY` at 80 mph within 4 m.

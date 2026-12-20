@@ -236,6 +236,11 @@ impl PropGlows {
             .collect();
     }
 
+    /// Signal `signal`'s props, as the physics keys them (class, index in the class list).
+    pub fn signal_props(&self, signal: usize) -> impl Iterator<Item = (u32, u32)> + '_ {
+        self.signals.get(signal).into_iter().flatten().map(|&k| (self.lib.props[k].class, self.lib.props[k].index))
+    }
+
     /// FUN_0038D730(prop k, state, reset): its animation object's state (`propanim::State::set` / `reset_to`) and its
     /// lights (`propanim::set_lights`).
     pub fn set_state(&mut self, k: usize, state: usize, reset: bool) {
@@ -370,7 +375,10 @@ impl PropGlows {
 
     /// A prop made at run time (the race props): appended and filed (FUN_0038D608 → FUN_0038D0A8).
     pub fn add(&mut self, p: LitProp, split: bool) {
-        self.rest.push(None);
+        self.rest.push(match p.placement {
+            mc3_assets::prop::Placement::Fixed(m) => Some(m),
+            mc3_assets::prop::Placement::FirstLight => None,
+        });
         self.lib.props.push(p);
         self.refile(self.lib.props.len() - 1, split);
     }
@@ -385,6 +393,23 @@ impl PropGlows {
     /// as collected (FUN_0038CE88) and FUN_0038CEF0 walks none.
     pub fn clear_collected(&mut self) {
         self.last.clear();
+    }
+
+    /// The props `pick` names back at their placements, filed there with their lights (FUN_00388318: FUN_00388480, then
+    /// vt+0x54 → FUN_0038EF00). The classes 15..29 keep their animated matrix.
+    pub fn to_rest(&mut self, split: bool, pick: impl Fn((u32, u32)) -> bool) {
+        for k in 0..self.lib.props.len() {
+            let p = &self.lib.props[k];
+            let Some(rest) = self.rest[k] else { continue };
+            if (15..30).contains(&p.kind) || !pick((p.class, p.index)) || p.rows() == rest {
+                continue;
+            }
+            self.lib.props[k].placement = mc3_assets::prop::Placement::Fixed(rest);
+            self.refile(k, split);
+            for l in &mut self.lib.props[k].lights {
+                place_light(l, rest);
+            }
+        }
     }
 
     /// FUN_0038CEF0: each prop collected last time, unless its type's +0x4D is 15..29, follows its current matrix
@@ -674,6 +699,19 @@ mod tests {
         let l = pg.lib.props[0].lights[0];
         assert!(l.position.distance(Vec3::new(60.0, 3.0, 60.0)) < 1e-4);
         assert!(l.direction.distance(Vec3::X) < 1e-5);
+        // The reset (FUN_00388318) files it at its placement again, its light with it; another prop's does nothing.
+        pg.to_rest(false, |k| k == (9, 1));
+        assert_eq!(pg.lib.props[0].cell, 5);
+        pg.to_rest(false, |k| k == (9, 0));
+        assert_eq!((pg.lib.cells[4].clone(), pg.lib.cells[5].clone()), (vec![0], vec![1, 2]));
+        assert!(pg.lib.props[0].lights[0].position.distance(Vec3::new(20.0, 3.0, 60.0)) < 1e-5);
+        // A prop made at run time follows its body too.
+        let mut q = prop(200.0, 1.0);
+        (q.class, q.index, q.placement) = (u32::MAX, 3, Placement::Fixed([Vec3::X, Vec3::Y, Vec3::Z, Vec3::new(20.0, 0.0, 60.0)]));
+        pg.add(q, false);
+        pg.last = vec![3];
+        pg.follow(&std::collections::HashMap::from([((u32::MAX, 3), Mat4::from_translation(Vec3::new(40.0, 0.0, 0.0)))]), false);
+        assert!(pg.lib.cells[5].contains(&3));
     }
 
     fn flashing_def() -> LightDef {

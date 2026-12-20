@@ -79,6 +79,8 @@ pub struct PropSound {
 pub struct Extras {
     pub ambient: Option<PropSound>,
     pub whoosh: Option<PropSound>,
+    /// The slot-3 effects voice (+0x40, FUN_0038E968).
+    pub effects: Option<PropSound>,
     pub leds: bool,
     /// The type's name (+0x08): FUN_00392620 finds a signal's props by it, FUN_005082A8 the drawbridges.
     pub name: String,
@@ -158,6 +160,17 @@ pub struct Effects {
     pub flags: u32,
 }
 
+/// The origin a prop made at run time keeps beside its matrix: for the bangers (kinds 9 / 10 / 11 / 23 / 24) their
+/// vt+0x34 FUN_00387A38 packs it, y as the u16 trunc((y + 200) · 100), which its readers (FUN_0038A0B8, FUN_00388480)
+/// turn back as · 0.01 − 200; the matrix's translation for the others.
+pub fn packed_origin(kind: u8, o: Vec3) -> Vec3 {
+    if !matches!(kind, 9 | 10 | 11 | 23 | 24) {
+        return o;
+    }
+    let y = ((o.y + 200.0) * 100.0) as i32 as u16;
+    Vec3::new(o.x, y as f32 * 0.01 - 200.0, o.z)
+}
+
 impl PropType {
     /// A run-time instance of this type at `rows` (x, y, z, origin), as the race props are made (FUN_00392D48, init
     /// vt+0x34 → FUN_0038D4E8 → vt+0x64 FUN_0038F510): each light from its definition (FUN_00259938: flags 5, plus
@@ -174,7 +187,7 @@ impl PropType {
                 PlacedLight { position: x * p.x + y * p.y + z * p.z + o, direction: x * v.x + y * v.y + z * v.z, cell: -1, flags, def: *d }
             })
             .collect();
-        LitProp { placement: Placement::Fixed(rows), class, index, kind: self.kind, cell: -1, centre: self.centre, radius: self.radius, draw_distance: self.draw_distance, enabled: true, lights, effects: self.effects.clone(), origin: o, extras: self.extras.clone(), anim: None }
+        LitProp { placement: Placement::Fixed(rows), class, index, kind: self.kind, cell: -1, centre: self.centre, radius: self.radius, draw_distance: self.draw_distance, enabled: true, lights, effects: self.effects.clone(), origin: packed_origin(self.kind, o), extras: self.extras.clone(), anim: None }
     }
 }
 
@@ -286,7 +299,7 @@ fn extras(img: &Image, t: usize) -> Result<Extras> {
             light_states.push((img.u32(rec)? as i32, lights));
         }
     }
-    Ok(Extras { ambient: sound_record(img, t, 2)?, whoosh: sound_record(img, t, 4)?, leds: img.byte(t + 0x98)? != 0, name: string(img, img.u32(t + 8)?)?, light_states })
+    Ok(Extras { ambient: sound_record(img, t, 2)?, whoosh: sound_record(img, t, 4)?, effects: sound_record(img, t, 3)?, leds: img.byte(t + 0x98)? != 0, name: string(img, img.u32(t + 8)?)?, light_states })
 }
 
 /// A zero-terminated string at pointer `p` (empty for a null pointer).

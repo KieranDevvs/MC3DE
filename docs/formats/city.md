@@ -935,8 +935,10 @@ side vector, colour halved with the alpha DAT_00694700[a] · (1 − clamp((depth
 the orthographic camera. So a streak is only drawn over the samples where the light was in front of the scene.
 The point's depth is −clip z of the GL projection (FUN_005311F0), the side vector the normalised step (Δx, Δy,
 Δdepth) × (x, y, depth − 10), normalised and turned to y ≥ 0. The `led` clear is the white texture's sprite with
-colour 0x00FFFFFF (RGB 0xFE, alpha 0); the copies write alpha only. Ported (`lighttrail.rs`, `mc3_render::trails`;
-interims in GU-142).
+colour 0x00FFFFFF (RGB 0xFE, alpha 0); the copies write alpha only. Both textures come from the dictionary's vt+0x14
+FUN_002B9CC8 → FUN_002B9070: TEX1 0x121 (bilinear), CLAMP 0 (repeat). The copy's UV is a whole texel (FUN_0052AFB0: x <<
+4), so it averages the four frame pixels around that corner, and row 0's strip reaches the empty row 63. The strip is
+clipped at the orthographic camera's near / far (FUN_00531418). Ported (`lighttrail.rs`, `mc3_render::trails`).
 
 **Breakable windows (DAT_006145F8; traced 2026-12-14).** A prop type with +0x60 (only `a_prop_breakwin_02x`, class 9,
 no mesh: +0xB4 = 0) has a window: +0x00..+0x2C a local frame (identity at (0, 1.5, 0)), +0x30 its texture
@@ -1041,7 +1043,7 @@ animation objects hold FUN_0038F7F8's values (stopped, rate 0.1, time 0, no trac
   amber) → 5, none → nothing (roadgraph.md "Traffic signals"); its callers FUN_005073F8 (the stage switch),
   FUN_00507790 / FUN_00507950 (the groups and a forced approach) and FUN_00507D58 (each signal at a controller reset
   FUN_005071B0: state 4, then each prop's vt+0x50 — FUN_00388318 for classes 9 / 10 / 23 / 24, the light prop handed
-  back to the level, FUN_0038D608 for 19 / 20, filed again); the garage doors' trigger event (vtable 0x636148,
+  back to the level (ported for a race's signal events, `Props::reset_where`), FUN_0038D608 for 19 / 20, filed again); the garage doors' trigger event (vtable 0x636148,
   race.md "Garage doors"): FUN_005A3168 state 4 (open), FUN_005A3350 state 2 (close), both without reset; and the
   trigger event kind 11 (vtable 0x636110: FUN_005A33D0 sets state 1 on the race prop FUN_003925A8(index); no shipped
   race has one). The shipped records (Atlanta): the single traffic light (class 10) lights 1 / 2 / 3 at states 2 / 3 / 4

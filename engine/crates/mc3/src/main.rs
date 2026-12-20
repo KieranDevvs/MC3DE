@@ -3303,7 +3303,8 @@ impl Game {
             battle_flag: false,
             locks_race_kind: None,
             relock: false,
-            step: 0.0,
+            // DAT_00618E20's initial value.
+            step: PHYSICS_DT,
             mediator_tune: difficulty::MediatorTune::default(),
             to_menus: false,
             race_left: false,
@@ -5271,7 +5272,7 @@ impl Game {
                 from_library.extend(self.city.instances.iter().filter(|i| i.name.contains(&key)).map(|i| mc3_assets::Instance { transform: to * i.transform, name: race_name(k, &i.name), ..i.clone() }));
                 add_body(&mut archetypes, library_physics.as_ref().map(|j| &j["archetypes"]), &b.name, li.ty.kind, k, rows, None);
                 if let Some(fx) = &li.ty.effects {
-                    self.prop_fx_race.insert(k as u32, (fx.clone(), rows[3]));
+                    self.prop_fx_race.insert(k as u32, (fx.clone(), mc3_assets::prop::packed_origin(li.ty.kind, rows[3])));
                 }
                 if n == from_library.len() {
                     log::warn!("race prop {}: library instance {key} has no mesh", b.name);
@@ -5337,7 +5338,7 @@ impl Game {
                 if let Some(t) = types.iter().find(|t| t.name.eq_ignore_ascii_case(&b.name)) {
                     add_body(&mut archetypes, physics.as_ref().map(|j| &j["archetypes"]), &b.name, t.kind, k, rows, logo);
                     if let Some(fx) = &t.effects {
-                        self.prop_fx_race.insert(k as u32, (fx.clone(), rows[3]));
+                        self.prop_fx_race.insert(k as u32, (fx.clone(), mc3_assets::prop::packed_origin(t.kind, rows[3])));
                     }
                 }
                 if let Some(t) = types.iter().find(|t| t.name.eq_ignore_ascii_case(&b.name))
@@ -5602,7 +5603,7 @@ impl Game {
         // them, `Car::collide`), and its sparks at a hit ≥ 0.9.
         if kind == powerups::SHIELD {
             let (impact, contact) = self.racer_car_ref(i).and_then(|c| c.health.as_ref()).map_or((0.0, Vec3::ZERO), |h| (h.last_impact, h.last_contact));
-            if self.shield.tick(self.frame_dt, self.clock, impact, contact)
+            if self.shield.tick(self.step, self.clock, impact, contact)
                 && let Some(pose) = self.world.as_ref().and_then(|w| self.racer_car_ref(i).map(|c| c.pose(w)))
             {
                 // 0x2F4060: FUN_001D5410(3, −100000, 0.25, 100) at the contact point through the car's matrix, moving
@@ -7009,6 +7010,9 @@ impl Game {
         let Some(world) = &mut self.world else { return };
         for p in [&mut self.props, &mut self.race_props].into_iter().flatten() {
             p.reset_all(world);
+        }
+        if let Some((pg, _)) = &mut self.prop_glows {
+            pg.to_rest(!self.local_controls.is_empty(), |_| true);
         }
     }
 
@@ -10494,73 +10498,30 @@ impl Game {
             self.debris_layer = self.debris_texture.as_ref().map(|(w, h, rgba)| {
                 renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::AlphaTest, 5.0 / 128.0, *w, *h, rgba)
             });
-            self.fog_layers = self.fog_texture.as_ref().map(|(w, h, rgba)| {
-                (
-                    renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba),
-                    renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *w, *h, rgba),
-                )
-            });
-            // The shared particle pool's two lists (FUN_001F3170: FUN_0052ECB8(0) then preset 2) on the same sheet.
-            self.shared_pool_layers = self.debris_texture.as_ref().map(|(w, h, rgba)| {
-                (
-                    renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba),
-                    renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *w, *h, rgba),
-                )
-            });
-            // The breakable windows (FUN_001C2FC0's state: ZTST GEQUAL, z write, fog, ATST GEQUAL AREF 100 with AFAIL
-            // RGB only): the pane and the shards on the window texture, the shards' second pass on the renderer's
-            // white texture, and the glass burst (BlendSet 0) on `fx_ambient_glass`.
-            self.window_layers = match (&self.window_texture, &self.window_glass_texture) {
-                (Some((w, h, rgba)), Some((gw, gh, glass))) => Some([
-                    renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::WindowPane, breakwin::ALPHA_REF, *w, *h, rgba),
-                    renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::WindowShard, breakwin::ALPHA_REF, *w, *h, rgba),
-                    renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::WindowSheen, 0.0, 1, 1, &[255, 255, 255, 255]),
-                    renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *gw, *gh, glass),
-                ]),
-                _ => None,
-            };
-            // The tyre particles: normal blend on the city's shared particle sheet (the debris texture).
-            self.wheel_fx_layer = match (&self.wheel_fx, &self.debris_texture) {
-                (Some(_), Some((w, h, rgba))) => Some(renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba)),
-                _ => None,
-            };
-            // The wakes' `waterTrail` (BlendSet 0) on `fx_trailparticle`.
-            self.water_trail_layer = self.water_trail_texture.as_ref().map(|(w, h, rgba)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba));
-            // The smoke has BlendSet 0 (FUN_0052ECB8(0): (Cs − Cd)·As + Cd).
-            self.exhaust_smoke_layer = self.exhaust_texture.as_ref().map(|(w, h, rgba)| {
-                renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba)
-            });
-            // FUN_00566EC8: FUN_0052ECB8(2, 0x80), Cs·As + Cd, no depth write.
-            self.trail_layer = self.trail_texture.as_ref().map(|(w, h, rgba)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *w, *h, rgba));
-            // BlendSet 0: (Cs − Cd)·As + Cd.
-            self.body_bit_layer = self.body_bit_texture.as_ref().map(|(w, h, rgba)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba));
-            self.tyre_smoke_layer = self.tyre_smoke_texture.as_ref().map(|(w, h, rgba)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba));
-            // roarPtx: BlendSet 0 on the same `fx_smoke_particle`.
-            self.roar_smoke_layer = self.tyre_smoke_texture.as_ref().filter(|_| self.roar_smoke.is_some()).map(|(w, h, rgba)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba));
-            self.glass_layer = self.glass_texture.as_ref().map(|(w, h, rgba)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba));
-            // FUN_001D5B08: FUN_0052ECB8(2, 0x80), Cs·As + Cd.
-            // FUN_00453440: blend preset 0 ((Cs − Cd)·As + Cd), no depth write.
-            self.track_layer = self.track_texture.as_ref().map(|(w, h, rgba)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba));
-            self.spark_layer = self.spark_texture.as_ref().map(|(w, h, rgba)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *w, *h, rgba));
-            // FUN_001C2700: fog off, ZTST GEQUAL, no z write; the fireball under FUN_0052ECB8(0, 0x80) normal blend,
-            // the flare (`fx_hlight_glow`) under FUN_0052ECB8(2, 0x80) additive.
-            self.explosion_layers = match (&self.explosion_texture, self.glow_textures.first()) {
-                (Some((w, h, rgba)), Some((gw, gh, glow))) => Some((
-                    renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba),
-                    renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *gw, *gh, glow),
-                )),
-                _ => None,
-            };
-            self.exhaust_layer = self.exhaust_texture.as_ref().map(|(w, h, rgba)| {
-                // BlendSet 2 → FUN_0052ECB8(2): Cs·As + Cd.
-                renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *w, *h, rgba)
-            });
+            // The layers are registered in the view draw's order (FUN_005116C0). Before the frame-buffer glow: the scene
+            // loop's (the papers above, the cars' neon and trails), the tyre tracks right after it (FUN_00257A78,
+            // 0x257B78), the windows (0x511BCC), then the race's markers (its vt+0x118, 0x511BF4).
             self.neon_layers = (self.neon_textures.len() == 2).then(|| {
                 // FUN_002FFD08 draws with FUN_0052ECB8(2, 0x80): GS ALPHA 0x48, Cs·As + Cd (additive).
                 let mut l = |t: &(u32, u32, Vec<u8>)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, t.0, t.1, &t.2);
                 let a = l(&self.neon_textures[0]);
                 (a, l(&self.neon_textures[1]))
             });
+            // FUN_00566EC8: FUN_0052ECB8(2, 0x80), Cs·As + Cd, no depth write.
+            self.trail_layer = self.trail_texture.as_ref().map(|(w, h, rgba)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *w, *h, rgba));
+            // FUN_00453440: blend preset 0 ((Cs − Cd)·As + Cd), no depth write.
+            self.track_layer = self.track_texture.as_ref().map(|(w, h, rgba)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba));
+            // The breakable windows (FUN_001C2FC0's state: ZTST GEQUAL, z write, fog, ATST GEQUAL AREF 100 with AFAIL
+            // RGB only): the pane and the shards on the window texture, the shards' second pass on the renderer's
+            // white texture.
+            let panes = match (&self.window_texture, &self.window_glass_texture) {
+                (Some((w, h, rgba)), Some(_)) => Some([
+                    renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::WindowPane, breakwin::ALPHA_REF, *w, *h, rgba),
+                    renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::WindowShard, breakwin::ALPHA_REF, *w, *h, rgba),
+                    renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::WindowSheen, 0.0, 1, 1, &[255, 255, 255, 255]),
+                ]),
+                _ => None,
+            };
             self.marker_layer = (!self.marker_parts.is_empty()).then(|| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, 1, 1, &[255, 255, 255, 255]));
             self.ctf_layers = (self.ctf.is_some() || self.editor.is_some()).then(|| {
                 let white = [255, 255, 255, 255];
@@ -10571,6 +10532,16 @@ impl Game {
                 let l = renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *w, *h, rgba);
                 renderer.set_reflection(l, true);
                 l
+            });
+            // After it: the particle fog (0x511C30), the glow lists (0x511C38), the birth-rule systems (FUN_00452460,
+            // 0x511C68: the wheels'), then the particle library DAT_00614704's list (FUN_001D9558, 0x511C74) in the order
+            // of its registration: the props' pool (0x39274C), the windows' glass (0x1C2DA0), the traffic's smoke, glass
+            // and body chunks (0x22D2F4..), the shockwave's smoke (0x1C05D8) and each car's effects (FUN_002ECDE8).
+            self.fog_layers = self.fog_texture.as_ref().map(|(w, h, rgba)| {
+                (
+                    renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba),
+                    renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *w, *h, rgba),
+                )
             });
             // FUN_00252520's sprite state FUN_0052ECB8(2, 0x80): Cs·As + Cd.
             self.prop_glow_layers = (self.glow_textures.len() == 4).then(|| {
@@ -10583,6 +10554,40 @@ impl Game {
                 let a = l(&self.glow_textures[0]);
                 (a, l(&self.glow_textures[1]))
             });
+            // The tyre particles: normal blend on the city's shared particle sheet (the debris texture).
+            self.wheel_fx_layer = match (&self.wheel_fx, &self.debris_texture) {
+                (Some(_), Some((w, h, rgba))) => Some(renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba)),
+                _ => None,
+            };
+            // The shared particle pool's two lists (FUN_001F3170: FUN_0052ECB8(0) then preset 2) on the same sheet.
+            self.shared_pool_layers = self.debris_texture.as_ref().map(|(w, h, rgba)| {
+                (
+                    renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba),
+                    renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *w, *h, rgba),
+                )
+            });
+            // Their glass burst (BlendSet 0 on `fx_ambient_glass`), an emitter of the library (0x1C2DA0).
+            self.window_layers = match (panes, &self.window_glass_texture) {
+                (Some([a, b, c]), Some((gw, gh, glass))) => Some([a, b, c, renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *gw, *gh, glass)]),
+                _ => None,
+            };
+            self.tyre_smoke_layer = self.tyre_smoke_texture.as_ref().map(|(w, h, rgba)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba));
+            self.glass_layer = self.glass_texture.as_ref().map(|(w, h, rgba)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba));
+            // BlendSet 0: (Cs − Cd)·As + Cd.
+            self.body_bit_layer = self.body_bit_texture.as_ref().map(|(w, h, rgba)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba));
+            // roarPtx: BlendSet 0 on the same `fx_smoke_particle`.
+            self.roar_smoke_layer = self.tyre_smoke_texture.as_ref().filter(|_| self.roar_smoke.is_some()).map(|(w, h, rgba)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba));
+            // The wakes' `waterTrail` (BlendSet 0) on `fx_trailparticle`.
+            self.water_trail_layer = self.water_trail_texture.as_ref().map(|(w, h, rgba)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba));
+            // The smoke has BlendSet 0 (FUN_0052ECB8(0): (Cs − Cd)·As + Cd).
+            self.exhaust_smoke_layer = self.exhaust_texture.as_ref().map(|(w, h, rgba)| {
+                renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba)
+            });
+            self.exhaust_layer = self.exhaust_texture.as_ref().map(|(w, h, rgba)| {
+                // BlendSet 2 → FUN_0052ECB8(2): Cs·As + Cd.
+                renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *w, *h, rgba)
+            });
+            // Then the rain and snow (0x511C9C / 0x511CC0), the explosions (0x511CE0) and the sparks (0x511CE8).
             // FUN_00564DF0: FUN_0052ECB8(0, 0x80) normal blend, ZTST GEQUAL, no z write.
             // FUN_00568BF0: lighting, z write and fog off, FUN_0052ECB8(0, 0x80) normal blend (the depth test as the
             // rain's draw left it). The splashes are fogged: the glow lists' draw before them (FUN_001D9558) turns fog
@@ -10595,6 +10600,17 @@ impl Game {
                     self.weather_layers.push((splashes, falling));
                 }
             }
+            // FUN_001C2700: fog off, ZTST GEQUAL, no z write; the fireball under FUN_0052ECB8(0, 0x80) normal blend,
+            // the flare (`fx_hlight_glow`) under FUN_0052ECB8(2, 0x80) additive.
+            self.explosion_layers = match (&self.explosion_texture, self.glow_textures.first()) {
+                (Some((w, h, rgba)), Some((gw, gh, glow))) => Some((
+                    renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba),
+                    renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *gw, *gh, glow),
+                )),
+                _ => None,
+            };
+            // FUN_001D5B08: FUN_0052ECB8(2, 0x80), Cs·As + Cd.
+            self.spark_layer = self.spark_texture.as_ref().map(|(w, h, rgba)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *w, *h, rgba));
             // The pickups: the glow FUN_0052ECB8(2) additive; the icon, the bubble and the fan after FUN_00553D70's
             // FUN_0052ECB8(0) normal blend.
             self.pickup_layers = self
@@ -10609,14 +10625,16 @@ impl Game {
             if !self.pickup_textures.is_empty() {
                 self.pickup_layers.push(Some(renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, 1, 1, &[255, 255, 255, 255])));
             }
-            // The view draw's calls after the frame-buffer glow (FUN_001CD4B0 at 0x511C18): the particle fog
-            // (FUN_001D38B0 → FUN_001D3FC8, 0x511C30), the glow lists (FUN_00252520, 0x511C38), the sparks
-            // (FUN_001D5B08, 0x511CE8) and the race's vt+0xA8 (0x511D68: the pickups); the rain (FUN_00564DF0, 0x511C9C)
-            // comes between the glow lists and the sparks.
+            // The calls after the frame-buffer glow (FUN_001CD4B0 at 0x511C18), down to the race's vt+0xA8 (0x511D68: the
+            // pickups).
             let after: Vec<mc3_render::DynLayerId> = [self.fog_layers.map(|(a, b)| [a, b]), self.prop_glow_layers.map(|(a, b)| [a, b]), self.glow_layers.map(|(a, b)| [a, b])]
                 .into_iter()
                 .flatten()
                 .flatten()
+                .chain(self.wheel_fx_layer)
+                .chain(self.shared_pool_layers.into_iter().flat_map(|(a, b)| [a, b]))
+                .chain(self.window_layers.map(|l| l[3]))
+                .chain([self.tyre_smoke_layer, self.glass_layer, self.body_bit_layer, self.roar_smoke_layer, self.water_trail_layer, self.exhaust_smoke_layer, self.exhaust_layer].into_iter().flatten())
                 .chain(self.weather_layers.iter().flat_map(|&(a, b)| std::iter::once(a).chain(b)))
                 .chain(self.explosion_layers.into_iter().flat_map(|(a, b)| [a, b]))
                 .chain(self.spark_layer)
@@ -10733,7 +10751,7 @@ impl Game {
                 }
             };
             let probe = |a: Vec3, b: Vec3| world.and_then(|w| w.surface_probe(a, b));
-            let dt = self.frame_dt;
+            let dt = self.step;
             let mut wind = rain::WIND.lock().unwrap_or_else(|e| e.into_inner());
             let r = &mut self.rain[i];
             r.update(dt, rain::CameraRows { back, position: eye }, frame_z, speed, players as i32, probe, &mut sound::GameRand::shared(), &mut wind);
@@ -10788,9 +10806,22 @@ impl Game {
         // (FUN_0038CE88: in the last collection), then vt+0x44 for the class lists 15..28 (the animations,
         // `PropGlows::animate`); the rest of their vt+0x44 (FUN_0038D9C0) runs below with the collected props'.
         let mut animated_ran = Vec::new();
+        // Paused (FUN_001A3A50) App_UpdateWorld leaves at 0x1A387C, before FUN_00392190: no animations and, below, no
+        // effects, voices or new trail points.
+        let props_run = !(self.hud_paused || self.replay_frozen);
+        if let (true, Some((pg, _)), Some(w), Some(c)) = (props_run, &mut self.prop_glows, &self.world, &self.car) {
+            let car = c.pose(w).w_axis.truncate();
+            self.light_trails.sweep(|k| pg.was_collected(k));
+            let (ran, moves) = pg.animate(self.step, car, 1 + self.local_controls.len(), !self.local_controls.is_empty());
+            animated_ran = ran;
+            if let Some(props) = &mut self.props {
+                props.set_animated(moves);
+            }
+        }
         // The signals' prop states (FUN_00507EC0 → FUN_0038D730, from the traffic's steps, in order): the light props'
         // lamps and the crossing gates' and drawbridges' tracks; the props are found at the first frame (FUN_00392620).
-        // The drawbridges' spheres go back to the signal hold (FUN_00507A48 / FUN_00507AF8).
+        // The drawbridges' spheres go back to the signal hold (FUN_00507A48 / FUN_00507AF8). After the
+        // animations, as App_UpdateWorld runs the graph's update FUN_00502CD0 (0x1A3978) after FUN_00392190 (0x1A38E4).
         if let (Some((pg, _)), Some(traffic)) = (&mut self.prop_glows, &mut self.traffic) {
             if pg.signals.len() != traffic.graph.signals.len() {
                 pg.bind_signals(&traffic.graph.signals);
@@ -10799,16 +10830,12 @@ impl Game {
             for (signal, bits) in traffic.take_signal_sets() {
                 pg.set_signal(signal, bits);
             }
-            traffic.bridges = traffic.graph.controllers.iter().map(|c| pg.bridges(&c.signals)).collect();
-        }
-        if let (Some((pg, _)), Some(w), Some(c)) = (&mut self.prop_glows, &self.world, &self.car) {
-            let car = c.pose(w).w_axis.truncate();
-            self.light_trails.sweep(|k| pg.was_collected(k));
-            let (ran, moves) = pg.animate(self.frame_dt, car, 1 + self.local_controls.len(), !self.local_controls.is_empty());
-            animated_ran = ran;
-            if let Some(props) = &mut self.props {
-                props.set_animated(moves);
+            let back: Vec<(u32, u32)> = traffic.take_signal_resets().into_iter().flat_map(|s| pg.signal_props(s).collect::<Vec<_>>()).collect();
+            if let (false, Some(props), Some(world)) = (back.is_empty(), &mut self.props, &mut self.world) {
+                props.reset_where(world, |k| back.contains(&k));
+                pg.to_rest(!self.local_controls.is_empty(), |k| back.contains(&k));
             }
+            traffic.bridges = traffic.graph.controllers.iter().map(|c| pg.bridges(&c.signals)).collect();
         }
         // The animation objects' voices (+0x44), each its own (source 3, keyed by the prop).
         if let Some((pg, _)) = &mut self.prop_glows {
@@ -11221,7 +11248,7 @@ impl Game {
             let trail_eye = view.inverse().w_axis.truncate();
             let trail_depth = |c: Vec3, r: f32| sphere_in_frustum(&trail_vp, c, r).then(|| -view.transform_point3(c).z);
             let trail_occ = |c: Vec3, r: f32| self.occluder_view.occluded(c, r);
-            for k in ran {
+            for k in ran.into_iter().filter(|_| props_run) {
                 let lp = &pg.lib.props[k];
                 let source = if lp.class == u32::MAX { 1 } else { 0 };
                 self.prop_sounds.extend(propfx::voices(&lp.extras, lp.rows()[3], hearer, speed, self.local_controls.is_empty()).into_iter().map(|e| (2, e)));
@@ -11236,19 +11263,23 @@ impl Game {
                 let moving = |at: Vec3| run.map_or(Vec3::ZERO, |r| r.linvel + r.angvel.cross(at - r.com));
                 let velocity: &dyn Fn(Vec3) -> Vec3 = if run.is_some() { &moving } else { &still };
                 let mut out = propfx::Requests::default();
-                propfx::drawn(&mut self.shared_pool, fx, class, &rows, lp.origin, velocity, self.frame_dt, light, players, &mut out, &mut rand);
+                propfx::drawn(&mut self.shared_pool, fx, class, &rows, lp.origin, velocity, self.step, light, players, &mut out, &mut rand);
                 if let Some(r) = run.filter(|_| !matches!(class, 1 | 2)) {
                     let state = propfx::Running { since: r.since, point_velocity: velocity };
-                    propfx::active(&mut self.shared_pool, fx, &rows, lp.origin, &state, self.clock, self.frame_dt, light, players, &mut out, &mut rand);
+                    propfx::active(&mut self.shared_pool, fx, &rows, lp.origin, &state, self.clock, self.step, light, players, &mut out, &mut rand);
                 }
                 let bodies = if source == 1 { &self.race_props } else { &self.props };
-                let (ty, voice) = bodies.as_ref().and_then(|b| b.fx_voice((lp.class, lp.index))).map_or((usize::MAX, None), |(t, d)| (t, Some(d)));
+                // A type without a body (the classes 1 / 2) has its voice from the library's record.
+                let (source, ty, voice) = match bodies.as_ref().and_then(|b| b.fx_voice((lp.class, lp.index))) {
+                    Some((t, d)) => (source, t, Some(d)),
+                    None => (2, std::sync::Arc::as_ptr(&lp.extras) as usize, lp.extras.effects.as_ref().map(|s| propfx::sound_def(3, s))),
+                };
                 let mut sounds = Vec::new();
                 propfx::apply(out, &mut self.sparks, self.debris.as_mut().map(|d| &mut d.papers), ty, voice.as_ref(), &mut sounds, &mut rand);
                 self.prop_sounds.extend(sounds.into_iter().map(|e| (source, e)));
             }
             // FUN_001D0190, after FUN_00392190 in App_UpdateWorld: the trails fade by the frame time DAT_00618E54.
-            self.light_trails.update(self.frame_dt, std::mem::take(&mut self.camera_cut));
+            self.light_trails.update(self.frame_dt.clamp(1e-4, 1.0 / 25.0), std::mem::take(&mut self.camera_cut));
             let vp = proj * view;
             let occ = &self.occluder_view;
             let v = propglow::View {
@@ -11332,7 +11363,7 @@ impl Game {
         if let Some((normal, additive)) = self.shared_pool_layers {
             let inv = view.inverse();
             let (right, up) = (inv.x_axis.truncate(), inv.y_axis.truncate());
-            let (n, a) = self.shared_pool.sprites(self.frame_dt);
+            let (n, a) = self.shared_pool.sprites(self.step);
             renderer.set_dynamic_triangles(device, normal, &propfx::triangles(&n, right, up));
             renderer.set_dynamic_triangles(device, additive, &propfx::triangles(&a, right, up));
         }
@@ -11350,14 +11381,14 @@ impl Game {
             let occ = &self.occluder_view;
             // FUN_00531B68 (the sphere in the view, its depth at most 220) and FUN_0039E8E0 (not occluded).
             let visible = |c: Vec3, r: f32| (view * c.extend(1.0)).z.abs() <= 220.0 && sphere_in_frustum(&vp, c, r) && !occ.occluded(c, r);
-            let d = w.draw(self.clock, self.frame_dt, visible, &mut sound::GameRand::shared());
+            let d = w.draw(self.clock, self.step, visible, &mut sound::GameRand::shared());
             renderer.set_dynamic_triangles(device, pane, &d.panes);
             renderer.set_dynamic_triangles(device, shard, &d.shards);
             renderer.set_dynamic_triangles(device, sheen, &d.sheen);
             let inv = view.inverse();
             let mut tris = Vec::new();
             if let Some(e) = &w.emitter {
-                exhaust::billboards(&e.sprites(self.frame_dt), inv.x_axis.truncate(), inv.y_axis.truncate(), 1, 1, &mut tris);
+                exhaust::billboards(&e.sprites(self.step), inv.x_axis.truncate(), inv.y_axis.truncate(), 1, 1, &mut tris);
             }
             renderer.set_dynamic_triangles(device, glass, &tris);
         }
@@ -11436,7 +11467,7 @@ impl Game {
         if let (Some(layer), Some(g)) = (self.tyre_smoke_layer, &self.tyre_smoke) {
             let inv = view.inverse();
             let mut tris = Vec::new();
-            exhaust::billboards(&g.sprites(self.frame_dt), inv.x_axis.truncate(), inv.y_axis.truncate(), 1, 1, &mut tris);
+            exhaust::billboards(&g.sprites(self.step), inv.x_axis.truncate(), inv.y_axis.truncate(), 1, 1, &mut tris);
             renderer.set_dynamic_triangles(device, layer, &tris);
         }
         // The Disruptor's overlay (FUN_001C70E0): while the player's Disruptor runs (`screen_effects`); the view's angle
@@ -11445,7 +11476,7 @@ impl Game {
         if let Some(layer) = self.disruptor_layer {
             let quads: Vec<mc3_render::DynQuad> = if self.disruptor.on && self.screen_effects() {
                 let fov = (2.0 * (1.0 / proj.y_axis.y).atan()).to_degrees();
-                self.disruptor.quads(view.inverse(), fov, self.frame_dt).iter().map(|q| mc3_render::DynQuad { corners: q.corners, uv: q.uv, color: q.color }).collect()
+                self.disruptor.quads(view.inverse(), fov, self.step).iter().map(|q| mc3_render::DynQuad { corners: q.corners, uv: q.uv, color: q.color }).collect()
             } else {
                 Vec::new()
             };
@@ -11457,7 +11488,7 @@ impl Game {
             renderer.set_visible(id, on);
             if on && let Some((scene, _)) = &self.shield_models {
                 let fov = (2.0 * (1.0 / proj.y_axis.y).atan()).to_degrees();
-                let at = self.disruptor.sphere(view.inverse(), fov, self.frame_dt);
+                let at = self.disruptor.sphere(view.inverse(), fov, self.step);
                 let m: Vec<glam::Mat4> = scene.instances.iter().map(|i| at * i.transform).collect();
                 renderer.set_instances(queue, id, &m);
                 renderer.set_distort(id, Some(mc3_render::Distort { normal_scale: powerups::DisruptorOverlay::SPHERE_NORMAL_SCALE, second: [1.0, 0.0, 0.0, 1.0], color: [1.0; 4], own_texture: true, depth_write: false, ..mc3_render::Distort::CLOAK }));
@@ -11467,7 +11498,7 @@ impl Game {
         if let (Some(layer), Some(g)) = (self.roar_smoke_layer, &self.roar_smoke) {
             let inv = view.inverse();
             let mut tris = Vec::new();
-            exhaust::billboards(&g.sprites(self.frame_dt), inv.x_axis.truncate(), inv.y_axis.truncate(), 1, 1, &mut tris);
+            exhaust::billboards(&g.sprites(self.step), inv.x_axis.truncate(), inv.y_axis.truncate(), 1, 1, &mut tris);
             renderer.set_dynamic_triangles(device, layer, &tris);
         }
         // Flag 8's ring (FUN_001C0698): per live pool object, the torus at its matrix in the GS base colour 0xFFFFFF
@@ -11500,14 +11531,14 @@ impl Game {
         if let (Some(layer), Some(g)) = (self.glass_layer, &self.glass) {
             let inv = view.inverse();
             let mut tris = Vec::new();
-            exhaust::billboards(&g.sprites(self.frame_dt), inv.x_axis.truncate(), inv.y_axis.truncate(), 1, 1, &mut tris);
+            exhaust::billboards(&g.sprites(self.step), inv.x_axis.truncate(), inv.y_axis.truncate(), 1, 1, &mut tris);
             renderer.set_dynamic_triangles(device, layer, &tris);
         }
         // The traffic contact's body bits.
         if let (Some(layer), Some(g)) = (self.body_bit_layer, &self.body_bits) {
             let inv = view.inverse();
             let mut tris = Vec::new();
-            exhaust::billboards(&g.sprites(self.frame_dt), inv.x_axis.truncate(), inv.y_axis.truncate(), 1, 1, &mut tris);
+            exhaust::billboards(&g.sprites(self.step), inv.x_axis.truncate(), inv.y_axis.truncate(), 1, 1, &mut tris);
             renderer.set_dynamic_triangles(device, layer, &tris);
         }
         // The exhaust nitro sprites, facing the camera (the view's right / up rows).
@@ -11515,16 +11546,16 @@ impl Game {
             let inv = view.inverse();
             let (right, up) = (inv.x_axis.truncate(), inv.y_axis.truncate());
             let all = || self.exhaust.iter().chain(self.opponents.iter().filter_map(|o| o.exhaust.as_ref()));
-            let tris: Vec<_> = all().flat_map(|f| f.triangles(self.frame_dt, right, up)).collect();
+            let tris: Vec<_> = all().flat_map(|f| f.triangles(self.step, right, up)).collect();
             renderer.set_dynamic_triangles(device, layer, &tris);
             if let Some(smoke) = self.exhaust_smoke_layer {
-                let mut tris: Vec<_> = all().flat_map(|f| f.smoke_triangles(self.frame_dt, right, up)).collect();
+                let mut tris: Vec<_> = all().flat_map(|f| f.smoke_triangles(self.step, right, up)).collect();
                 // The water emitters (BlendSet 0, the same sheet).
                 let water = || self.water.iter().chain(self.opponents.iter().filter_map(|o| o.water.as_ref()));
-                tris.extend(water().flat_map(|w| w.triangles(self.frame_dt, right, up)));
+                tris.extend(water().flat_map(|w| w.triangles(self.step, right, up)));
                 renderer.set_dynamic_triangles(device, smoke, &tris);
                 if let Some(trail) = self.water_trail_layer {
-                    let tris: Vec<_> = water().flat_map(|w| w.wake_triangles(self.frame_dt, right, up)).collect();
+                    let tris: Vec<_> = water().flat_map(|w| w.wake_triangles(self.step, right, up)).collect();
                     renderer.set_dynamic_triangles(device, trail, &tris);
                 }
             }
@@ -11867,7 +11898,7 @@ impl Game {
                         for b in pair {
                             bolts.extend(bolt::lightning(&b));
                         }
-                        let count = powerups::ShotDraw::spark_count(front, self.frame_dt);
+                        let count = powerups::ShotDraw::spark_count(front, self.step);
                         if self.holders.get(t).is_none_or(|h| h.active_kind() != powerups::SHIELD) && 0 < count {
                             let c = |v: glam::Vec4| v.to_array();
                             self.sparks.scatter(&mut sound::GameRand::shared(), 1.0, -10000.0, 0.25, count as usize, end, velocity + Vec3::new(0.0, 7.0, 0.0), Vec3::new(7.0, 5.0, 7.0), c(tune.lightning1), c(tune.lightning2), 1.0 / 60.0);
@@ -13192,7 +13223,7 @@ fn hud_input(hud: &hud::Hud, game: &Game, settings: &settings::Settings) -> Opti
     let fwd = fwd.try_normalize().unwrap_or(Vec3::Z);
     let city = game.variant.as_ref().map(|v| v.0.clone()).unwrap_or_default();
     let vehicle = game.car_path.as_deref().and_then(|c| std::path::Path::new(c).file_stem()?.to_str().map(str::to_string)).unwrap_or_default();
-    let mut input = hud::HudInput { speed: c.speed(w), position: (p.x, p.z), forward: (fwd.x, fwd.z), city, vehicle, dt: game.frame_dt, city_bounds: game.city.city_bounds, north_up: !settings.minimap_rotation, ..Default::default() };
+    let mut input = hud::HudInput { speed: c.speed(w), position: (p.x, p.z), forward: (fwd.x, fwd.z), city, vehicle, dt: game.step, city_bounds: game.city.city_bounds, north_up: !settings.minimap_rotation, ..Default::default() };
     if player == 0 {
         input.map_zoom_reset = game.map_zoom_reset.replace(false);
     }

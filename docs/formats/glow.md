@@ -47,6 +47,14 @@ which FUN_0052BDD0 turns into CLAMP 5 (clamp in both directions) and TEX1 0x120 
 FUN_001CD4E8 because the constructor sets +0xC5 (FUN_001CCFE8 otherwise); the only other writes to the object
 through DAT_0061462C store +0xD4.
 
+**The view draw's order (FUN_005116C0, traced 2026-12-20).** 0x511A90 the city draw FUN_00257A78 (the scene loop, then
+the tyre tracks), 0x511BB8 the body chunks, 0x511BCC the breakable windows, 0x511BF4 the race's vt+0x118, 0x511C18 the
+frame glow, 0x511C30 the particle fog, 0x511C38 the glow lists, 0x511C68 the birth-rule particle systems (FUN_00452460
+over the list DAT_006193D0, which FUN_00451158 joins), 0x511C74 the particle library DAT_00614704 (FUN_001D9558: up to
+256 emitters and pools in the order FUN_001D9930 / FUN_001D9980 / FUN_001D9A20 added them), 0x511C9C the rain, 0x511CC0
+the snow, 0x511CE0 the explosions, 0x511CE8 the sparks, 0x511D08 the light trails, 0x511D48 the sun, 0x511D68 the
+race's vt+0xA8. The port's dynamic layers are registered in this order.
+
 **When it runs.** The view draw FUN_005116C0 calls FUN_001CD4B0 at 0x511C18 only while the session's local player
 count (DAT_00619B10 +0x50) is 1, after the scene loop, the particle chunks (FUN_001BF960, 0x511BB8), FUN_001C2FC0
 and the race's marker draw (vt+0x118, 0x511BF4), and before the particle fog (FUN_001D38B0 → FUN_001D3FC8, 0x511C30,

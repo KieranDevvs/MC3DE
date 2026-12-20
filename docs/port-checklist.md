@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 398 / 425 items checked (94%)**
+**Progress: 399 / 425 items checked (94%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1459,55 +1459,43 @@ values below are interim placeholders that keep the engine runnable; each must b
         menus and the career cruise. Read from memory on PCSX2, not listened to; the radio stepped off with the pad was
         not tried (the same test FUN_00208090).
       - Found with it: option changes did not reach the mixer groups until the audio was built again.
-- [ ] GU-142 Prop effects interims (W-04, `propfx.rs`; opened 2026-12-14):
-      - The striking body's velocity (FUN_00388FB0: the contact list's other object, +0x0C → +0x40) is the linear
-        velocity of the first other body whose pair impulse passed the threshold (`pair_impulses` order), zero for the
-        static world.
-      - The race props' packed origin (classes 9 / 10 made by FUN_00392D48) is the banger's matrix translation, not
-        the u16 height the factory packs (+0x62 · 0.01 − 200, at most 0.01 m off).
-      - The per-frame effects run in the port's draw pass with the frame's real dt (the game's FUN_0038CEF0 runs from
-        its prop draw with DAT_00618E20), including while the race is paused.
-      - Props without a body (the class 1 / 2 users) play no slot-3 voice: the voice's sound record is read from the
-        physics export's archetypes, which hold only bodies' types.
-      - Breakable windows (`breakwin.rs`): the contact list's point (+0x2C, contact 0's second point, whose side is
-        not traced) is the activating pair's first contact point on the prop's collider; the hand-back (FUN_003889D0,
-        state 2) puts the body back at its instance's placement (the active step's pose is taken not to reach the
-        inactive object's matrix) and only the window's +0x92 = 1 archetype is activated (the trees keep GU-30's
-        never-activating interim); the immediate renderer's ATE that FUN_001C2FC0 inherits is taken as on, the
-        sheen pass writes no depth (the first pass wrote the same) and the frame alpha as the port's additive
-        pipelines do; the layers draw in the port's dynamic-layer order (not at 0x511BCC among the view draw's
-        calls); the glass emitter steps in the port's 60 Hz particle loop with the traffic glass; race props naming
-        `a_prop_breakwin_02x` get no window object (FUN_00392D48's path not traced).
-      - Light trails (`lighttrail.rs`, `mc3_render::trails`): FUN_001D0EA0's two alpha quads and the frame copy are
-        one test in the copy pass, the moved point's depth against the scene depth under the PS2 pixel's centre (the
-        quads face the camera, so their depth is the point's; a neighbour's quad covering the pixel no longer
-        overrides it, and the frame alpha is not written); the `led` target and the `backbuffer` copy are taken as
-        bilinear and clamped (their TEX1 from the texture dictionary's vt+0x14 is not traced) and the copy reads the
-        one pixel; the strip's depth (its clipping by the orthographic camera's near / far) is ignored; the camera-cut
-        reset (the player camera's +0x5C, set while the camera manager's mode is 4 after FUN_0031F088) is raised by
-        the port's cuts to the chosen camera, LOOKBACK, the results / over cinematic and the wipeout cut, not by the
-        replay's; FUN_0039C9C0's depth is the view-space depth; the update runs in the port's frame build with the
-        frame time, also while paused (the paused branch at 0x1A38A8 runs it too).
-      - Prop animation (`propanim.rs`): FUN_00392190's loop runs in the port's frame build with the frame time
-        (DAT_00618E20), before the props' instance upload; its player is the port's car (none: no loop, as with no
-        player); classes 15 / 16 keep the stepped rows (their vt+0x54 FUN_003978B8 stores them as Euler angles and
-        FUN_003977C0 rebuilds the rows, equal up to rounding); the city instances are drawn at the move from the
-        library placement, except while a body of the prop has moved or broken; the props without a state-0 track
-        are those whose type has no state-0 track (+0x64).
-      - Prop states (`propanim.rs`, `PropGlows`, `CityTraffic`, `Triggers`): the signal props are found among the
-        library's instances only (FUN_00392620 then searches the race props, manager +8, and keeps that search's
-        result, even none, when the list exists: the graph load is taken to come before the race props); the signal
-        writes of the traffic's 60 Hz steps are applied in order at the frame build, before the animations (the game
-        sets the props inside FUN_00507EC0); FUN_00507D58's vt+0x50 on each signal prop at a controller reset (the
-        load and a race's forced phase, kind 22: a knocked light prop handed back to the level, FUN_00388318) is not
-        run; the level entry's light reset is not re-applied (the packs hold its result); the hold's grid objects are
-        the traffic's pool and scripted cars, the player car and the traffic's other objects (train carriages,
-        opponents), all within the 3 × 3 cells since the bridges' radius (17.34) is below the 20 m cell; the garage
-        doors' +0xDE (the local player's car config is a garage slot's copy, FUN_003D2CF0) is taken as clear, so only
-        the session city's own door is set up, and without the career tables the `C` rule is taken to pass; the doors
-        exist only where the port runs a race (`--race`, as every trigger), their positions for the 20 m test are the
-        props' current matrix origins; the animation voices have no Doppler (flag 8), the port's voice per prop and
-        name stands for the one +0x44 voice, and a name the bank lacks plays nothing.
+- [x] GU-142 Prop effects interims (W-04, `propfx.rs`; opened 2026-12-14, closed 2026-12-20; traced in the executable,
+      no point compared with PCSX2):
+      - The striking body's velocity (FUN_00388FB0) is that of the pair's other object: the callback gets one contact
+        list per pair, so the port's first pair past the threshold is the game's.
+      - The packed origin is ported (`prop::packed_origin`: classes 9 / 10 / 11 / 23 / 24, y = u16((y + 200) · 100) ·
+        0.01 − 200, FUN_00387A38), for the library's and the race's props.
+      - The effects, animations and voices run with the game step DAT_00618E20 and not while paused: App_UpdateWorld
+        leaves at 0x1A387C before FUN_00392190 and the blasts; the light trails' update runs there too (0x1A38A8),
+        with the real frame time DAT_00618E54 (1e-4..1/25). The particles' frame time was the real one as well: fixed.
+      - A prop without a body plays its slot-3 voice from the library's record (no class 1 / 2 effect prop on the disc
+        has one).
+      - Windows: the contact's +0x2C is the point on the prop (FUN_004A3168; the queried level object is side B); the
+        hand-back runs inside the contact resolution FUN_004E9B50, before the integration, so the active pose never
+        reaches the matrix; the view draw turns ATE on (0x511AE8); no race data names `a_prop_breakwin_02x`. The panes
+        draw at 0x511BCC, after the scene loop and the tracks and before the glow; their glass burst belongs to the
+        particle library's list.
+      - Layer order (found with it): the birth-rule systems (FUN_00452460, 0x511C68: the wheels') and the particle
+        library DAT_00614704 (FUN_001D9558, 0x511C74: the props' pool, window glass, traffic smoke / glass / chunks,
+        Roar's smoke, every car's smoke, flames and water) draw after the frame glow, the fog and the glow lists, the
+        explosions before the sparks. The port drew them before the glow: the layers now follow FUN_005116C0's calls.
+        Within the library's list the port draws by kind, not car by car.
+      - Light trails: the `led` target and `backbuffer` are FUN_002B9070 textures (dictionary vt+0x14 FUN_002B9CC8):
+        TEX1 0x121 bilinear, CLAMP 0 repeat (the port clamped, which widened the first row's strip). The copy's whole-
+        texel UV therefore averages four frame pixels (ported). Each point's quads and copy run in sequence, so its own
+        quads decide; the strip is clipped at the orthographic camera's 0.01 / 1000 (ported); FUN_0039C9C0's depth is
+        the view's −z; a replay shot change moves the same camera (FUN_00509AB0 cuts only when it is not the current
+        one), so it does not reset the trails. The frame alpha the quads leave is not written: the glow has read it by
+        then and the sun's test writes its own.
+      - Prop animation: the classes 15 / 16 keep rows where the game keeps Euler angles (FUN_003978B8 / FUN_003977C0),
+        equal up to rounding.
+      - Prop states: offline the graph (FUN_005032A0 at 0x1BDD18) loads before any race's prop list (manager +8) exists,
+        so the library's search stands. The graph's update FUN_00502CD0 (0x1A3978) comes after the animations: ported,
+        the port was one frame early. A signal event (kind 22) puts the controller's knocked light props back
+        (FUN_00507D58 → FUN_00388318): ported (`Props::reset_where`). The garage doors' +0xDE and the career cruise's
+        doors were ported with GU-144.
+      - Found with it: after any prop reset the lights of a knocked prop stayed where it had fallen
+        (`PropGlows::to_rest`), and a lit race prop's lights never followed its body.
 - [x] GU-141 Bike interims (V-09; opened 2026-12-14, closed 2026-12-20; no point compared with PCSX2):
       - Settled 2026-12-20: the balance's lateral acceleration (FUN_0057BF70(0)) reads the force +0x90 with the gravity
         in it (FUN_004DADB8 integrates, clears and adds the gravity again before the car's forces), as does the cars'

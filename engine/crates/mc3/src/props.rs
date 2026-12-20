@@ -1092,8 +1092,18 @@ impl Props {
     /// static objects (classes 5 / 6 / 19 / 20, vt+0x50 FUN_0038D608 alone) never move and are left. An R* logo
     /// (FUN_00397CB8) is disabled again after the reset when collected (its bit set), which every disabled logo is.
     pub fn reset_all(&mut self, world: &mut World) {
+        self.reset_where(world, |_| true);
+    }
+
+    /// FUN_00388318 (vt+0x50 of the classes 9 / 10 / 23 / 24) on the props `pick` names: a junction's knocked lights
+    /// put back when a race's signal event resets the controller (FUN_005071B0 → FUN_00507D58).
+    pub fn reset_where(&mut self, world: &mut World, pick: impl Fn((u32, u32)) -> bool) {
         let mut kept = Vec::with_capacity(self.bodies.len());
         for mut b in std::mem::take(&mut self.bodies) {
+            if !pick(b.key) {
+                kept.push(b);
+                continue;
+            }
             if b.part {
                 world.physics.remove_body(b.handle);
                 continue;
@@ -1946,7 +1956,12 @@ mod tests {
         assert!(props.moved(&world).is_empty(), "no glow follows the parts");
         // FUN_003920C8's reset: the parts freed, the bench back at its placement, inactive, its parts hidden again.
         let part_handles: Vec<_> = props.bodies[1..].iter().map(|b| b.handle).collect();
-        props.reset_all(&mut world);
+        // Another prop's reset leaves the broken one and its parts; its own puts it back.
+        let before = props.len();
+        props.reset_where(&mut world, |k| k.1 == 9999);
+        assert_eq!(props.len(), before);
+        let key = props.bodies[0].key;
+        props.reset_where(&mut world, |k| k == key);
         assert_eq!(props.len(), 1);
         assert!(part_handles.iter().all(|h| world.physics.bodies.get(*h).is_none()));
         let b = &props.bodies[0];
