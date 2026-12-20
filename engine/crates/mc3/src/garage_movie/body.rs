@@ -19,6 +19,7 @@ pub(super) struct Catalog {
     preview: Option<(usize, u8)>,
     wheels: [Vec<Option<WheelItem>>; 2],
     pending_wheel: Option<WheelItem>,
+    bike: bool,
     fitment: crate::garage::Fitment,
     dimensions: Option<crate::garage::Fitment>,
 }
@@ -123,6 +124,11 @@ fn submenu(menu: &str) -> Option<&'static str> {
 /// The entered row of the shop's first list.
 fn top(p: &flash::Player) -> String {
     usize::try_from(p.get_global("choice1").int() - 1).map_or_else(|_| String::new(), |i| entry(p, "UpgradeTypesNames", i).text())
+}
+
+/// The Wheels menu is up. It is the only row on 27 cars, so its place is not fixed.
+pub(super) fn in_wheels(p: &flash::Player) -> bool {
+    top(p) == "Wheels"
 }
 
 fn find_kind(menu: &str, sub: i32) -> Option<usize> {
@@ -339,6 +345,7 @@ impl Catalog {
             dimensions: None,
             wheels: [WheelKind::Rim, WheelKind::Tyre].map(|kind| wheel_catalog(app, p, fitment, kind)),
             pending_wheel: None,
+            bike: car.wheel_count() == 2,
             fitment,
             parts,
             current,
@@ -347,12 +354,18 @@ impl Catalog {
         })
     }
 
+    /// The fitted model's place in `Fitment::models` (FUN_004AF280 slot 7 reads `BikeTireMdlIdx` on a bike).
+    fn model_slot(&self, kind: WheelKind) -> usize {
+        kind as usize + usize::from(self.bike && matches!(kind, WheelKind::Tyre))
+    }
+
     pub(super) fn wheel_install(&mut self, app: &mut App, p: &mut flash::Player) -> Option<i32> {
         p.set_global("gotoinstallation", Value::Int(0));
         if let Some(choice) = self.pending_wheel.take() {
             let mut fitment = self.fitment;
             let kind = choice.kind;
-            let before = std::mem::replace(&mut fitment.models[kind as usize], choice.index);
+            let before = fitment.models[self.model_slot(kind)];
+            choice.put(&mut fitment);
             let balance = apply_finish(app, p, choice.price, |body, record| {
                 body.fitment = Some(fitment);
                 record.remember_visual(kind.offset() + u16::from(choice.index / 8), 1 << (choice.index % 8));
@@ -407,7 +420,7 @@ impl Catalog {
             let enabled = matches!(id.as_str(), "Body Upgrades" | "Wheels" | "Rider" | "Exhaust_material");
             return (id, enabled);
         }
-        if p.get_global("choice1").int() == 2 {
+        if in_wheels(p) {
             let branch = p.get_global("choice2").int();
             let selected = if branch == 0 { p.get_global("selected2").int() } else { branch };
             let label = paint::entry(p, "WheelUpgradesNames", selected);
@@ -460,12 +473,12 @@ impl Catalog {
     pub(super) fn wheel_preview(&self) -> Option<crate::garage::Fitment> {
         let item = self.pending_wheel?;
         let mut fit = self.fitment;
-        fit.models[item.kind as usize] = item.index;
+        item.put(&mut fit);
         (fit != self.fitment).then_some(fit)
     }
 
     pub(super) fn preview(&mut self, app: &mut App, p: &flash::Player) {
-        let wheels = p.get_global("choice1").int() == 2;
+        let wheels = in_wheels(p);
         if p.get_global("boxisonscreen").int() == 0 {
             let branch = paint::entry(p, "WheelUpgradesNames", p.get_global("choice2").int());
             self.pending_wheel = WheelKind::parse(&branch).filter(|_| wheels).and_then(|kind| {
@@ -725,6 +738,16 @@ impl WheelKind {
 #[derive(Clone, Copy)]
 struct WheelItem { kind: WheelKind, index: u8, row: usize, price: i32 }
 
+impl WheelItem {
+    /// FUN_004AE5E0 slots 8 and 7; a tyre goes to both `TireMdlIdx` and `BikeTireMdlIdx`.
+    fn put(self, fit: &mut crate::garage::Fitment) {
+        match self.kind {
+            WheelKind::Rim => fit.models[0] = self.index,
+            WheelKind::Tyre => fit.models[1..3].fill(self.index),
+        }
+    }
+}
+
 fn wheel_names<'a>(text: &'a str, group: &str) -> Vec<&'a str> {
     let mut names = text.lines().flat_map(|line| line.split(';').next().unwrap_or("").split_whitespace());
     if !names.any(|name| name == group) || names.next() != Some("{") { return Vec::new(); }
@@ -735,11 +758,14 @@ fn wheel_catalog(app: &App, p: &mut flash::Player, mut fit: crate::garage::Fitme
     let Some(dir) = app.game.tune_dir.as_deref() else { return Vec::new() };
     let file = std::path::Path::new(dir).join("vehicle/customdata/customwheels.txt");
     let Ok(text) = mc3_assets::overlay::read_to_string(file) else { return Vec::new() };
-    if matches!(kind, WheelKind::Tyre) && !app.game.car.as_ref().is_some_and(|car| car.wheel_count() == 4) {
-        return Vec::new();
-    }
-    let installed = fit.models[kind as usize];
-    let names = wheel_names(&text, match kind { WheelKind::Rim => "rims", WheelKind::Tyre => "tires" });
+    let wheels = app.game.car.as_ref().map_or(0, |car| car.wheel_count());
+    // FUN_004B5AB8 slot 7: the name is looked up in `tires`, then in `biketires`.
+    let (group, installed) = match kind {
+        WheelKind::Rim => ("rims", fit.models[0]),
+        WheelKind::Tyre if wheels == 2 => ("biketires", fit.models[2]),
+        WheelKind::Tyre => ("tires", fit.models[1]),
+    };
+    let names = wheel_names(&text, group);
     let Some(car) = app.args.car.as_deref() else { return Vec::new() };
     let record = app.game.save.as_ref().map(|s| s.car_record(&sound::vp_name(car))).unwrap_or_default();
     let Value::Object(o) = p.get_global(kind.names()) else { return Vec::new() };
@@ -753,8 +779,8 @@ fn wheel_catalog(app: &App, p: &mut flash::Player, mut fit: crate::garage::Fitme
         match kind {
             WheelKind::Rim => if !exists(format!("rims/rim_{index}.glb")) { return None; },
             WheelKind::Tyre => {
-                fit.models[1] = index as u8;
-                if !crate::tyre_slots(fit)?.iter().all(|slot| exists(format!("tires/tire_{slot}.glb"))) { return None; }
+                fit.models[1..3].fill(index as u8);
+                if !crate::tyre_slots(fit, wheels)?.iter().all(|slot| exists(format!("tires/tire_{slot}.glb"))) { return None; }
             }
         }
         let row = i as usize;
@@ -889,7 +915,8 @@ fn every_shop_row_resolves() {
         read("customwheels.txt"), std::fs::read_dir(root.join("assets/flash"))) else { return };
     let tips: Vec<String> = wheel_names(&exhausts, "exhausts").into_iter().map(str::to_string).collect();
     let riders = rider_names(&riders);
-    let rims = wheel_names(&wheels, "rims");
+    let [rims, tyres, bike_tyres] = ["rims", "tires", "biketires"].map(|g| wheel_names(&wheels, g));
+    assert_eq!(bike_tyres.len(), 10);
     let mut missing = Vec::new();
     for file in movies.flatten() {
         let name = file.file_name().into_string().unwrap();
@@ -903,6 +930,10 @@ fn every_shop_row_resolves() {
             (0..p.get(o, "length").int().clamp(0, 200) as usize).map(|i| entry(p, key, i).text()).collect()
         };
         missing.extend(list(&p, "RimsNames").into_iter().filter(|r| !rims.iter().any(|n| n.eq_ignore_ascii_case(r))).map(|r| format!("{vp} {r}")));
+        missing.extend(list(&p, "TiresNames").into_iter().filter(|t| !tyres.contains(&t.as_str()) && !bike_tyres.contains(&t.as_str())).map(|t| format!("{vp} {t}")));
+        let row = list(&p, "UpgradeTypesNames").iter().position(|m| m == "Wheels").unwrap();
+        p.set_global("choice1", Value::Int(row as i32 + 1));
+        assert!(in_wheels(&p), "{vp}");
         // The GT750, H3T and Super Hemi movies hold other cars' parts, but their Visual Shop lists only Wheels.
         let mut menus = list(&p, "UpgradeTypesNames");
         if menus.iter().any(|m| m == "Body Upgrades") {

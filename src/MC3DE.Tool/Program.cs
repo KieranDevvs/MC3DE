@@ -415,7 +415,7 @@ gltf.SetAction(r =>
 });
 
 var tiresOut = new Argument<DirectoryInfo>("outdir") { Description = "Output directory." };
-var tires = new Command("tires", "Export car tyre designs by tire.ppf slot.") { archiveArg, tiresOut };
+var tires = new Command("tires", "Export the tyre designs by tire.ppf slot.") { archiveArg, tiresOut };
 tires.SetAction(r =>
 {
     using var archive = GameArchive.Open(r.GetValue(archiveArg)!.FullName);
@@ -423,8 +423,8 @@ tires.SetAction(r =>
     var dir = r.GetValue(tiresOut)!;
     dir.Create();
     int count = 0;
-    // CarConfig.TyreSlot: eleven car designs by eight profiles, before bikes at 88.
-    for (int slot = 0; slot < 88; ++slot)
+    // CarConfig.TyreSlot: eleven car designs by eight profiles, then the ten bike tyres at 88 (BikeTyreSlot).
+    for (int slot = 0; slot < 98; ++slot)
     {
         var model = loader.LoadSlot("resources/vehicle/tire.ppf", slot);
         if (model.Parts.FirstOrDefault() is not { } part) continue;

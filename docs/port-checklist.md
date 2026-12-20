@@ -5575,7 +5575,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       GU-167 Refresh garage ownership before GoToGarage steps, allowing CareerStart to reach SD race 1.
       GU-163 / GU-167 restored tutorial playback in the local export and avoided a duplicate first-car load.
       GU-167 Career BuyACar opens the showroom with record zero when the garage is empty.
-      GU-167 car tyre design previews, purchases, per-axle mesh selection and saved ownership.
+      GU-167 car and bike tyre design previews, purchases, per-axle mesh selection and saved ownership; the Wheels menu
+      on the 27 vehicles whose Visual Shop has no other row (customisation.md "Tyre designs").
       GU-167 Visual Shop rim preview and cancellation on the 350Z (customisation.md).
       GU-167 Visual Shop rim purchases, per-model access, mounted inserts and rim export.
       GU-167 wheel dimensions and ride height per axle. 350Z front/rear and rear only checked.

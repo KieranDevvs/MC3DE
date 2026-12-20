@@ -1740,7 +1740,11 @@ fn finish_splash(strings: &strings::Strings, progress: &race::RaceProgress, won:
 
 /// Reuse the stock wheel centres and mirrored axle matrices. WheelSettings
 /// applies the saved dimensions to the mounted meshes after construction.
-fn tyre_slots(fit: garage::Fitment) -> Option<[u8; 2]> {
+fn tyre_slots(fit: garage::Fitment, wheels: usize) -> Option<[u8; 2]> {
+    if wheels == 2 {
+        // The ten `biketires` follow the cars' slots (CarConfig.BikeTyreSlot).
+        return (fit.models[2] < 10).then(|| [88 + fit.models[2]; 2]);
+    }
     let model = fit.models[1];
     let [front, rear] = [fit.dimensions[8], fit.dimensions[9]];
     if model >= 11 || front >= 8 || rear >= 8 { return None; }
@@ -1748,21 +1752,24 @@ fn tyre_slots(fit: garage::Fitment) -> Option<[u8; 2]> {
 }
 
 #[test]
-fn tyre_slots_respect_axle_profiles_and_exclude_bikes() {
+fn tyre_slots_follow_axle_profiles_or_the_bike_model() {
     let mut fit = garage::Fitment::default();
     fit.models[1] = 6;
     fit.dimensions[8..].copy_from_slice(&[6, 4]);
-    assert_eq!(tyre_slots(fit), Some([54, 52]));
+    assert_eq!(tyre_slots(fit, 4), Some([54, 52]));
+    fit.models[2] = 5;
+    assert_eq!(tyre_slots(fit, 2), Some([93, 93]));
     fit.models[1] = 11;
-    assert_eq!(tyre_slots(fit), None);
+    assert_eq!(tyre_slots(fit, 4), None);
     fit.models[1] = 0;
     fit.dimensions[9] = 255;
-    assert_eq!(tyre_slots(fit), None);
+    assert_eq!(tyre_slots(fit, 4), None);
 }
 
-fn mount_tyres(scene: &mut Scene, dir: &std::path::Path, slots: [u8; 2]) -> Result<()> {
+fn mount_tyres(scene: &mut Scene, dir: &std::path::Path, fit: garage::Fitment) -> Result<()> {
     let tyres: Vec<_> = scene.instances.iter().filter(|i| i.name.contains("tire.ppf")).collect();
-    if tyres.len() != 4 { return Ok(()); }
+    if !matches!(tyres.len(), 2 | 4) { return Ok(()); }
+    let Some(slots) = tyre_slots(fit, tyres.len()) else { return Ok(()) };
     let mut groups = std::collections::BTreeMap::new();
     let mut changed = false;
     for tyre in tyres {
@@ -1793,7 +1800,7 @@ fn mount_tyres(scene: &mut Scene, dir: &std::path::Path, slots: [u8; 2]) -> Resu
     }
     scene.instances.retain(|i| !i.name.contains("tire.ppf"));
     for parts in replacements { scene.append(parts); }
-    log::info!("mounted tyre slots {slots:?} on four wheels");
+    log::info!("mounted tyre slots {slots:?}");
     Ok(())
 }
 
@@ -4049,8 +4056,8 @@ impl Game {
             let mut world = if collision == "flat" { World::flat() } else { World::new(&Scene::load(collision)?)? };
             let mut car_scene = Scene::load(car_path)?;
             let wheels = args.wheel_preview.or(args.body.fitment);
-            if let Some(slots) = wheels.and_then(tyre_slots)
-                && let Err(e) = mount_tyres(&mut car_scene, &game.scene_dir, slots)
+            if let Some(fit) = wheels
+                && let Err(e) = mount_tyres(&mut car_scene, &game.scene_dir, fit)
             {
                 log::warn!("keeping stock tyres: {e:#}");
             }
@@ -22015,9 +22022,15 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                     }
                     game.career_session = self.career_session;
                     game.career_changed = self.career.as_ref().is_some_and(|c| c.root.changed);
+                    let preview = game.garage && self.garage_movie.as_mut().is_some_and(|s| std::mem::take(&mut s.preview_loading));
+                    // The game swaps the shown car in place: the camera stays where the menus put it.
+                    if preview && let (Some(new), Some(old)) = (&mut game.garage_cam, self.game.garage_cam.take()) {
+                        new.cam = old.cam;
+                        new.cam.update(f32::INFINITY);
+                    }
                     self.game = game;
                     self.args.wheel_preview = None;
-                    if self.game.garage && self.garage_movie.as_mut().is_some_and(|s| std::mem::take(&mut s.preview_loading)) {
+                    if preview {
                         self.open_garage_movie = false;
                     } else {
                         self.garage_movie = None;

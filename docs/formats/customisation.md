@@ -1186,7 +1186,7 @@ then select again and buy. Balance stayed at $21,181 until confirmation
 and fell to $20,701. Each change reloads the garage scene, so seamless
 switching and checks across bikes and spinner-equipped models remain.
 
-### Car tyre designs
+### Tyre designs
 
 Resolve TiresNames against the tires group in vehicle/customdata/customwheels.txt.
 The Visual Shop movie places Falken second, but its zero-based TireMdlIdx
@@ -1199,7 +1199,15 @@ CarConfig.TyreSlot selects tire.ppf model * 8 + profile per axle. Slots
 (draw 0x2F864C), centre each mesh before applying width and diameter.
 Use the stock rim hub to avoid carrying the old tyre centre offset into
 the new design. Keep the stock tyre set if either axle fails to load.
-Bikes use a different model field and are excluded from this shop path.
+
+Bikes (2026-12-20): FUN_004B5AB8 slot 7 looks a name up in `tires`, then in `biketires` (five street and five chopper
+tyres), and FUN_004AE5E0 slot 7 writes the index to both `TireMdlIdx` (+0x1D) and `BikeTireMdlIdx` (+0x1E). The fitted
+name on a bike comes from +0x1E (FUN_004AF280 slot 7) and the record bits are the cars'. Both wheels use tire.ppf slot
+88 + index. Checked live on a Ninja: `whl_tire_streetbike_b` bought for $125 and saved. Not compared with the PS2 game.
+
+Wheels is the only row of the Visual Shop on 27 vehicles (Viper, SLR, Murcielago, ...) and the second on the rest, so the
+port finds the menu by its name. Until 2026-12-20 it took row 2, and those 27 could change nothing. Checked live on a
+Viper: Oxygene rims bought for $600 and saved. The camera stays on the wheel while a preview loads.
 
 Hidden 350Z check, profile 6 on both axles: Red Line selected slot 22.
 Back restored the stock wheels and $21,181 balance. Confirming on re-entry

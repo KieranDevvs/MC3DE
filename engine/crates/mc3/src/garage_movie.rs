@@ -834,7 +834,7 @@ impl App {
             s.wait_release = true;
             self.garage_movie = Some(s);
         } else if flag("gotoinstallation") {
-            let wheel_install = s.visual.is_some() && p.get_global("choice1").int() == 2;
+            let wheel_install = s.visual.is_some() && body::in_wheels(p);
             if s.detail.is_some() || s.paint.is_some() || wheel_install {
                 let balance = if wheel_install {
                     s.visual.as_mut().and_then(|c| c.wheel_install(self, p))
@@ -850,7 +850,6 @@ impl App {
                         h.player.set_global("updateMoney", Value::Int(1));
                     }
                     s.preview_loading = true;
-                    s.camera_choice = Default::default();
                     self.career_garage();
                 } else if let Some(c) = &self.career {
                     // A rejected hand-back must never leave demo cash in the timeline.
