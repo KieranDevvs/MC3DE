@@ -1981,8 +1981,11 @@ values below are interim placeholders that keep the engine runnable; each must b
           `--replay-check 3000` still exact), and at the finishing grid, where the player's reset FUN_00513758 runs
           FUN_005173C0 outside app states 5 / 7 (0x5138F8; `place_on_finishing_grid`). The grid return FUN_003E1F88
           is a network path only (camera.md). The player reset's other work runs there too (the trip flush, the
-          crumb, the ability component, both time warpers, the time scale); not its +0x70 / +0x88 / +0x90 calls
-          (FUN_00272690, FUN_005688D0, FUN_001C69F0) or car model +0x184 +0x4C = 1, which are not traced.
+          crumb, the ability component, both time warpers, the time scale, the reset flash stopped by FUN_001C69F0 on
+          +0x90). Not ported: the HUD manager's reset (+0x70, FUN_00272690: vt+0x34 on each of its elements, then
+          FUN_00271E30; the elements' resets not traced), +0x88's FUN_005688D0 (its byte +0x88 = 1; the object is
+          not identified) and car model +0x184 +0x4C = 1 (the flag the director reads through FUN_00263588; no
+          meaning traced).
         - The level queries are Rapier's (`ReplayLevel`), the player chassis skipped where the game skips the car:
           the game's object lists and type masks (0x110C, 0x500, 0x100) are not modelled, so traffic and opponent
           bodies count in every test. A sphere hit's push-out uses the deepest contact.

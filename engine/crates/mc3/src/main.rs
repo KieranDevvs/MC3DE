@@ -7103,6 +7103,8 @@ impl Game {
             self.time_scale = 1.0;
             self.wreck_camera_reset();
             self.replay_director_reset();
+            // +0x90 FUN_001C69F0: the reset flash stopped (start 0, length 0.25 s, flag 0).
+            self.reset_flash[0] = None;
         }
         log::info!("race end: {placed} racers on the finishing grid");
     }
