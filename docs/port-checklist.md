@@ -2001,7 +2001,9 @@ values below are interim placeholders that keep the engine runnable; each must b
           side effects (2026-12-20): the traffic draw distance DAT_006B7BC4 = 200 + 150 · (75 − FOV) / 75 at every FOV
           change, back to 200 at each shot copy (0x509394) and the traffic reset, is ported (`ShotCamera::traffic_draw`
           → `Game::traffic_draw`); the traffic manager's squared distances +0x148..+0x154 (FUN_0021DDA8, scale
-          2.5 − (75 − FOV) / 75, 1 at the reset FUN_00219D38) have no reader traced and are not. The car +0x184 +0x4C
+          2.5 − (75 − FOV) / 75, 1 at the reset FUN_00219D38) need nothing: they are not the update-level bands (FUN_0021B1E8 reads +0x158..+0x164,
+          the same initial values), and no float load of +0x148..+0x154 in the traffic code (0x210000..0x23FFFF) is on
+          the manager (the word loads at +0x148 there are the cars' physics bodies). The car +0x184 +0x4C
           byte has no reader (above).
         - The shot camera is drawn with the engine's projection (vertical FOV, the root camera's 0.5 / 600 planes).
 - [x] GU-121 Wipeout camera interims (`wipeout.rs`, `Game::wipeout_update` / `local_wipeout_update`, X-17; opened

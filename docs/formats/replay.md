@@ -353,4 +353,5 @@ FUN_0050A970(fov, camera) sets the camera's FOV (+0x88); when it changes, the tr
 DAT_006157D0 (200) + (DAT_0061B19C (75) − fov) / 75 · 150, and the traffic manager's squared distances +0x148..+0x154
 = (s · 50)², (s · 100)², (s · 200)², (s · 225)² with s = 2.5 − (75 − fov) / 75 (FUN_0021DDA8; the traffic reset
 FUN_00219D38 puts s = 1 and the draw distance 200 back, 0x229A28). Ported for the draw distance
-(`ShotCamera::traffic_draw`, 2026-12-20); no reader of +0x148..+0x154 was traced.
+(`ShotCamera::traffic_draw`, 2026-12-20); no reader of +0x148..+0x154 was found (the update levels read
++0x158..+0x164, traffic.md; the traffic code's +0x148 loads are on the cars).
