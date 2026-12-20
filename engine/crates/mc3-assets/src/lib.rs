@@ -154,6 +154,10 @@ pub enum RigPasses {
     /// when `specular`) × 63 / 128 laid over pass 1 by its alpha × ⌊128 · clamp(n_c.w + 1, 0.8, 1)⌋ / 128
     /// (`extras.mc3.rubber`; `envmap::rubber_pass`).
     Rubber { specular: bool },
+    /// The emissive lights' program 10 pass 2 (GU-172; `extras.mc3.emissive`): texture 1 (`__envmap__`) at 0.5 · (0.8 ·
+    /// clip.xy + n_c.xy) + 0.5 × 127 / 128, normal-blended by its alpha × ⌊255 · clamp(n_c.w + 1, 0.2, 0.8)⌋ / 128
+    /// (`envmap::emissive_alpha`).
+    Emissive,
 }
 
 #[derive(Clone, Debug)]
@@ -1089,6 +1093,8 @@ fn material(m: gltf::Material) -> Result<Material> {
                 RigPasses::Shiny { no_alpha: shiny == "blend", specular: mc3["shinyMap"] == "__specular__" }
             } else if let Some(dot) = mc3["dot"].as_u64() {
                 RigPasses::Caliper { dot: dot as usize }
+            } else if mc3["emissive"].as_bool().unwrap_or(false) {
+                RigPasses::Emissive
             } else if let Some(map) = mc3["rubber"].as_str() {
                 RigPasses::Rubber { specular: map == "__specular__" }
             } else if mc3["paintFresnel"].as_bool().unwrap_or(false) {

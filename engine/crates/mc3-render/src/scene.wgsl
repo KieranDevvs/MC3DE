@@ -166,6 +166,10 @@ fn scene_vertex(v: VertexIn) -> VertexOut {
     if ((material.flags & 8192u) != 0u) {
         out.fresnel = floor(128.0 * clamp((clip_n.w + 1.0) * 1.0, 0.1, 0.8)) / 128.0;
     }
+    // The emissive lights (flags bit 25; program 10 with mem 53 = (0.8, 0.2, 0.8, 1), mem 52.w = 255): ⌊255 · F⌋ / 128.
+    if ((material.flags & 33554432u) != 0u) {
+        out.fresnel = floor(255.0 * clamp((clip_n.w + 1.0) * 1.0, 0.2, 0.8)) / 128.0;
+    }
     let n = normalize(out.normal + vec3<f32>(0.0, 1e-6, 0.0));
     // The instance's rig: the frame's car rig, or its own (an object drawn with its own FUN_00258750 rig uploaded
     // through the hook DAT_00615D08 before its draw, e.g. a train car, FUN_00213DD0).
@@ -692,6 +696,21 @@ fn shade(in: VertexOut) -> vec4<f32> {
     // normal blend over pass 1: both folded into one normal-blended fragment (`envmap::fold_normal`).
     if ((material.flags & 4096u) != 0u && camera.time.z > 0.5) {
         let e = textureSample(env_tex, env_sampler, material.texgen.x * in.clip_xy + in.clip_n.xy + 0.5);
+        let a2 = clamp(e.a * in.fresnel, 0.0, 1.0);
+        let c1 = clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+        let a1 = clamp(alpha, 0.0, 1.0);
+        let a = 1.0 - (1.0 - a1) * (1.0 - a2);
+        if (a > 0.0) {
+            rgb = (c1 * a1 * (1.0 - a2) + e.rgb * (127.0 / 128.0) * a2) / a;
+        }
+        alpha = a;
+    }
+    // The emissive lights' program 10 pass 2 (flags bit 25, GU-172), when the view drew the map: `__envmap__` at 0.5 ·
+    // (0.8 · clip.xy + n_c.xy) + 0.5 (the template's matrix, scale 0.5, slide 0.5) × 127 / 128 by its alpha × the
+    // vertex's ⌊255 · F⌋ / 128, normal-blended over pass 1 (ALPHA 0x44) and folded with it as `car_window`'s
+    // (`envmap::emissive_alpha`, `fold_normal`).
+    if ((material.flags & 33554432u) != 0u && camera.time.z > 0.5) {
+        let e = textureSample(env_tex, env_sampler, 0.5 * (0.8 * in.clip_xy + in.clip_n.xy) + 0.5);
         let a2 = clamp(e.a * in.fresnel, 0.0, 1.0);
         let c1 = clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0));
         let a1 = clamp(alpha, 0.0, 1.0);

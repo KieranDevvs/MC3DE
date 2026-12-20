@@ -1027,8 +1027,24 @@ values below are interim placeholders that keep the engine runnable; each must b
         mode, then uploads mem 53 = DAT_00618970 = (0.9, 0.123, 1, 1.5); the draw FUN_003B7690 restores 0x80FFFFFF.
         Pass 2 (basecolor 255 = neutral, so mem 42 = the glass colour; `alphafunc greaterequal` 127 with `failalpha
         rgbonly`) still needs the inherited states and the alpha test folded in.
-      - `emissive_headlight` / `_brakelight` / `_taillight` / `_reverselight` and `player_taillight` (program 10
-        `specular2_dc`; about 200 instances): the first layer binds the lens texture and `__envmap__`.
+      - (Ported 2026-12-20: the emissive lights, `emissive_headlight` / `_brakelight` / `_taillight` / `_reverselight`
+        and `player_taillight`. These are one pass of program 10 `specular2_dc` binding (lens, `__envmap__`); the factory
+        FUN_003B3800 builds them on classes 0x62E758 / 0x62E808 / 0x62E8B8 (taillight and player_taillight) / 0x62E860.
+        Each setup (FUN_003C2200 / FUN_003C15F0 / FUN_003C0980 / FUN_003C0FA0) uploads mem 52 = (127, 127, 127, 255),
+        mem 53 = DAT_00618960 = (0.8, 0.2, 0.8, 1) and texture 1's registers (ALPHA 0x44, FRAME alpha masked), and
+        writes `basecolor` from its `*_on` registry switches, which no pack sets and nothing writes at run time (the
+        names at 0x64AFC4.. are unreferenced). Off, that is: the headlight white with alpha (0 + 1) >> 1 = 0, so its lens
+        pass is transparent; the brake and reverse lights grey 127 with alpha 0x80; the taillight 0x80FFFFFF. Pass 2 lays
+        the map at 0.5 · (0.8 · clip.xy + n_c.xy) + 0.5 × 127 / 128 by its alpha × ⌊255 · clamp(n_c.w + 1, 0.2, 0.8)⌋ /
+        128. `ModelLoader.EmissiveBasecolor`, `Model.Emissive` → `extras.mc3.emissive` → `RigPasses::Emissive`, scene.wgsl
+        flags bit 25, `envmap::emissive_alpha`. Interim, as for carbon fibre (GU-126): program 10 draws pass 2 only with
+        mem 40.x bit 0, which the class does not upload (the car draw's x = 3 / 2 / 0 by LOD and vinyl flag), and the
+        port draws it on every car. The headlight's lit colour (DAT_006D4C60..) is not traced, as it is never used.)
+      - (Ported 2026-12-20: `emissive_thirdbrakelight`, class 0x62E7B0 (FUN_003B3800 at 0x3B3A58), 58 instances. Its
+        setup FUN_003C1E28 writes `basecolor` grey (int)((`thirdbrake_on` · 0.25 + 0.5) · 255) = 127 with alpha 0x80 and
+        mem 53 = DAT_00618960 = (0.8, 0.2, 0.8, 1); pass 1 is program 15, rig-lit; pass 2 (program 7, `lighting none`,
+        the second layer's `__envmap__`, `modulate`, its own basecolor 255, `blendset normal`) is
+        `default_shiny_rim_no_alpha`'s pass, so it is drawn as `RigPasses::Shiny { no_alpha }`.)
       Each needs its class setup (mem 53, basecolor, blend) traced from the template and the class's vt+0x3C, as done
       for `carpaint_novinyl` (GU-12) and `masked_chrome` (vu1.md). Counts from a probe of every car pack's shader
       bindings (`CarDefinition.ReadShaderBindings` / `SecondLayerTextures`).

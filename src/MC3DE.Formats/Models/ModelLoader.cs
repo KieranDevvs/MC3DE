@@ -81,6 +81,14 @@ public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnly
     /// 127 127 127 255, `blendset normal`) lays the map × ⌊127 · 128 / 255⌋ / 128 = 63 / 128 over pass 1 by its alpha ×
     /// ⌊128 · clamp(n_c.w + 1, 0.8, 1)⌋ / 128. Exported as `extras.mc3.rubber`.</summary>
     public IReadOnlyDictionary<string, bool> Rubber { get; init; } = new Dictionary<string, bool>();
+    /// <summary>Cars: the emissive light keys (`emissive_headlight` / `_brakelight` / `_taillight` / `_reverselight`,
+    /// `player_taillight`; program 10 `specular2_dc`, GU-172) whose texture 1 is `__envmap__`. Their class setups
+    /// (FUN_003C2200 / FUN_003C15F0 / FUN_003C0980 / FUN_003C0FA0) upload mem 52 = (127, 127, 127, 255) and mem 53 =
+    /// DAT_00618960 = (0.8, 0.2, 0.8, 1) and texture 1's registers (ALPHA 0x44, FRAME alpha masked), so program 10's
+    /// pass 2 lays the map at 0.5 · (0.8 · clip.xy + n_c.xy) + 0.5 × 127 / 128 by its alpha × ⌊255 · clamp(n_c.w + 1,
+    /// 0.2, 0.8)⌋ / 128 over pass 1, when mem 40.x bit 0 is set (the car draw's, as for carbon fibre: GU-126). Exported
+    /// as `extras.mc3.emissive`.</summary>
+    public IReadOnlySet<string> Emissive { get; init; } = new HashSet<string>();
     /// <summary>Cars: `car_window` keys whose instances bind `__envmap__` as texture 1, with the class's mem 53 parameters
     /// (`WinFresnelEnvScale`, `WinFresnelMin`, `WinFresnelMax`, `WinFresnelScale`, unhalved;
     /// <see cref="CarDefinition.ReadWindowFresnel"/>): VU program 10's second pass lays the map over the glass
@@ -345,6 +353,38 @@ public sealed class ModelLoader
 
     private readonly Dictionary<string, TemplateStates?> _templateStates = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, (string? Program, string TexCombine, int R, int G, int B, int A)> _templatePasses = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>GU-172: the `basecolor` an emissive light class's setup writes (R, G, B, template alpha), from its
+    /// registry switches (`headlights_on`; `tlights_on` + `blights_on`; `reverselight_lights_on`), or null for other
+    /// templates and for a switch that is not 0 (the headlight's lit colour, DAT_006D4C60.., is not traced).</summary>
+    static (int R, int G, int B, int A)? EmissiveBasecolor(byte[] data, string template)
+    {
+        float On(string name) => CarDefinition.ReadRegistryValue(data, name) ?? 0f;
+        switch (template)
+        {
+            case "emissive_headlight":
+                return On("headlights_on") == 0f ? (255, 255, 255, 0) : null;
+            case "emissive_brakelight":
+            {
+                float f = On("tlights_on") * 0.5f + On("blights_on") * 0.5f;
+                int g = (int)((f * 0.5f + 0.5f) * 255f) & 0xFF;
+                return (g, g, g, 255);
+            }
+            case "emissive_thirdbrakelight":
+            {
+                // FUN_003C1E28: f = `thirdbrake_on` · 0.5, grey (int)((f · 0.5 + 0.5) · 255), alpha 0x80.
+                int g = (int)((On("thirdbrake_on") * 0.5f * 0.5f + 0.5f) * 255f) & 0xFF;
+                return (g, g, g, 255);
+            }
+            case "emissive_reverselight":
+            {
+                int g = (int)((On("reverselight_lights_on") * 0.5f + 0.5f) * 255f) & 0xFF;
+                return (g, g, g, 255);
+            }
+            default:
+                return null;
+        }
+    }
 
     /// <summary>The first pass of `shaderlib/<template>.shadert` (its PS2 section, up to the first `nextpass`): its
     /// `ps2microcode` program, `texcombine` (default modulate) and `basecolor` (default 255 255 255 255).</summary>
@@ -650,6 +690,7 @@ public sealed class ModelLoader
         var texgenKeys = new Dictionary<string, Vector4>();
         var paintFresnelKeys = new HashSet<string>();
         var rubberKeys = new Dictionary<string, bool>();
+        var emissiveKeys = new HashSet<string>();
         var windowKeys = new Dictionary<string, Vector4>();
         var carbonKeys = new Dictionary<string, Vector2>();
         var maskedKeys = new Dictionary<string, Vector4>();
@@ -699,6 +740,11 @@ public sealed class ModelLoader
             // the map × 32 / 128 added by pass 1's frame alpha (program 7's texgen is program 11's word for word).
             if (template == "default_shiny" && CarDefinition.SecondLayerTextures(data, mat.ShaderIndex) is [var dmap, ..] && dmap is "__envmap__" or "__specular__")
                 shinyKeys[key] = (false, dmap == "__specular__");
+            // `emissive_thirdbrakelight` (class 0x62E7B0, 0x3B3A58; draw FUN_003C2060, setup FUN_003C1E28: mem 53 =
+            // DAT_00618960 = (0.8, 0.2, 0.8, 1)): pass 2 (program 7, `lighting none`, the second layer's `__envmap__`,
+            // `modulate`, its own basecolor 255, `blendset normal`) is `default_shiny_rim_no_alpha`'s pass (GU-172).
+            if (template == "emissive_thirdbrakelight" && CarDefinition.SecondLayerTextures(data, mat.ShaderIndex) is ["__envmap__", ..])
+                shinyKeys[key] = (true, false);
             // `rubber` (the factory at 0x3B3F30, vtable 0x62F520): its pass 2 over the map (Model.Rubber).
             if (template == "rubber" && CarDefinition.SecondLayerTextures(data, mat.ShaderIndex) is [var rmap, ..] && rmap is "__envmap__" or "__specular__")
                 rubberKeys[key] = rmap == "__specular__";
@@ -716,6 +762,15 @@ public sealed class ModelLoader
                 (first.R, first.G, first.B, first.A) = ((int)(bc & 0xFF), (int)(bc >> 8 & 0xFF), (int)(bc >> 16 & 0xFF), (int)(bc >> 24) * 2);
             // colored_glass draws with its instance colour as `basecolor` (CarDefinition.ReadGlassColours).
             if (key.Contains("@colored_glass#", StringComparison.Ordinal) && glass.TryGetValue(mat.ShaderIndex, out var gc)) (first.R, first.G, first.B, first.A) = (gc.R, gc.G, gc.B, gc.A);
+            // GU-172: the emissive light classes write `basecolor` in their setups from their `*_on` registry switches,
+            // which no car pack sets and nothing writes at run time (the names at 0x64AFC4.. are unreferenced; vu1.md):
+            // the headlight (FUN_003C2200) lerps white towards a light colour by `headlights_on` with alpha × it, so off
+            // it is white with alpha (0 + 1) >> 1 = 0; the brake light (FUN_003C15F0) and reverse light (FUN_003C0FA0)
+            // grey (int)((f · 0.5 + 0.5) · 255) = 127 with alpha 0x80; the taillight (FUN_003C0980) 0x80FFFFFF.
+            if (EmissiveBasecolor(data, template) is { } eb) (first.R, first.G, first.B, first.A) = eb;
+            if (template is "emissive_headlight" or "emissive_brakelight" or "emissive_taillight" or "emissive_reverselight" or "player_taillight"
+                && shaderBindings is not null && mat.ShaderIndex < shaderBindings.Count && shaderBindings[mat.ShaderIndex].Bindings is [_, "__envmap__", ..])
+                emissiveKeys.Add(key);
             // car_window draws with the registry's window tint as `basecolor` (CarDefinition.ReadWindowTint).
             if (key == "none@car_window") (first.R, first.G, first.B, first.A) = windowTint;
             // Its second pass: texture 1 (`__envmap__` in every pack) through program 10's texgen (R-11).
@@ -1404,6 +1459,7 @@ public sealed class ModelLoader
             Texgen = texgenKeys,
             PaintFresnel = paintFresnelKeys,
             Rubber = rubberKeys,
+            Emissive = emissiveKeys,
             WindowFresnel = windowKeys,
             Carbon = carbonKeys,
             MaskedChrome = maskedKeys,

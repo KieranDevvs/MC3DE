@@ -591,6 +591,17 @@ the second layer's `__specular__` × 63 / 128 (basecolor 127 under `modulate`) o
 clamp(n_c.w + 1, 0.8, 1)⌋ / 128. `colored_glass` (class 0x62F838, setup FUN_003B73B8) uploads mem 53 = DAT_00618970 =
 (0.9, 0.123, 1, 1.5). Traced 2026-12-20, GU-172.
 
+The emissive lights (`emissive_headlight` 0x62E758, `_brakelight` 0x62E808, `_taillight` and `player_taillight`
+0x62E8B8, `_reverselight` 0x62E860) are one pass of program 10 over (lens, `__envmap__`). Their setups (FUN_003C2200,
+FUN_003C15F0, FUN_003C0980, FUN_003C0FA0) upload mem 52 = (127, 127, 127, 255), mem 53 = DAT_00618960 = (0.8, 0.2,
+0.8, 1) and texture 1's registers (ALPHA 0x44, FRAME with the alpha byte masked) but no mem 40. Each writes `basecolor`
+from registry switches (`headlights_on`, `tlights_on` + `blights_on`, `taillight_lights_on`, `reverselight_lights_on`).
+All are 0 in the packs and have no runtime writer, so the lights are always drawn off: headlight white with alpha 0 (only
+the map's pass shows), brake and reverse light grey 127, taillight neutral. `emissive_thirdbrakelight` (0x62E7B0,
+setup FUN_003C1E28: grey 127 by `thirdbrake_on`, mem 53 = DAT_00618960) is two passes, program 15 then program 7 over
+the second layer's `__envmap__` with basecolor 255 under `modulate`, normal blend: `default_shiny_rim_no_alpha`'s
+pass. Ported 2026-12-20 (GU-172).
+
 **Program 7's texgen (0x160..0x1B4, traced 2026-12-13, R-13).** Program 7 (`noise_cn_pointlight_dc`) tests the
 `texgen` bits 0x30 first (0x15B), as program 6 does, so whatever the `lighting` state the loop runs: the UVs as program
 6's, but the colour is vf13 = (1, 1, 1, F) (`maxw.xyz vf13, vf0, vf0w`) × mem 42 (`mul vf16, vf16, vf11`), F = min(max((n_c.w

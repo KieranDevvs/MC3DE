@@ -196,6 +196,13 @@ pub fn paint_fresnel(c1: Vec3, env: Vec4, n_c_w: f32) -> Vec3 {
     c + (e - c) * (env.w * (128.0 * f).floor() / 128.0).clamp(0.0, 1.0)
 }
 
+/// The emissive lights' program 10 pass-2 vertex alpha (GU-172; their setups upload mem 53 = DAT_00618960 =
+/// (0.8, 0.2, 0.8, 1) and mem 52 = (127, 127, 127, 255)): ftoi0(F · 255) of 0x80, F = clamp(n_c.w + 1, 0.2, 0.8).
+/// scene.wgsl flags bit 25 computes the same.
+pub fn emissive_alpha(n_c_w: f32) -> f32 {
+    (255.0 * (n_c_w + 1.0).clamp(0.2, 0.8)).floor() / 128.0
+}
+
 /// `rubber`'s class mem 53 (FUN_003B81B0 writes (0, 0.8, 1, 1) itself): the texgen scale and the Fresnel clamp.
 pub const RUBBER_MEM53: [f32; 4] = [0.0, 0.8, 1.0, 1.0];
 
@@ -301,6 +308,15 @@ mod tests {
         let c = shiny_blend(Vec3::ZERO, Vec4::new(1.0, 1.0, 1.0, 1.0), -0.5);
         assert!((c - Vec3::splat(0.5)).length() < 1e-6);
         assert_eq!(shiny_blend(Vec3::splat(0.4), Vec4::new(1.0, 0.0, 0.0, 0.0), 1.0), Vec3::splat(0.4));
+    }
+
+    #[test]
+    fn emissive_lights_take_the_map_by_their_fresnel_alpha() {
+        assert_eq!(emissive_alpha(-1.0), 51.0 / 128.0);
+        assert_eq!(emissive_alpha(0.5), 204.0 / 128.0);
+        // An off headlight (pass 1 alpha 0): the map alone, by its alpha.
+        let (c, a) = fold_normal(Vec3::ONE, 0.0, Vec3::splat(0.5), 0.25);
+        assert!((c - Vec3::splat(0.5)).length() < 1e-6 && (a - 0.25).abs() < 1e-6);
     }
 
     #[test]
