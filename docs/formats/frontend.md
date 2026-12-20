@@ -329,12 +329,15 @@ profile; the race editor's and garage's yes are not ported and close the box. `m
   the app state is 7 (MC3Frontend); else the slot steps by dir mod 15 and is picked (+0x47 the slot, +0x18 its
   type), failing back at the start. The race step FUN_0033DDE0 with +0x48 picks slot (DAT_00616465 + dir) mod 15 and
   walks from it. The items (FUN_0033ECC0) then read `GE_EXIT_TO_RE` for the type and `%s` of the working copy's
-  name for the race (0x33EED8 / 0x33EF98). (`ArcadeSetup::user`, `walk_user_races`; GU-156.)
+  name for the race (0x33EED8 / 0x33EF98). (`ArcadeSetup::user`, `walk_user_races`.)
 - The walk (FUN_0033D6F8(set-up, dir, one lap)): from the named race, in steps of dir, the first race whose type is
   the set-up's, allowed (FUN_0033D9A0), a `cp_ordered` with laps == 1 as the flag, and available (FUN_004D43B0),
   naming it; coming back to the start it fails, except for a cruise (type 0), which succeeds there.
 - Race (FUN_0033DDE0): the race after the named one in dir (wrapping), then the walk in dir (result unchecked).
 - Cross (FUN_0033E298): the help box closed, the set-up loads the named race (FUN_004BE370: type, time, weather),
+  or with +0x48 set skips that load and takes the working copy's time, weather, traffic, pedestrians and type
+  (DAT_006C2D18 +3, +4, +6, +7, +5). MenuCustom's choices replace them unless left at −1 / 4 (FUN_0034BAC0, and again
+  at the start, FUN_0033E630, which also takes the record's city and name),
   the players' cars come from the garage slots (DAT_006E0900 / DAT_006E2778 by DAT_006F2CF0 / F2), a few race
   defaults are reset (DAT_00619D78 = 1, D7C / D80 = −1, D84 = 0, D88 / D8C = 4, D81 = 0) and screen 0x1A (MenuCustom)
   follows (FUN_0034B510). Select (−0x3FFFF416) opens the help box with the race type's text (FUN_0033CF40:

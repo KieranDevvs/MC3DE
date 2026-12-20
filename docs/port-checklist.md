@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 354 / 421 items checked (84%)**
+**Progress: 356 / 421 items checked (85%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1191,20 +1191,19 @@ values below are interim placeholders that keep the engine runnable; each must b
       the editor's camera and cursor against PCSX2; the panel's texts (`RE_Current_CP` at (70, 84) and `RE_Radius`
       right-aligned to W − 70 on the same row overlap in English at scale 1 in the port), the markers' looks, and
       the name keyboard's heading and cursor when screen 0x40 opens.
-- [ ] GU-156 The arcade's user races (type −1) and the road graph (G-07, `ArcadeLists::user_race`,
-      `frontend::walk_user_races`; opened 2026-12-14; frontend.md "Arcade"). Interim: FUN_0031AB48 measures the 40 m
-      test only with a road graph (DAT_0061B170, a singleton the graph's constructor FUN_00501568 sets and nothing
-      clears); whether the front end (app state 7) holds the city's graph then is not traced, so the port's arcade
-      offers every record with 2..=32 checkpoints. Also interim: the arcade start of a user race takes MenuCustom's
-      time, weather, traffic and pedestrians where chosen and the record's otherwise (FUN_0033E298's set-up load for
-      the empty name is not traced). Live checks pending: in the arcade a user race whose checkpoints all lie within
-      40 m of the first (2+ checkpoints) is offered (no graph) or skipped (graph); a user race started with MenuCustom
-      on "any" time / weather runs in the record's.
-- [ ] GU-155 A user race's checkpoints' `RespawnAllowed` (G-07, `userraces::to_race`; opened 2026-12-14; race.md
-      "Racing a user race"). Interim: FUN_003D3A68 / FUN_003161F0 never write checkpoint +0x131 and the array comes
-      from FUN_003B15E0 (not cleared), so the byte is whatever the heap held; the port takes 1, the `.rac` parser's
-      default (respawning at the last checkpoint is allowed). Live check pending: in a user race (the editor's Race),
-      a wreck or reset after passing a checkpoint puts the car back at that checkpoint.
+- [x] GU-156 The arcade's user races (type −1) and the road graph (G-07, `ArcadeLists::user_race`,
+      `frontend::walk_user_races`; opened 2026-12-14, resolved 2026-12-20 from the exe). The front end holds a road
+      graph (FUN_001BE628 and FUN_00322618 use DAT_0061B170 without a null test; only the graph's destructor
+      FUN_00501620 clears it), so FUN_0031AB48's 40 m test applies in the arcade, measured on the city behind the menus:
+      ported as `userraces::raceable_in_menus`, with a unit test (race.md). The start: FUN_0033E298 skips the named
+      race's load for a user race and takes the record's time, weather, traffic, pedestrians and type, and FUN_0033E630
+      keeps MenuCustom's choices over them; the port already did this (frontend.md "Arcade").
+- [x] GU-155 A user race's checkpoints' `RespawnAllowed` (G-07, `userraces::to_race`; opened 2026-12-14, resolved
+      2026-12-20 from the exe). Neither the construction loop in FUN_003D3A68 nor FUN_003161F0 writes checkpoint +0x131,
+      but the heap does: FUN_003AFDF0 fills each new block with DAT_00618D38 = 0xCDCDCDCD while DAT_00618D3C is set, its
+      one writer (App_Main, 0x1A0E0C) sets it at boot, and the allocator hook DAT_006D59CC is only ever pushed as 0 or
+      restored. The same fill was read live in PCSX2 (locations.md). So the byte is 0xCD, which FUN_003F3DC8 tests
+      against 0: respawning at the last checkpoint is allowed, as the port has it (asserted in `user_race_set_up`).
 - [ ] GU-154 The cruise offers' markers (G-04, `cruise::look` / `Mark` / `place_marks`, `App::cruise_markers`; opened
       2026-12-14; race.md "The offers' markers"). No interims: the 16 markers start hidden (FUN_003C9670's state 3),
       each shown offer's marker sits at its start beacon in look 7 / 10 / 12 / 13, the rest fade out, and the draw is
@@ -5367,7 +5366,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       session +0x48, works on the working copy 0x6C2D08 and rewrites reset point 0 from its packed checkpoints
       DAT_006C2D20 at 0x3D43D4: the road-graph point of entry 0 (FUN_00501EB8), heading toward entry 1)
       (2026-12-14: racing a user race is traced and ported, race.md "Racing a user race": `userraces::to_race` /
-      `raceable`, `mc3 --user-race FILE:N`; the record picks the scene and traffic / pedestrians; GU-155. Pieces left:
+      `raceable`, `mc3 --user-race FILE:N`; the record picks the scene and traffic / pedestrians. Pieces left:
       the opponents (FUN_003D3878 grid traced, their routes not), the editor's start grid for 2..8 local players
       (race.md "Reset points"), the menu MenuRaceEditor FUN_00359DC8 and its screens (`mcMenuRaceEditor`,
       `MenuEditorRaceOptions`, `EditorPause`), the editing mode FUN_00315D00..FUN_0031AEB8 (checkpoint placement
@@ -5386,7 +5385,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `UserRaces::store` / `pick`; the PS2 export writes them as `file01` and the import reads it) (2026-12-14: the
       arcade's type −1 is ported: FUN_0033DBB0 / FUN_0033DDE0 / FUN_0033D6F8's user-race walk over the city page's
       15 records (`ArcadeSetup::user`, `walk_user_races`), the items `GE_EXIT_TO_RE` and the record's name, and the
-      start racing the profile's record (no opponents yet); GU-156) (2026-12-14: the opponents' path is traced, race.md
+      start racing the profile's record (no opponents yet)) (2026-12-14: the opponents' path is traced, race.md
       "Racing a user race": the user-race path FUN_00415CF8 chases (behaviour 5) each checkpoint picked by
       FUN_00415F48, the target object 0x631448 at its position with range a) (2026-12-14: the editor's menus are
       traced, race.md "The editor's menus": EditorPause's items and every screen they open (load / recent / save

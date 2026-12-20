@@ -13863,6 +13863,8 @@ struct ArcadeLists {
     available: Vec<Vec<bool>>,
     /// The profile's user races (`Save::user_races`, the defaults without a profile).
     users: userraces::UserRaces,
+    /// Per record of `users`: FUN_0031AB48 accepts it (`userraces::raceable_in_menus`).
+    users_raceable: Vec<bool>,
 }
 
 impl frontend::ArcadeWorld for ArcadeLists {
@@ -13875,11 +13877,10 @@ impl frontend::ArcadeWorld for ArcadeLists {
     fn available(&self, city: usize, race: usize) -> bool {
         self.available[city].get(race).copied().unwrap_or(false)
     }
-    /// FUN_0031AB48 on the record: 2..=32 checkpoints; the 40 m test needs the city's road graph (DAT_0061B170),
-    /// which the front end is taken not to hold (GU-156).
+    /// FUN_0031AB48 on the record (`userraces::raceable_in_menus`).
     fn user_race(&self, city: usize, slot: usize) -> Option<(i32, bool)> {
-        let r = self.users.0.get(city * 15 + slot)?;
-        Some((r.race_type as i32, (2..=32).contains(&r.checkpoints.len())))
+        let n = city * 15 + slot;
+        Some((self.users.0.get(n)?.race_type as i32, self.users_raceable[n]))
     }
 }
 
@@ -13907,7 +13908,9 @@ impl Arcade {
             .map(|c| (0..lists[c].len()).map(|r| game.career.as_ref().is_none_or(|(t, u, p)| career::race_available(u, p, t, c, r, roadtrip))).collect())
             .collect();
         let users = game.save.as_ref().map(|s| s.user_races()).unwrap_or_default();
-        let world = ArcadeLists { lists, pairs, unlocked, available, users };
+        let graph = game.traffic.as_ref().map(|t| &t.graph).or(game.ai_graph.as_ref());
+        let users_raceable = users.0.iter().map(|r| userraces::raceable_in_menus(r, graph)).collect();
+        let world = ArcadeLists { lists, pairs, unlocked, available, users, users_raceable };
         let stem = std::path::Path::new(&args.scene).file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_ascii_lowercase();
         let scene_city = career::CITIES[..4].iter().position(|c| stem.starts_with(&format!("{c}_"))).unwrap_or(0);
         let from_race = args.race.as_deref().and_then(|name| {

@@ -905,7 +905,8 @@ pedestrian options as the set-up's [0..4]):
   (FUN_003C9670, the defaults), then FUN_003161F0(record k, entry k + 1) — with laps the last record takes entry 0
   (the start is the finish): +0x120 a, +0x124 = +0x44 b (a + a/3, or a + 5 from 15), +0x11C = +0x40 c, +0x128 5.0,
   +0x130 0 (Normal), the matrix at the entry's point dropped by FUN_003C9E30, +0x00 0. +0x131 (`RespawnAllowed`) is
-  not written (GU-155). FUN_003DA000 links them.
+  not written and keeps the heap's fill 0xCD (FUN_003AFDF0; the fill flag DAT_00618D3C is set once, by App_Main at
+  0x1A0E0C), so it counts as set: the player respawns at the last checkpoint. FUN_003DA000 links them.
 - Each opponent i: a racer (FUN_003D1060) with its car from the session's slot (FUN_004BE838 on DAT_00619B10, else
   DAT_00619B14, else the default name 0x65FBA9), the slot's paint / config (FUN_004BE900 / FUN_004BE8D0 /
   FUN_004BE870), placed at p0 + FUN_003D3878(d, i): with d = (x, y, z), offsets 4·(x − z, 2y, z + x),
@@ -944,7 +945,12 @@ pedestrian options as the set-up's [0..4]):
   the done flags).
 
 FUN_0031AB48 (the arcade's race type −1 and the editor) accepts the working copy with 2..=32 checkpoints when one lies
-more than 40 m (straight) from the first (`userraces::raceable`).
+more than 40 m (straight) from the first (`userraces::raceable`). Without a road graph (DAT_0061B170 = 0) the count
+alone decides. The graph's constructor FUN_00501568 sets the pointer and its destructor FUN_00501620 clears it
+(0x501774). The front end holds one: its load FUN_001BE628 walks the graph's roads and its camera path FUN_00322618
+reads it, both without a null test. So the arcade measures on the graph of the city behind the menus, also for another
+city's record, whose edge numbers then mean other roads (`userraces::raceable_in_menus`). An edge past the loaded
+graph's end reads beyond the array in the game; the port accepts the race then (no defined result to port).
 
 ### The editor's editing mode (traced 2026-12-14)
 

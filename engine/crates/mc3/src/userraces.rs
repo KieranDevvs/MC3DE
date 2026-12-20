@@ -153,6 +153,16 @@ pub fn raceable(race: &UserRace, graph: &RoadGraph) -> bool {
     race.checkpoints[1..].iter().any(|c| 40.0 < c.point(graph).distance(first))
 }
 
+/// The arcade's use of FUN_0031AB48: it measures on the one road graph loaded (DAT_0061B170), the city behind the menus,
+/// whatever city the record belongs to; without a graph the count alone decides. An edge past the loaded graph's end
+/// makes the game read beyond its array, which has no defined result: the port accepts the race then.
+pub fn raceable_in_menus(race: &UserRace, graph: Option<&RoadGraph>) -> bool {
+    match graph {
+        Some(g) if race.checkpoints.iter().all(|c| (c.edge as usize) < g.edges.len()) => raceable(race, g),
+        _ => (2..=32).contains(&race.checkpoints.len()),
+    }
+}
+
 /// The race type FUN_0031A978 saves: 7, 4 and 0x14 are kept, any other becomes 7.
 pub fn saved_type(t: u8) -> u8 {
     if matches!(t, 4 | 7 | 0x14) { t } else { 7 }
@@ -217,8 +227,8 @@ pub fn start_direction(graph: &RoadGraph, c0: &Checkpoint, c1: &Checkpoint) -> V
 /// +0x18 / +0x1C); `RaceStartTime` 0 and `FollowMaxDistance` 200. Reset point 0 is checkpoint 0's point facing
 /// `start_direction`. The race's checkpoints (FUN_003161F0 for entry k + 1, k from 0) are entries 1.. — and, with more
 /// than one lap, entry 0 last (the start is the finish): position the entry's point, a / b / c its sizes, d 0, arrow
-/// 5.0, type Normal. `RespawnAllowed` (+0x131) is not written there (the array comes from FUN_003B15E0, not
-/// cleared): the port takes 1, the `.rac` default (GU-155). With fewer than two checkpoints the game starts at the
+/// 5.0, type Normal. `RespawnAllowed` (+0x131) is not written there, so it keeps the heap's fill 0xCD
+/// (FUN_003AFDF0), which FUN_003F3DC8 takes as set. With fewer than two checkpoints the game starts at the
 /// origin with no checkpoints; None here (the menus offer such a race to no one, `raceable`).
 /// `opponents`: the session's +0x40, of which FUN_003D3A68 makes at most 4 racers (none in a network game): records
 /// from the constructor FUN_003D1060 / FUN_003D1148 (throttle limit 1, the rubber band unset, `RamsPlayer` −1, a
@@ -1785,6 +1795,7 @@ mod tests {
         let race = to_race(&r, &g, 0).unwrap();
         assert_eq!(race.race_type, "cp_ordered");
         assert_eq!(race.checkpoints.len(), 1);
+        assert!(race.checkpoint_respawn.iter().all(|&r| r));
         let (p0, d) = race.player.unwrap();
         let p1 = g.edge_point(e, 1.0);
         assert_eq!(p0, g.edge_point(e, 0.0));
@@ -1797,9 +1808,19 @@ mod tests {
         assert_eq!(race.checkpoints.len(), 2);
         assert_eq!(race.checkpoints[1][..3], p0.to_array());
         assert_eq!(race.checkpoints[1][3..5], [25.0, 30.0]);
+        // The arcade: both checkpoints at one place are refused on the loaded graph, accepted without one or with an
+        // edge the loaded graph does not have (another city's record).
+        let mut near = r.clone();
+        near.checkpoints[1] = near.checkpoints[0];
+        assert!(raceable_in_menus(&r, Some(&g)));
+        assert!(!raceable_in_menus(&near, Some(&g)));
+        assert!(raceable_in_menus(&near, None));
+        near.checkpoints[1].edge = g.edges.len() as u16;
+        assert!(raceable_in_menus(&near, Some(&g)));
         r.checkpoints.truncate(1);
         assert!(to_race(&r, &g, 0).is_none());
         assert!(!raceable(&r, &g));
+        assert!(!raceable_in_menus(&r, None));
     }
 
     #[test]
