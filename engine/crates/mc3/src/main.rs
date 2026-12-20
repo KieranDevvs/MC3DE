@@ -4260,16 +4260,8 @@ impl Game {
             };
             match caliper() {
                 Ok(Some(c)) => {
-                    // Each caliper primitive gets its own material in that constant colour.
-                    let brakes: Vec<usize> = car_scene.instances.iter().filter(|i| i.name.contains("brake.ppf")).map(|i| i.mesh).collect();
-                    log::debug!("calipers: {} in colour {c:?}", brakes.len());
-                    for m in brakes {
-                        for p in 0..car_scene.meshes[m].primitives.len() {
-                            let mut mat = car_scene.materials[car_scene.meshes[m].primitives[p].material].clone();
-                            mat.base_color = c;
-                            car_scene.materials.push(mat);
-                            car_scene.meshes[m].primitives[p].material = car_scene.materials.len() - 1;
-                        }
+                    for m in &mut car_scene.materials {
+                        m.set_caliper(c);
                     }
                 }
                 Ok(None) => {}
@@ -11477,6 +11469,7 @@ impl Game {
             }
         }
         if let (Some(world), Some(car), Some(model)) = (&self.world, &self.car, self.car_model) {
+            renderer.set_brake_temp(queue, model, car.brake_temp);
             let body = &world.physics.bodies[car.chassis];
             let (pos, rot) = (body.translation(), *body.rotation());
             let chassis = match self.prev_pose {

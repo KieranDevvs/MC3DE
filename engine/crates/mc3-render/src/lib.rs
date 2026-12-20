@@ -319,6 +319,8 @@ struct GpuModel {
     window_params: Vec<(wgpu::Buffer, [f32; 4])>,
     decal_params: Vec<(wgpu::Buffer, MaterialParams)>,
     wheel_params: Vec<(WheelPart, wgpu::Buffer, MaterialParams)>,
+    /// The brake discs' materials (`set_brake_temp`).
+    brake_params: Vec<(mc3_assets::BrakeShader, wgpu::Buffer, MaterialParams)>,
     /// Per material: its thumbnail variants (PS2 look only), or None.
     thumbs: Vec<Option<ThumbVariants>>,
     /// Per buffer slot: the instance's draw bounding sphere (world centre, radius), when exported.
@@ -400,20 +402,15 @@ impl ModelBuilder {
         let mut window_params = Vec::new();
         let mut decal_params = Vec::new();
         let mut wheel_params = Vec::new();
-        // The loader gives each brake primitive its own material.
-        let brakes: std::collections::HashSet<_> = scene.instances.iter()
-            .filter(|i| i.name.contains("brake.ppf"))
-            .flat_map(|i| scene.meshes[i.mesh].primitives.iter().map(|p| p.material))
-            .collect();
+        let mut brake_params = Vec::new();
         let mut thumbs = Vec::new();
         let material_groups = scene
             .materials
             .iter()
-            .enumerate()
-            .map(|(index, m)| {
+            .map(|m| {
                 let wheel = if m.rim { Some(WheelPart::Rim) }
                     else if m.rim_insert { Some(WheelPart::Insert) }
-                    else if brakes.contains(&index) { Some(WheelPart::Caliper) }
+                    else if m.brake == Some(mc3_assets::BrakeShader::Caliper) { Some(WheelPart::Caliper) }
                     else { None };
                 let (kind, layer, tint, scale) = match m.layer {
                     Layer::None => (0, None, [1.0; 4], [1.0; 2]),
@@ -421,6 +418,7 @@ impl ModelBuilder {
                     Layer::Detail { texture, scale } => (2, Some(texture), [1.0; 4], scale),
                     Layer::Water => (3, None, [1.0; 4], [1.0; 2]),
                     Layer::Specular { texture, tint } => (4, Some(texture), tint, [1.0; 2]),
+                    Layer::Rig { scale, extra: mc3_assets::RigPasses::Caliper { dot }, .. } => (0, Some(dot), scale, [1.0; 2]),
                     Layer::Rig { scale, .. } => (0, None, scale, [1.0; 2]),
                     Layer::BaseColor => (0, None, [1.0; 4], [1.0; 2]),
                     Layer::CarPaint { paint: None, vinyl: None, .. } => (0, None, [1.0; 4], [1.0; 2]),
@@ -452,12 +450,16 @@ impl ModelBuilder {
                             | (matches!(extra, mc3_assets::RigPasses::Window { .. }) as u32) << 12
                             | (matches!(extra, mc3_assets::RigPasses::Carbon { .. }) as u32) << 13
                             | (matches!(extra, mc3_assets::RigPasses::Masked { .. }) as u32) << 14
-                            | (matches!(extra, mc3_assets::RigPasses::VertexColour) as u32) << 15
+                            | (matches!(extra, mc3_assets::RigPasses::VertexColour | mc3_assets::RigPasses::Caliper { .. }) as u32) << 15
                             | ((matches!(extra, mc3_assets::RigPasses::Masked { lit: false, .. }) && !m.rim) as u32) << 16
                             | (matches!(extra, mc3_assets::RigPasses::Masked { specular: true, .. } | mc3_assets::RigPasses::Shiny { specular: true, .. }) as u32) << 17
                             | (matches!(extra, mc3_assets::RigPasses::Masked { overlay: true, .. }) as u32) << 18
                             | (matches!(extra, mc3_assets::RigPasses::Shiny { .. }) as u32) << 19
-                            | (matches!(extra, mc3_assets::RigPasses::Shiny { no_alpha: true, .. }) as u32) << 20,
+                            | (matches!(extra, mc3_assets::RigPasses::Shiny { no_alpha: true, .. }) as u32) << 20
+                            // Bit 21: `brake_caliper`'s pass 2, the layer texture added by the first's alpha. Bit 22:
+                            // `bike_brake_rotor`'s pass 3, the texture over the chrome by its alpha × _pad[2].
+                            | (matches!(extra, mc3_assets::RigPasses::Caliper { .. }) as u32) << 21
+                            | ((m.brake == Some(mc3_assets::BrakeShader::BikeRotor)) as u32) << 22,
                     ),
                     _ => (m.base, 0),
                 };
@@ -481,16 +483,18 @@ impl ModelBuilder {
                     Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Carbon { uv }, .. } => [uv[0], uv[1], 0.0, 0.0],
                     Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Masked { texgen, .. }, .. } => texgen,
                     Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Shiny { .. }, .. } => crate::envmap::SHINY_TEXGEN,
+                    Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Caliper { .. }, .. } => [0.8, 3.0, 0.5, 0.0],
                     _ => [0.0; 4],
                 } };
                 let window = matches!(m.layer, Layer::Rig { extra: mc3_assets::RigPasses::Window { .. }, .. });
                 let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("material params"),
                     contents: bytemuck::bytes_of(&params),
-                    usage: if window || wheel.is_some() || m.is_decal() { wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST } else { wgpu::BufferUsages::UNIFORM },
+                    usage: if window || wheel.is_some() || m.brake.is_some() || m.is_decal() { wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST } else { wgpu::BufferUsages::UNIFORM },
                 });
                 if window { window_params.push((buffer.clone(), tint)); }
                 if let Some(part) = wheel { wheel_params.push((part, buffer.clone(), params)); }
+                if let Some(b) = m.brake.filter(|b| *b != mc3_assets::BrakeShader::Caliper) { brake_params.push((b, buffer.clone(), params)); }
                 if m.is_decal() { decal_params.push((buffer.clone(), params)); }
                 let base_view = base.and_then(|i| views.get(i)).unwrap_or(&self.white);
                 let layer_view = layer.and_then(|i| views.get(i)).unwrap_or(&self.white);
@@ -604,6 +608,7 @@ impl ModelBuilder {
             window_params,
             decal_params,
             wheel_params,
+            brake_params,
             spheres,
             _thumb_textures: thumb_textures,
             textures,
@@ -649,7 +654,7 @@ impl Renderer {
             let mut params = *installed;
             if let Some((_, c)) = preview.filter(|(target, _)| target == part) {
                 match part {
-                    WheelPart::Caliper => params.base_color = c,
+                    WheelPart::Caliper => params.tint = mc3_assets::insert_scale(c),
                     WheelPart::Rim => {
                         params.tint = mc3_assets::wheel_scale(c, params.tint[3]);
                         params.texgen[3] = c[3];
@@ -657,6 +662,20 @@ impl Renderer {
                     WheelPart::Insert => params.tint = mc3_assets::insert_scale(c),
                 }
             }
+            queue.write_buffer(buffer, 0, bytemuck::bytes_of(&params));
+        }
+    }
+
+    /// The car's `brakeTemp` (0..1) on its brake discs (the class draws FUN_003B9848 / FUN_003B9E40).
+    pub fn set_brake_temp(&self, queue: &wgpu::Queue, id: ModelId, temp: f32) {
+        let Some(model) = self.models.get(id.0) else { return };
+        for (shader, buffer, installed) in &model.brake_params {
+            let mut params = *installed;
+            let ([r, g, b], lift) = shader.glow(temp);
+            params.tint = mc3_assets::wheel_scale([r, g, b, 1.0], params.tint[3]);
+            params.texgen[3] = lift;
+            // The bikes' pass 3: basecolor alpha ((int)(t · 255) + 1) >> 1 of 128.
+            params._pad[2] = (((temp * 255.0) as i32 + 1) >> 1) as f32 / 128.0;
             queue.write_buffer(buffer, 0, bytemuck::bytes_of(&params));
         }
     }

@@ -268,7 +268,7 @@ public class CarTests(ITestOutputHelper output)
         }
         Assert.Equal(172, instanceSet.Count);
         var model = loader.LoadCar("vp_350z_04.dat");
-        var keys = model.MaskedChrome.Keys.Where(k => !model.RimOverlay.Contains(k)).Order().ToList();
+        var keys = model.MaskedChrome.Keys.Where(k => !model.RimOverlay.Contains(k) && !model.Brakes.ContainsKey(k)).Order().ToList();
         Assert.Equal(["colour:masked_chrome#__logo__", "resources/vehicle/vp_350z_04/vp_350z_04.pck#vp_350z_04_trim@masked_chrome"], keys);
         Assert.All(keys, k => Assert.Equal(new System.Numerics.Vector4(0.8f, 0.5f, 0.5f, 1f), model.MaskedChrome[k]));
         Assert.All(keys, k => Assert.Equal([(3, 0), (4, 1), (9, 15)], model.MaterialStates[k].OrderBy(e => e.Key).Select(e => (e.Key, e.Value))));
@@ -309,6 +309,17 @@ public class CarTests(ITestOutputHelper output)
         var model = loader.LoadCar("vp_350z_04.dat");
         const string key = "colour:more_chrome_wheel_hi_lod#__specular__";
         Assert.Contains(key, model.RimChrome);
+        // GU-169: the brake's two shaders, the disc over `__specular__`; the bikes' glowing ring and its cold carrier.
+        Assert.Equal(["caliper", "rotor"], model.Brakes.Values.Order());
+        Assert.Contains(model.Brakes.Single(b => b.Value == "rotor").Key, model.MaskedSpecular);
+        var bike = new ModelLoader(assets) { BakeCityLayers = false }.LoadCar("vp_ducati_999r_04.dat");
+        Assert.Equal(3, bike.Brakes.Count(b => b.Value == "bikeRotor"));
+        var carriers = bike.MaskedChrome.Where(m => m.Key.EndsWith("@bike_brake_rotor_no_glow")).ToList();
+        Assert.Equal(3, carriers.Count);
+        Assert.All(carriers, m => Assert.Equal(0.25f, m.Value.W));
+        Assert.All(carriers, m => Assert.Equal(63 / 128f, bike.RigLit[m.Key].X));
+        // `wheel_inner` binds no texture: black by its own basecolor.
+        Assert.Contains("none@wheel_inner~0,0,0,256", model.VertexColour);
         Assert.Equal(new System.Numerics.Vector4(0.8f, 0.5f, 0.5f, 0.2f), model.Texgen[key]);
         Assert.Equal(new System.Numerics.Vector4(255 / 128f, 255 / 128f, 255 / 128f, 1f), model.RigLit[key]);
         Assert.Contains(key, model.Opaque);
@@ -384,7 +395,7 @@ public class CarTests(ITestOutputHelper output)
         using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
         var loader = new ModelLoader(assets);
         var model = loader.LoadCar("vp_ducati_999r_04.dat");
-        string key = model.MaskedLit.Single();
+        string key = model.MaskedLit.Single(k => !k.Contains("brake.ppf"));
         Assert.EndsWith("@sprocket", key);
         Assert.Equal(new System.Numerics.Vector4(0.8f, 0.5f, 0.5f, 0.2f), model.MaskedChrome[key]);
         Assert.Equal(new System.Numerics.Vector4(255 / 128f, 255 / 128f, 255 / 128f, 1f), model.RigLit[key]);

@@ -192,6 +192,12 @@ public static class GltfExporter
                 shMc3["shiny"] = shiny.NoAlpha ? "blend" : "add";
                 shMc3["shinyMap"] = shiny.Specular ? "__specular__" : "__envmap__";
             }
+            // The brakes' shader classes, and the caliper's second pass texture (Model.Brakes).
+            if (key is not null && model.Brakes.TryGetValue(key, out var brake) && mat["extras"]?["mc3"] is JsonObject brMc3)
+            {
+                brMc3["brake"] = brake;
+                if (brake == "caliper" && TextureFor(Model.CaliperDot) is { } dot) brMc3["dot"] = dot;
+            }
             // The rims' chrome: the engine puts the car's `RimChromecolor` in for the class defaults (Model.RimChrome).
             if (key is not null && model.RimChrome.Contains(key) && mat["extras"]?["mc3"] is JsonObject rimMc3)
                 rimMc3["rim"] = true;

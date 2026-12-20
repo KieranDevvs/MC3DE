@@ -240,6 +240,28 @@ slot when it streams in (the executable lists the extensions `pck ppf ppmap ptag
   export places the wheel parts at the rest pose (mount, unturned) and mirrors the right side in x; the engine moves
   them by posed × rest⁻¹ (`Car::instance_transforms_with`); the differences are GU-133.
 
+- **Brake discs and calipers** (GU-169; traced and ported 2026-12-20). A `brake.ppf` model 0..3 is a car's caliper
+  (`brake_caliper`) and its disc (`brake_rotor`, one quad); 4..17 are the bikes' discs (`bike_brake_rotor` for the ring,
+  `bike_brake_rotor_no_glow` for the carrier; the D-Lux's also has two `chrome` parts). Every mesh of the slot is drawn.
+  - `brake_caliper` (class 0x13, vtable 0x62F5D0, draw FUN_003B94E8): `basecolor` = `caliperR..A` (FUN_002F7A98 from car
+    +0x1350), mem 53 = (0.8, 1, 1, 1). Pass 1 the lit texture, opaque; pass 2 adds `fx_rider_vinyl_dot` at
+    3 · (0.8 · clip.xy + n_c.xy) + 0.5 by the texture's alpha, unlit.
+  - The discs: pass 1 writes the texture's alpha, pass 2 lays `__specular__` by it through program 6 at
+    0.5 · (0.8 · clip.xy + n_c.xy) + 0.5, rig-lit, `modulate2x`. `_no_glow` (vtable 0x62EC88, draw FUN_003BA408) takes
+    its instance's own colour and ambient lift (+0x50..+0x5C, constructor FUN_003BA2F0; defaults 1, 1, 1, 0.2; 0.25 each
+    on the 999R). `CarDefinition.RotorColour`. `brake_rotor` (class 0x14, vtable 0x62F578, draw FUN_003B9848) and `bike_brake_rotor`
+    (vtable 0x62ECE0, draw FUN_003B9E40) take t = `brakeTemp`: lift t², `basecolor` from white to (1, 0.6, 0.5) at 0.5,
+    then to (1, 0.8, 0.6) on a car and (1, 1, 0.4) on a bike. The bike's has a third pass: the texture itself, lit the
+    same, over the chrome by its alpha · t.
+  - The bike classes are built by the rims' constructor FUN_003BD2B8, so their image also blurs with the spin (`_b1` /
+    `_b2` past π / 8 and π / 2; vu1.md "Rim level and spin blur"), always on level 0.
+  - `brakeTemp` is render object +0x158 (FUN_002F82D8, once an update; FUN_002F7830 hands it over): with the brake (car
+    +0x74) above 0.001 and k = clamp(speed · 2.237 / 60, 0, 1) above 0.1 it grows by 0.01 · brake · k (+0x15C), 1 past
+    0.99; otherwise it falls by 0.003 (+0x160), 0 below 0.01 (both rates set at 0x2F6570). The port runs them per 40 ms, the PAL race frame
+    (PC choice, as the rims' blur). `vehicle::brake_temp`, `BrakeShader::glow`, `Renderer::set_brake_temp`.
+  - The rims' back plate (`wheel_inner`, 147 entries) binds `none` with `basecolor` (0, 0, 0): a black disc behind the
+    spokes. Exports before 2026-12-20 laid the rim's atlas on it.
+
 - **Other bone writers** (traced and ported 2026-12-14, R-19; `mc3::car_bones`). The pose object (FUN_0058E470,
   vtable 0x635938: +4 locals 0x40 each, +8 worlds 0x30 each, +0xC the root matrix, +0x10 the parent table) is rebuilt
   by vt+0x10 / vt+0x14 (FUN_0058E8E8 / FUN_0058EA28): world[0] = local[0] · root, world[i] = local[i] · world[parent],

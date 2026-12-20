@@ -120,6 +120,12 @@ public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnly
     /// carcfg's `RimInsertColor` (car +0x1330) there every frame (FUN_002F7D90), so the engine replaces them. Exported
     /// as `extras.mc3.rimInsert` (R-13).</summary>
     public IReadOnlySet<string> RimInsert { get; init; } = new HashSet<string>();
+    /// <summary>Cars: `brake.ppf`'s shader classes (GU-169): `caliper` (`brake_caliper`, the car's caliper colour),
+    /// `rotor` (`brake_rotor`) and `bikeRotor` (`bike_brake_rotor`), which glow with the brake temperature. Exported as
+    /// `extras.mc3.brake`.</summary>
+    public IReadOnlyDictionary<string, string> Brakes { get; init; } = new Dictionary<string, string>();
+    /// <summary>Cars: `brake_caliper`'s second pass texture (`fx_rider_vinyl_dot`), `extras.mc3.dot`.</summary>
+    public const string CaliperDot = "texture/fx_rider_vinyl_dot.tex";
     /// <summary>Material keys drawn with the city water shader (`water.shadert`, city.md "Water").</summary>
     public IReadOnlySet<string> WaterMaterials { get; init; } = new HashSet<string>();
     /// <summary>Light-card UV scroll speeds (per second; CityMaterials.CardScroll), keyed by material texture key.</summary>
@@ -630,6 +636,7 @@ public sealed class ModelLoader
         var maskedLit = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var rimOverlayKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var shinyKeys = new Dictionary<string, (bool, bool)>(StringComparer.OrdinalIgnoreCase);
+        var brakeKeys = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var packTextures = CarDefinition.ReadPackTextures(data);
         var glass = CarDefinition.ReadGlassColours(data);
         var windowTint = CarDefinition.ReadWindowTint(data);
@@ -787,6 +794,73 @@ public sealed class ModelLoader
         var rimInsertKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         // GU-112: `look` 0 is the level-0 rim (slow and near); 1..3 the level-1 rim with the spin-blur textures `_m` /
         // `_m_b1` / `_m_b2` (FUN_00304278's level, FUN_003BD4E8's pick; vu1.md "Rim level and spin blur").
+        // The brake model of BrakeMdlIdx (the n-th used slot of `brake.ppf`) with its shader classes (GU-169; car-definition.md
+        // "Brake discs and calipers"): every mesh of the slot (a car's caliper and its disc), one look per blur texture.
+        ModelPart? BrakePart(int model, int look = 0)
+        {
+            if (LoadBrake(model) is not { } found) return null;
+            var (slot, part) = found;
+            var pack = Ppf(BrakePath);
+            var merged = MergeMeshes(pack.Meshes(slot).Select(m => m.Mesh.ToMesh()).ToList());
+            var own = pack.Textures(slot).Where(t => t.Name is not null).GroupBy(t => t.Name!, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+            if (RebasedSlot(pack, slot) is not { } sdata || CarDefinition.ReadShaderBindings(sdata) is not { } binds) return part;
+            string? Image(string name)
+            {
+                if (!own.TryGetValue(name, out var tex)) return null;
+                string key = $"{BrakePath}#{slot}@{tex.ObjectOffset:x}";
+                if (!_slotTextures.ContainsKey(key))
+                    _slotTextures[key] = new Texture { Width = tex.Tex0.Width, Height = tex.Tex0.Height, Format = TexFormat.PA8, Flags = 0, Flags2 = 0, Palette = [], Mips = [], Rgba = pack.DecodeRgba(tex) };
+                return key;
+            }
+            string Register(string key, string template, (string?, string, int, int, int, int) pass, string states)
+            {
+                (keyPasses.TryGetValue(key, out var set) ? set : keyPasses[key] = []).Add(pass);
+                (keyTemplates.TryGetValue(key, out var ts) ? ts : keyTemplates[key] = []).Add(template);
+                (keyStates.TryGetValue(key, out var ks) ? ks : keyStates[key] = []).Add(states);
+                return key;
+            }
+            string? Key(MeshMaterial m)
+            {
+                if (m.ShaderIndex >= binds.Count) return null;
+                var (template, names) = binds[m.ShaderIndex];
+                if (template == "chrome" && CarDefinition.ChromeSetup(sdata, template, m.ShaderIndex) is { } chrome)
+                {
+                    string key = $"colour:chrome#__envmap__~brake{slot}.{m.ShaderIndex}";
+                    var pc = CarDefinition.PreviewColour(template);
+                    _slotTextures[key] = new Texture { Width = 1, Height = 1, Format = TexFormat.PA8, Flags = 0, Flags2 = 0, Palette = [], Mips = [], Rgba = [(byte)(pc.X * 255), (byte)(pc.Y * 255), (byte)(pc.Z * 255), 255] };
+                    slotKeys[key] = ["__envmap__"];
+                    texgenKeys[key] = chrome.Texgen;
+                    return Register(key, template, ("noise_cn_lighttexgen_dc", "modulate2x", chrome.Color.R, chrome.Color.G, chrome.Color.B, chrome.Color.A), "3=65546,4=1,9=15");
+                }
+                if (names is not [var first, ..]) return null;
+                if (0 < look && CarDefinition.RimBlurTextures(sdata, m.ShaderIndex) is { } blur) first = blur[look - 1];
+                if (Image(first) is not { } image) return null;
+                string k = image + "@" + template;
+                _slotTextures[k] = _slotTextures[image];
+                if (template == "brake_caliper")
+                {
+                    brakeKeys[k] = "caliper";
+                    return Register(k, template, TemplateFirstPass(template), "3=65546,4=1,9=15");
+                }
+                // The discs: pass 1 writes the texture's alpha (GEQUAL AREF 1; a failing texel writes it without depth), pass
+                // 2 lays `__specular__` by it through program 6, rig-lit: × the instance's own colour with its ambient lift on
+                // `_no_glow` (FUN_003BA408), by the temperature on the others (white and 0 cold).
+                bool glows = template != "bike_brake_rotor_no_glow";
+                var colour = glows ? new Vector4(1, 1, 1, 0) : CarDefinition.RotorColour(sdata, m.ShaderIndex) ?? new Vector4(1, 1, 1, 0.2f);
+                if (glows) brakeKeys[k] = template == "brake_rotor" ? "rotor" : "bikeRotor";
+                maskedKeys[k] = new Vector4(0.8f, 0.5f, 0.5f, colour.W);
+                maskedLit.Add(k);
+                if (CarDefinition.SecondLayerTextures(sdata, m.ShaderIndex) is ["__specular__", ..]) maskedSpecular.Add(k);
+                return Register(k, template, ("noise_cn_lighttexgen_dc", "modulate2x", (int)(colour.X * 255) & 0xFF, (int)(colour.Y * 255) & 0xFF, (int)(colour.Z * 255) & 0xFF, 255), "3=0,4=6,5=0,9=15");
+            }
+            return part with
+            {
+                MeshPath = part.MeshPath + (look == 0 ? "" : $"@look{look}"), Rim = look, Mesh = merged,
+                MaterialTextures = merged.Materials.Select(Key).ToList(),
+            };
+        }
+
         ModelPart? RimPart(int slot, int matrix, int look = 0)
         {
             if (LoadSlot(RimPath, slot).Parts.FirstOrDefault() is not { } part) return null;
@@ -865,6 +939,9 @@ public sealed class ModelLoader
                     return key;
                 }
                 string? own = names is [var first, ..] ? Named(first) : null;
+                // `wheel_inner`, the rim's back plate, binds `none`: no texture, its instance's basecolor alone (below).
+                if (names is ["none", ..])
+                    _slotTextures.TryAdd(own = "none", new Texture { Width = 1, Height = 1, Format = TexFormat.PA8, Flags = 0, Flags2 = 0, Palette = [], Mips = [], Rgba = [255, 255, 255, 255] });
                 if (0 < look && CarDefinition.RimBlurTextures(sdata, m.ShaderIndex) is { } blur) own = Named(blur[look - 1]) ?? own;
                 // `default_shiny_rim(_no_alpha)` (class vtable 0x62F3C0, bucket 1; draw FUN_003BB378: FUN_003B5F50, vt+0x3C
                 // FUN_003BB2D8 = pass 1's states (FUN_002B2118) and mem 53 = DAT_00618960 = (0.8, 0.2, 0.8, 1), no writer;
@@ -1083,7 +1160,7 @@ public sealed class ModelLoader
                 // axle bone (it steers but does not spin), scaled uniformly by min(RimSize, cap) × 0.0254, the cap by
                 // the brake model (model +0x11C8: 0 → front 15 / rear 13, 1 and 2 → 17 / 15, 3 → 19 / 17). The game
                 // draws it only on the viewing player's car (the engine hides it on the others).
-                if (cfg is not null && wheels.Count != 2 && LoadBrake(cfg.Int("BrakeMdlIdx")) is { } bp)
+                if (cfg is not null && wheels.Count != 2 && BrakePart(cfg.Int("BrakeMdlIdx")) is { } bp)
                 {
                     int brake = cfg.Int("BrakeMdlIdx");
                     int cap = brake switch { 1 or 2 => 17, 3 => 19, _ => 15 } - (axle == 0 ? 0 : 2);
@@ -1094,14 +1171,18 @@ public sealed class ModelLoader
                 // A bike's discs (the parts draw's two-wheeler loop, 0x305F9C): the same model on both sides of the wheel bone,
                 // which it spins with. Rows 1 and 2 are the rotor size in inches; the axle row is +0x11D8 = 0.89 for the
                 // right disc, at +v along the axle, and 0.89 again on its copy for the left one at −v (no mirroring).
-                if (cfg is not null && wheels.Count == 2 && bikeWidths is { } dw && LoadBrake(cfg.Int("BrakeMdlIdx")) is { } disc
-                    && BikeRotors.Read(this, carName) is { } rotors)
+                if (cfg is not null && wheels.Count == 2 && bikeWidths is { } dw && BikeRotors.Read(this, carName) is { } rotors)
                 {
                     float v = axle == 0 ? dw.Front : dw.Rear, size = rotors.Size[axle] * 0.0254f;
-                    if (rotors.Right[axle])
-                        parts.Add(disc with { Transform = Matrix4x4.CreateScale(0.89f, size, size) * Matrix4x4.CreateTranslation(w + new Vector3(v, 0, 0)) });
-                    if (rotors.Left[axle])
-                        parts.Add(disc with { Transform = Matrix4x4.CreateScale(0.89f * 0.89f, size, size) * Matrix4x4.CreateTranslation(w - new Vector3(v, 0, 0)) });
+                    // The sharp image, then the spin-blur ones (looks 2 and 3, as the rims').
+                    foreach (int look in BakeCityLayers ? [0] : new[] { 0, 2, 3 })
+                    {
+                        if (BrakePart(cfg.Int("BrakeMdlIdx"), look) is not { } disc) break;
+                        if (rotors.Right[axle])
+                            parts.Add(disc with { Transform = Matrix4x4.CreateScale(0.89f, size, size) * Matrix4x4.CreateTranslation(w + new Vector3(v, 0, 0)) });
+                        if (rotors.Left[axle])
+                            parts.Add(disc with { Transform = Matrix4x4.CreateScale(0.89f * 0.89f, size, size) * Matrix4x4.CreateTranslation(w - new Vector3(v, 0, 0)) });
+                    }
                 }
 
                 if (rim is not { } rp) continue;
@@ -1250,6 +1331,7 @@ public sealed class ModelLoader
             MaskedLit = maskedLit,
             RimOverlay = rimOverlayKeys,
             ShinyRim = shinyKeys,
+            Brakes = brakeKeys,
             RimChrome = rimKeys,
             RimInsert = rimInsertKeys,
             MaterialStates = keyStates.Where(kv => kv.Value.Count == 1 && kv.Value.First() is { Length: > 0 })
@@ -1860,13 +1942,14 @@ public sealed class ModelLoader
         }
     }
 
-    private ModelPart? LoadBrake(int model)
+    private const string BrakePath = "resources/vehicle/brake.ppf";
+
+    private (int Slot, ModelPart Part)? LoadBrake(int model)
     {
-        const string brakePath = "resources/vehicle/brake.ppf";
-        if (!Exists(brakePath) || model < 0) return null;
-        var pack = Ppf(brakePath);
+        if (!Exists(BrakePath) || model < 0) return null;
+        var pack = Ppf(BrakePath);
         for (int s = 0, n = 0; s < pack.Slots.Count; s++)
-            if (pack.Meshes(s).Count > 0 && n++ == model) return LoadSlot(brakePath, s).Parts.FirstOrDefault();
+            if (pack.Meshes(s).Count > 0 && n++ == model) return LoadSlot(BrakePath, s).Parts.FirstOrDefault() is { } part ? (s, part) : null;
         return null;
     }
 

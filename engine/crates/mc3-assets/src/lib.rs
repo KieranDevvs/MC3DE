@@ -134,6 +134,10 @@ pub enum RigPasses {
     /// is the opaque chrome of the map (program 17), pass 2 the base texture × the rim colour × 128 / 255 (program 1's
     /// unlit branch under `modulate`, the inherited `basecolor`), normal-blended by its alpha, rgb only.
     Masked { texgen: [f32; 4], specular: bool, lit: bool, overlay: bool },
+    /// `brake_caliper`: pass 1 the base renderer's lit branch as `VertexColour`, written opaque (`ps2blend 0 0 As Cs`)
+    /// with its alpha; pass 2 (program 6, `lighting none`, `texture %1` = `fx_rider_vinyl_dot`, `modulate`, basecolor
+    /// 255) adds the texture `dot` at 3 · (0.8 · clip.xy + n_c.xy) + 0.5 by that alpha (`ps2blend Cs 0 Ad Cd`).
+    Caliper { dot: usize },
     /// The rims' `default_shiny_rim(_no_alpha)` (VU program 11, `texgen_fresnel_dc`; class draw FUN_003BB378, mem 53 =
     /// (0.8, 0.2, 0.8, 1)): pass 1 the rig-lit texture, pass 2 the map (`__specular__` when `specular`) at 0.5 · (0.8 ·
     /// clip.xy + n_c.xy) + 0.5 × (1, 1, 1, F) × mem 42. `no_alpha` false (`extras.mc3.shiny` = "add"): basecolor 64
@@ -174,6 +178,30 @@ pub struct Material {
     /// Cars: a wheel rim's `davin_speed_reflector_insert` (`extras.mc3.rimInsert`, R-13): its `basecolor` is the car's
     /// `rim_insert_color_r..a` (the carcfg's `RimInsertColor`, written each frame by FUN_002FC880 through FUN_002F7D90).
     pub rim_insert: bool,
+    /// Cars: the brake's shader class (`extras.mc3.brake`, GU-169).
+    pub brake: Option<BrakeShader>,
+}
+
+/// `brake.ppf`'s shader classes the car colours while it drives (car-definition.md "Brake discs and calipers").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BrakeShader {
+    /// `brake_caliper` (class 0x13, draw FUN_003B94E8): `basecolor` = the car's caliper colour.
+    Caliper,
+    /// `brake_rotor` (class 0x14, draw FUN_003B9848): `basecolor` and ambient lift by `brakeTemp`.
+    Rotor,
+    /// `bike_brake_rotor` (draw FUN_003B9E40): the same with another hot colour, and a third pass, the texture over
+    /// the chrome by its alpha × `brakeTemp`.
+    BikeRotor,
+}
+
+impl BrakeShader {
+    /// The disc's `basecolor` (rgb) and ambient lift at brake temperature `t` (0..1): white to (1, 0.6, 0.5) at 0.5,
+    /// then to (1, 0.8, 0.6) on a car and (1, 1, 0.4) on a bike; the lift is t².
+    pub fn glow(self, t: f32) -> ([f32; 3], f32) {
+        let hot = if self == BrakeShader::BikeRotor { [1.0, 1.0, 0.4] } else { [1.0, 0.8, 0.6] };
+        let (a, b, k): ([f32; 3], [f32; 3], f32) = if t <= 0.5 { ([1.0; 3], [1.0, 0.6, 0.5], t / 0.5) } else { ([1.0, 0.6, 0.5], hot, (t - 0.5) / 0.5) };
+        (std::array::from_fn(|i| a[i] + (b[i] - a[i]) * k), t * t)
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -456,6 +484,7 @@ impl Scene {
                     Layer::Detail { texture, scale } => Layer::Detail { texture: map(&mut textures, texture), scale },
                     Layer::Specular { texture, tint } => Layer::Specular { texture: map(&mut textures, texture), tint },
                     Layer::CarPaint { paint, vinyl, params } => Layer::CarPaint { paint: paint.map(|t| map(&mut textures, t)), vinyl: vinyl.map(|t| map(&mut textures, t)), params },
+                    Layer::Rig { scale, morph, texgen, tinted, opaque, extra: RigPasses::Caliper { dot } } => Layer::Rig { scale, morph, texgen, tinted, opaque, extra: RigPasses::Caliper { dot: map(&mut textures, dot) } },
                     other => other,
                 };
                 mat
@@ -475,6 +504,7 @@ impl Scene {
                 Layer::Detail { texture, scale } => Layer::Detail { texture: texture + t, scale },
                 Layer::Specular { texture, tint } => Layer::Specular { texture: texture + t, tint },
                 Layer::CarPaint { paint, vinyl, params } => Layer::CarPaint { paint: paint.map(|i| i + t), vinyl: vinyl.map(|i| i + t), params },
+                Layer::Rig { scale, morph, texgen, tinted, opaque, extra: RigPasses::Caliper { dot } } => Layer::Rig { scale, morph, texgen, tinted, opaque, extra: RigPasses::Caliper { dot: dot + t } },
                 other => other,
             };
             mat
@@ -727,7 +757,7 @@ impl Scene {
         // Primitives without a material get a shared untextured one.
         if scene.meshes.iter().flat_map(|m| &m.primitives).any(|p| p.material == usize::MAX) {
             let fallback = scene.materials.len();
-            scene.materials.push(Material { name: "fallback".into(), base: None, base_color: [0.63, 0.63, 0.67, 1.0], layer: Layer::None, uv_scroll: [0.0; 2], slide_sine: None, slot: None, states: Vec::new(), pass: None, sweep: None, cull: false, rim: false, rim_insert: false });
+            scene.materials.push(Material { name: "fallback".into(), base: None, base_color: [0.63, 0.63, 0.67, 1.0], layer: Layer::None, uv_scroll: [0.0; 2], slide_sine: None, slot: None, states: Vec::new(), pass: None, sweep: None, cull: false, rim: false, rim_insert: false, brake: None });
             for p in scene.meshes.iter_mut().flat_map(|m| &mut m.primitives) {
                 if p.material == usize::MAX {
                     p.material = fallback;
@@ -876,6 +906,17 @@ impl Material {
         }
     }
 
+    /// A brake caliper with the car's caliper colour (`caliperR..A`, FUN_002F7A98): FUN_003B94E8 writes `basecolor` as
+    /// the rim insert's draw does.
+    pub fn set_caliper(&mut self, c: [f32; 4]) {
+        if self.brake != Some(BrakeShader::Caliper) {
+            return;
+        }
+        if let Layer::Rig { scale, .. } = &mut self.layer {
+            *scale = insert_scale(c);
+        }
+    }
+
     /// A rim insert (`rim_insert`) with the car's `rim_insert_color` (r, g, b, a): the class draw FUN_003BD7E0 writes
     /// `basecolor` = (int)(c · 255) & 0xFF per channel, alpha ((int)(a · 255) + 1) >> 1 (state 8, restored to
     /// 0x80FFFFFF after), which under `texcombine modulate2x` and the neutral instance colour 0x80FFFFFF is mem 42 as
@@ -909,12 +950,19 @@ fn material(m: gltf::Material) -> Result<Material> {
     let mut sweep = None;
     let mut rim = false;
     let mut rim_insert = false;
+    let mut brake = None;
     if let Some(extras) = m.extras() {
         let v: serde_json::Value = serde_json::from_str(extras.get())?;
         slot = v["mc3"]["slot"].as_str().map(str::to_owned);
         sweep = v["mc3"]["sweep"].as_u64().map(|s| s as u8);
         rim = v["mc3"]["rim"].as_bool().unwrap_or(false);
         rim_insert = v["mc3"]["rimInsert"].as_bool().unwrap_or(false);
+        brake = match v["mc3"]["brake"].as_str() {
+            Some("caliper") => Some(BrakeShader::Caliper),
+            Some("rotor") => Some(BrakeShader::Rotor),
+            Some("bikeRotor") => Some(BrakeShader::BikeRotor),
+            _ => None,
+        };
         states = v["mc3"]["states"].as_array().map(|a| a.iter().filter_map(|p| Some((p[0].as_u64()? as u8, p[1].as_u64()? as u32))).collect()).unwrap_or_default();
         if v.get("mc3").is_some_and(|mc3| mc3["kind"] == "water") {
             layer = Layer::Water;
@@ -941,6 +989,8 @@ fn material(m: gltf::Material) -> Result<Material> {
                 }
             } else if let Some(shiny) = mc3["shiny"].as_str() {
                 RigPasses::Shiny { no_alpha: shiny == "blend", specular: mc3["shinyMap"] == "__specular__" }
+            } else if let Some(dot) = mc3["dot"].as_u64() {
+                RigPasses::Caliper { dot: dot as usize }
             } else if mc3["cpv"].as_bool().unwrap_or(false) {
                 RigPasses::VertexColour
             } else {
@@ -984,7 +1034,7 @@ fn material(m: gltf::Material) -> Result<Material> {
             };
         }
     }
-    Ok(Material { name: m.name().unwrap_or_default().to_owned(), base, base_color: pbr.base_color_factor(), layer, uv_scroll, slide_sine: None, slot, states, pass: None, sweep, cull: false, rim, rim_insert })
+    Ok(Material { name: m.name().unwrap_or_default().to_owned(), base, base_color: pbr.base_color_factor(), layer, uv_scroll, slide_sine: None, slot, states, pass: None, sweep, cull: false, rim, rim_insert, brake })
 }
 
 fn to_rgba(img: &gltf::image::Data) -> Result<TextureData> {
@@ -1026,7 +1076,7 @@ mod data_tests {
 
     #[test]
     fn rim_chrome_takes_the_car_colour() {
-        let mut m = Material { name: "m".into(), base: None, base_color: [1.0; 4], layer: Layer::Rig { scale: [255.0 / 128.0, 255.0 / 128.0, 255.0 / 128.0, 1.0], morph: false, texgen: Some([0.8, 0.5, 0.5, 0.2]), tinted: false, opaque: true, extra: RigPasses::None }, uv_scroll: [0.0; 2], slide_sine: None, slot: Some("__envmap__".into()), states: Vec::new(), pass: None, sweep: None, cull: false, rim: true, rim_insert: false };
+        let mut m = Material { name: "m".into(), base: None, base_color: [1.0; 4], layer: Layer::Rig { scale: [255.0 / 128.0, 255.0 / 128.0, 255.0 / 128.0, 1.0], morph: false, texgen: Some([0.8, 0.5, 0.5, 0.2]), tinted: false, opaque: true, extra: RigPasses::None }, uv_scroll: [0.0; 2], slide_sine: None, slot: Some("__envmap__".into()), states: Vec::new(), pass: None, sweep: None, cull: false, rim: true, rim_insert: false, brake: None };
         // `gold` (1, 0.85, 0.55, 0.5): basecolor bytes (255, 216, 140) / 128, lift 0.5.
         m.set_rim_chrome([1.0, 0.849999, 0.549999, 0.5]);
         assert_eq!(m.layer, Layer::Rig { scale: [255.0 / 128.0, 216.0 / 128.0, 140.0 / 128.0, 1.0], morph: false, texgen: Some([0.8, 0.5, 0.5, 0.5]), tinted: false, opaque: true, extra: RigPasses::None });
@@ -1037,9 +1087,18 @@ mod data_tests {
     }
 
     #[test]
+    fn brake_glow_follows_the_temperature() {
+        let near = |a: ([f32; 3], f32), b: ([f32; 3], f32)| a.0.iter().zip(b.0).all(|(x, y)| (x - y).abs() < 1e-6) && (a.1 - b.1).abs() < 1e-6;
+        assert!(near(BrakeShader::Rotor.glow(0.0), ([1.0; 3], 0.0)));
+        assert!(near(BrakeShader::Rotor.glow(0.5), ([1.0, 0.6, 0.5], 0.25)));
+        assert!(near(BrakeShader::Rotor.glow(1.0), ([1.0, 0.8, 0.6], 1.0)));
+        assert!(near(BrakeShader::BikeRotor.glow(1.0), ([1.0, 1.0, 0.4], 1.0)));
+    }
+
+    #[test]
     fn rim_insert_takes_the_car_colour() {
         // The export's class defaults (1, 0.1, 0.1, 1): basecolor (255, 25, 25, 128) = mem 42 (neutral instance colour).
-        let mut m = Material { name: "m".into(), base: None, base_color: [1.0; 4], layer: Layer::Rig { scale: [0.0; 4], morph: false, texgen: None, tinted: false, opaque: false, extra: RigPasses::VertexColour }, uv_scroll: [0.0; 2], slide_sine: None, slot: None, states: Vec::new(), pass: None, sweep: None, cull: false, rim: false, rim_insert: true };
+        let mut m = Material { name: "m".into(), base: None, base_color: [1.0; 4], layer: Layer::Rig { scale: [0.0; 4], morph: false, texgen: None, tinted: false, opaque: false, extra: RigPasses::VertexColour }, uv_scroll: [0.0; 2], slide_sine: None, slot: None, states: Vec::new(), pass: None, sweep: None, cull: false, rim: false, rim_insert: true, brake: None };
         m.set_rim_insert([1.0, 0.1, 0.1, 1.0]);
         assert!(matches!(m.layer, Layer::Rig { scale: [s0, s1, s2, s3], .. } if s0 == 255.0 / 128.0 && s1 == 25.0 / 128.0 && s2 == 25.0 / 128.0 && s3 == 1.0), "{:?}", m.layer);
         // Alpha 0.5: (127 + 1) >> 1 = 64.
@@ -1097,7 +1156,7 @@ mod data_tests {
 
     #[test]
     fn scaling_a_pass_leaves_shared_meshes_alone_in_other_passes() {
-        let mat = Material { name: "m".into(), base: None, base_color: [1.0, 0.5, 1.0, 1.0], layer: Layer::None, uv_scroll: [0.0; 2], slide_sine: None, slot: None, states: Vec::new(), pass: None, sweep: None, cull: false, rim: false, rim_insert: false };
+        let mat = Material { name: "m".into(), base: None, base_color: [1.0, 0.5, 1.0, 1.0], layer: Layer::None, uv_scroll: [0.0; 2], slide_sine: None, slot: None, states: Vec::new(), pass: None, sweep: None, cull: false, rim: false, rim_insert: false, brake: None };
         let mesh = Mesh { name: "a".into(), primitives: vec![Primitive { vertices: vec![], indices: vec![], material: 0 }] };
         let inst = |pass| Instance { pass, mesh: 0, transform: Mat4::IDENTITY, name: String::new(), lod: None, rim_look: 0, parts: vec![], sphere: None, pvs: None, reflected: false, states: vec![], bone: None };
         let mut s = Scene { meshes: vec![mesh], materials: vec![mat], instances: vec![inst(Pass::Opaque), inst(Pass::Additive), inst(Pass::Additive)], ..Default::default() };
@@ -1111,7 +1170,7 @@ mod data_tests {
 
     #[test]
     fn only_swept_materials_take_the_sweeps_cull() {
-        let mat = |states: Vec<(u8, u32)>, sweep| Material { name: "m".into(), base: None, base_color: [1.0; 4], layer: Layer::None, uv_scroll: [0.0; 2], slide_sine: None, slot: None, states, pass: None, sweep, cull: false, rim: false, rim_insert: false };
+        let mat = |states: Vec<(u8, u32)>, sweep| Material { name: "m".into(), base: None, base_color: [1.0; 4], layer: Layer::None, uv_scroll: [0.0; 2], slide_sine: None, slot: None, states, pass: None, sweep, cull: false, rim: false, rim_insert: false, brake: None };
         let window = vec![(3, 0), (4, 1), (9, 15)];
         let mut s = Scene { materials: vec![mat(window.clone(), Some(5)), mat(Vec::new(), Some(0)), mat(Vec::new(), None)], ..Default::default() };
         s.resolve_material_states(gs::RenderState::CARS);

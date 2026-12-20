@@ -635,6 +635,8 @@ pub struct Car {
     part_bones: Vec<Option<u16>>,
     /// The spinner inserts' entries (render object +0x134), per simulation wheel.
     spinners: Vec<crate::car_bones::Spinner>,
+    /// `brakeTemp` (render object +0x158): the brake discs' glow, 0..1.
+    pub brake_temp: f32,
 }
 
 /// Car mode 2 (the wreck) and the damage object's delay +0x2C.
@@ -656,6 +658,21 @@ pub struct Wipeout {
     pub dir: Vec3,
     /// Damage +0x2C = WipeoutDelay, counted down by the real frame time (FUN_002D4E40).
     pub delay: f32,
+}
+
+/// `brakeTemp` after an update (FUN_002F82D8, render object +0x158; the rates +0x15C / +0x160 from 0x2F6570): braking
+/// (> 0.001) above a tenth of 60 mph heats it by 0.01 · brake · min(mph / 60, 1), full past 0.99; else it cools by 0.003
+/// and is 0 below 0.01. The game's rates are per
+/// update, one a race frame: 40 ms on the PAL PS2 (city.md), so the glow does not depend on the refresh rate here.
+fn brake_temp(t: f32, brake: f32, speed: f32, dt: f32) -> f32 {
+    let (k, steps) = ((speed * 2.237 / 60.0).clamp(0.0, 1.0), dt / 0.04);
+    if 0.001 < brake && 0.1 < k {
+        let t = t + 0.01 * brake * k * steps;
+        if 0.99 < t { 1.0 } else { t }
+    } else {
+        let t = t - 0.003 * steps;
+        if t < 0.01 { 0.0 } else { t }
+    }
 }
 
 /// The rim a wheel draws (vu1.md "Rim level and spin blur"): the level-0 mesh (0) while the wheel turns at most π / 8
@@ -971,6 +988,7 @@ impl Car {
                 bones: Car::bones_of(scene),
                 part_bones: scene.instances.iter().map(|i| i.bone).collect(),
                 spinners,
+                brake_temp: 0.0,
                 spawn: (position, rotation),
                 steer_angle: 0.0,
                 // FUN_0050C280 / FUN_00416BB8: the bike object (FUN_00308F60) for a two-wheeler.
@@ -1071,6 +1089,7 @@ impl Car {
             bones: Car::bones_of(scene),
             part_bones: scene.instances.iter().map(|i| i.bone).collect(),
             spinners: Vec::new(),
+            brake_temp: 0.0,
             spawn: (position, rotation),
             steer_angle: 0.0,
             sim: None,
@@ -1760,6 +1779,7 @@ impl Car {
             for (sp, w) in self.spinners.iter_mut().zip(&sim.wheels) {
                 sp.step(w.spin, w.mount.x < 0.0, dt);
             }
+            self.brake_temp = brake_temp(self.brake_temp, sim.inputs.brake, world.physics.bodies[self.chassis].linvel().length(), dt);
         }
         let body = &world.physics.bodies[self.chassis];
         let pose = Mat4::from_rotation_translation(*body.rotation(), body.translation());
@@ -1932,6 +1952,15 @@ impl Car {
             for &i in w.parts[1..].iter().chain(&w.spinners) {
                 if self.rim_looks[i] != look {
                     transforms[i] = Mat4::ZERO;
+                }
+            }
+            // The bikes' discs always ask for level 0, so only the spin picks their image.
+            if self.wheels.len() == 2 {
+                let look = if look == 1 { 0 } else { look };
+                for &i in &w.brakes {
+                    if self.rim_looks[i] != look {
+                        transforms[i] = Mat4::ZERO;
+                    }
                 }
             }
         }
@@ -3191,6 +3220,16 @@ mod surface_material_tests {
     use super::*;
 
     /// GU-112: the level-0 rim only when slow and near, the blur by the turn per 40 ms.
+    #[test]
+    fn brakes_heat_with_speed_and_cool() {
+        let dt = 0.04;
+        assert!((brake_temp(0.2, 1.0, 60.0, dt) - 0.21).abs() < 1e-6);
+        assert!((brake_temp(0.2, 0.5, 60.0 / 2.237 / 2.0, dt) - 0.2025).abs() < 1e-6);
+        assert_eq!(brake_temp(0.985, 1.0, 60.0, dt), 1.0);
+        assert!((brake_temp(0.2, 1.0, 2.0, dt) - 0.197).abs() < 1e-6);
+        assert_eq!(brake_temp(0.012, 0.0, 60.0, dt), 0.0);
+    }
+
     #[test]
     fn rim_look_by_turn_and_distance() {
         let per_frame = |turn: f32| turn / (0.04 * 0.9);

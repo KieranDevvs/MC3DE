@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 381 / 423 items checked (90%)**
+**Progress: 382 / 423 items checked (90%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -2218,13 +2218,17 @@ values below are interim placeholders that keep the engine runnable; each must b
       drew the wrong image or none (ppf.md "Which image an object draws"), and the car's facing test no longer drops a
       bike's rims (their loop has none). Seen from the side at rest and at speed on a car and a bike; not compared with
       the PS2 game. The bikes' brake discs are GU-169.
-- [ ] GU-169 The brake discs' material (GU-112; opened 2026-12-20). Done 2026-12-20: a bike's discs are drawn
-      (customisation.md "Per-car custom data"), placed and spun as the parts draw's two-wheeler loop does (FUN_00304278,
-      0x305F9C). Open, for these and the cars' calipers alike: `brake_rotor`, `bike_brake_rotor(_no_glow)` and
-      `brake_caliper` are drawn as their plain first texture. Their templates are masked chrome (pass 1 writes the
-      texture's alpha, pass 2 lays texture %1 by it through program 6, `texgen reflect` at 0.5), as `more_chrome_wheel`
-      does through program 17, and the `_no_glow` pair suggests a glow in the rotor classes' draws, not traced. The
-      game draws the far disc before the rim and the near one after the tyre; the port leaves that to the depth test.
+- [x] GU-169 The brake discs and calipers (GU-112; opened and closed 2026-12-20). The bikes' discs are placed and spun as
+      the parts draw's two-wheeler loop does (FUN_00304278, 0x305F9C; customisation.md "Per-car custom data"), the cars'
+      discs are drawn at all (only the caliper mesh was exported), and every brake shader is its own class: the caliper's
+      colour and dot highlight, the discs' masked chrome, their glow by `brakeTemp` and the bikes' spin blur
+      (car-definition.md "Brake discs and calipers"). On the way the rims' `wheel_inner` back plate, which was painted
+      with the rim's atlas, became the black disc it is. Verified: the draws, constructors and rates read from the
+      executable, tests `Rim_chrome…` (CarTests), `brakes_heat_with_speed_and_cool`, `brake_glow_follows_the_temperature`,
+      and by eye on the 350Z and the Ducati 999R with the temperature forced to 0, 0.5 and 1, and the
+      999R's blur at speed. Not checked: the glow building up while braking in a drive, and the PS2 picture. The game
+      draws a bike's far disc before the rim and the near one after the tyre, and culls the discs' back faces in pass 1;
+      the port leaves both to the depth test.
 - [x] GU-111 City textures always at full detail (F-39; opened 2026-12-13): the engine keeps every texture level
       resident and lets the GPU pick mip levels, while the game's mode-2 bind (FUN_002B8718) draws a texture's 16 × 16
       thumbnail (city root +0x228) when its level index +0x86 is below the draw's level DAT_006BE810 (FUN_002B6FF0:
@@ -2863,7 +2867,7 @@ values below are interim placeholders that keep the engine runnable; each must b
         instances bind only `__metalflake__`, so %1 is unbound, and what the class does with it is not traced; only the
         bikes use it (Aprilia, Ducati, Ninja), which the engine does not drive yet.
       - `carpaint` itself: its passes are drawn by the engine (R-11); only the export's base colour is the preview.
-      Bindings naming `none` and `wheel_inner`'s (base renderer, R-13) keep the white `none` / preview path.
+      Bindings naming `none` keep the white `none` path; `wheel_inner`'s are lit by their own black basecolor (GU-169).
 
 ## Done: Hear the Game
 

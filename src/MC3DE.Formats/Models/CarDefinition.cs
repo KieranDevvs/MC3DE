@@ -717,14 +717,14 @@ public static class CarDefinition
 
     /// <summary>
     /// GU-112: the spin-blur textures of a rim's shader instance (`more_chrome_wheel`, `single_pass_wheel`,
-    /// `wheel_floating_poly`), as FUN_003BD390 resolved them into +0x38 / +0x3C / +0x40 (`_m`, `_m_b1`, `_m_b2`), by the
+    /// `wheel_floating_poly`, and the bikes' brake discs, whose classes run the same constructor FUN_003BD2B8), as FUN_003BD390 resolved them into +0x38 / +0x3C / +0x40 (`_m`, `_m_b1`, `_m_b2`), by the
     /// pick FUN_003BD4E8 makes for a spin up to π / 8, up to π / 2 and above: a missing one takes the next lower, and
     /// all three are the first while the flag +0x4C is clear (`noswap`). Null for other templates.
     /// </summary>
     public static string[]? RimBlurTextures(byte[] data, int index)
     {
         if (ReadShaderBindings(data) is not { } binds || index < 0 || index >= binds.Count
-            || binds[index].Template is not ("more_chrome_wheel" or "single_pass_wheel" or "wheel_floating_poly")
+            || binds[index].Template is not ("more_chrome_wheel" or "single_pass_wheel" or "wheel_floating_poly" or "bike_brake_rotor" or "bike_brake_rotor_no_glow")
             || ShaderTableObjects(data) is not { } table || table.Objects[index] is not int obj) return null;
         obj = ShaderInstance(data, obj) ?? obj;
         if (obj + 0x50 > data.Length) return null;
@@ -734,6 +734,18 @@ public static class CarDefinition
             else if (i == 0) return null;
             else names[i] = names[i - 1];
         return names;
+    }
+
+    /// <summary>GU-169: `bike_brake_rotor_no_glow`'s own colour (+0x50..+0x58) and ambient lift (+0x5C), which its
+    /// constructor FUN_003BA2F0 reads from the shader's arguments (defaults 1, 1, 1, 0.2). Null for other templates.</summary>
+    public static System.Numerics.Vector4? RotorColour(byte[] data, int index)
+    {
+        if (ReadShaderBindings(data) is not { } binds || index < 0 || index >= binds.Count || binds[index].Template != "bike_brake_rotor_no_glow"
+            || ShaderTableObjects(data) is not { } table || table.Objects[index] is not int obj) return null;
+        obj = ShaderInstance(data, obj) ?? obj;
+        if (obj + 0x60 > data.Length) return null;
+        float F(int at) => BitConverter.ToSingle(data, obj + at);
+        return new(F(0x50), F(0x54), F(0x58), F(0x5C));
     }
 
     /// <summary>A texture pointer's name: a by-name binding (vtable 0x007A1260, name +8) or the pack's resident texture

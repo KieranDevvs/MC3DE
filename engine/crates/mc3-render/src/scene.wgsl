@@ -29,7 +29,7 @@ struct MaterialParams {
     alpha_ref: f32,  // GS alpha test reference (ATST GREATER), 0..1 where 1.0 = PS2 alpha 0x80
     uv_scroll: vec2<f32>,  // light cards: uv0 += fract(uv_scroll * time) (texture matrix, FUN_002AF440)
     slide: vec2<f32>,      // flags bit 4: u += fract(slide.x * sin(2π fract(uv_scroll.x * time)) + slide.y)
-    _pad2: vec2<f32>,
+    glow: vec2<f32>,       // .x: flags bit 22's pass 3 alpha (`brakeTemp`)
     texgen: vec4<f32>,     // flags bit 5 (rig): mem 53.x, texture-matrix scale, slide, ambient lift (GU-12)
 };
 
@@ -626,6 +626,23 @@ fn shade(in: VertexOut) -> vec4<f32> {
             alpha = 1.0;
         }
     }
+    // `bike_brake_rotor`'s pass 3 (flags bit 22): the texture × the lifted rig × the basecolor over the chrome, by its
+    // alpha × the brake temperature: both normal blends folded into one fragment.
+    if ((material.flags & 4194304u) != 0u) {
+        let a3 = clamp(base.a * material.glow.x, 0.0, 1.0);
+        let c3 = clamp(base.rgb * rig_lit(in) * material.tint.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+        let a = 1.0 - (1.0 - alpha) * (1.0 - a3);
+        if (a > 0.0) {
+            rgb = (clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * alpha * (1.0 - a3) + c3 * a3) / a;
+        }
+        alpha = a;
+    }
+    // `brake_caliper`'s pass 2 (flags bit 21): the dot texture added by pass 1's alpha.
+    if ((material.flags & 2097152u) != 0u) {
+        let ad = clamp(base.a * material.tint.w * in.color.a * (128.0 / 255.0), 0.0, 1.0);
+        let dot = textureSample(layer_tex, tex_sampler, material.texgen.y * (material.texgen.x * in.clip_xy + in.clip_n.xy) + material.texgen.z);
+        rgb = clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)) + dot.rgb * ad;
+    }
     // The rims' `default_shiny_rim` (flags bit 19) / `_no_alpha` (bit 20) pass 2, when the view drew the map: program
     // 11's texgen (`envmap::shiny_add` / `shiny_blend`; class mem 53 = (0.8, 0.2, 0.8, 1)), the map at texgen.y ·
     // (texgen.x · clip.xy + n_c.xy) + texgen.z. "add": × 32 / 128 added by pass 1's frame alpha (`ps2blend Cs 0 Ad Cd`,
@@ -779,7 +796,7 @@ fn vs_cloak(v: VertexIn) -> VertexOut {
 
 // The distort rig's direction, in the material's slide / pad words (unused by `distort.shadert`'s draw).
 fn material_light_dir() -> vec3<f32> {
-    return vec3<f32>(material.slide.x, material.slide.y, material._pad2.x);
+    return vec3<f32>(material.slide.x, material.slide.y, material.glow.x);
 }
 
 @fragment
