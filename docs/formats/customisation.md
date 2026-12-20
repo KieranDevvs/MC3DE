@@ -1279,7 +1279,8 @@ or a sale. Buying the shown car keeps it (FUN_00334E80 starts none). Cameras: st
 While +0x734 is not 0 the movie's rows are shut (FUN_00335068).
 
 Port: `garage::DriveOut`, `GarageCamera::follow`, `Car::garage_nitro`, `App::preview_vehicle`. Accept and Back are
-ignored during it, and the row selected at its end is the one loaded. Not ported: the `Stream:garage/<class>` sound (no
-file found for it in the exported audio yet). The port still loads the next car behind its loading screen, where the
+ignored during it, and the row selected at its end is the one loaded. The leaving car's
+`garage/<class>` stream plays in the speech slot, in mix group 2 (`Player Car`) without the beep (FUN_002058B0 then
+FUN_00205A20(mgr, 1, 2); `Speech::garage_drive_out`); audio exported before 2026-12-20 lacks its name. The port still loads the next car behind its loading screen, where the
 game swaps it in place. Seen live in San Diego (Bel Air, Scion tC); not compared with the PS2 game.
 

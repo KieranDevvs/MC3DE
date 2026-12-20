@@ -197,6 +197,15 @@ impl App {
                 g.cam.move_to(&g.shared, &g.views, g.city, crate::garage::OVERVIEW, crate::garage::DriveOut::MOVE, clock, true);
                 self.game.drive_out = Some(crate::garage::DriveOut::start(clock));
                 log::info!("garage drive-out for {target:?}");
+                // The stream is the leaving car's class (its name +0x7D0).
+                let model = self.preview_args(s, s.preview).and_then(|a| a.car);
+                let class = model.zip(self.career.as_ref()).and_then(|(m, c)| {
+                    let rec = c.t.vehicle_recs.get(usize::try_from(c.t.vehicle(&sound::vp_name(&m))).ok()?)?;
+                    crate::hud::VEHICLE_CLASSES.get(usize::try_from(rec.class).ok()?)
+                });
+                if let (Some(sound), Some(class)) = (&mut self.sound, class) {
+                    sound.garage_drive_out(class);
+                }
             }
             _ => self.load_preview(s, target, args),
         }

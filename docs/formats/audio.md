@@ -29,8 +29,10 @@ Code: `src/MC3DE.Formats/Audio/`. Commands: `mc3de streams`, `mc3de banks`.
   ```
 
   Paths come from the playlists `tune/audio/playlist/**.play` ("num_songs: n", then one path per line, e.g.
-  `music\Techno\PlumpDJs_TheRubOff`): 1,762 of 2,213 streams named (`StreamNames.cs`): music 135 (127 songs +
-  transitions), speech 1,535, ambiences 85, engine revs 7. 451 remain unnamed (speech not in any playlist).
+  `music\Techno\PlumpDJs_TheRubOff`): 1,771 of 2,213 streams named (`StreamNames.cs`, with the nine below): music 135 (127 songs +
+  transitions), speech 1,535, ambiences 85, engine revs 7. 442 remain unnamed (speech not in any playlist).
+  The garage's drive-outs are `garage/<class>.rsm` (class names DAT_00619A40; FUN_00332090): culture, suv,
+  performance, luxury, muscle, chopper, sportbike, copcar and copbike exist, 4.6 to 5.1 s mono; dirtbike and atv do not.
 
 ## BANKS.DAT — sound effects
 

@@ -80,7 +80,7 @@ public class AudioTests
         using var streams = HashArchive.Open(GameData.PathOf("STREAMS.DAT"));
         var names = StreamNames.FromPlaylists(assets);
         int named = streams.NameHashes.Count(names.ContainsKey);
-        Assert.True(named >= 1762, $"only {named} of {streams.NameHashes.Count} streams named");
+        Assert.True(named >= 1771, $"only {named} of {streams.NameHashes.Count} streams named");
     }
 
     [GameFact]

@@ -1521,7 +1521,7 @@ struct Speech {
     current: Option<VoiceId>,
     loading: Option<Receiver<Result<Sound>>>,
     /// The sound manager's speech slot (FUN_002058B0 with type 1): the loaded line waiting for its start, the delay
-    /// +4 still to run, the beep byte +0 and the slot's mix group (1, or 13 after FUN_00205A20).
+    /// +4 still to run, the beep byte +0 and the slot's mix group (1, or 13 / 2 after FUN_00205A20).
     ready: Option<Sound>,
     wait: f32,
     beep: bool,
@@ -1622,6 +1622,28 @@ impl Speech {
         true
     }
 
+    /// The garage's drive-out (FUN_00332090): the slot's voice stopped (FUN_00205A78(mgr, 1, 1)), then
+    /// `Stream:garage/<class>` without delay (FUN_002058B0(0, mgr, 1, …)) in group 2 (`Player Car`) without the beep
+    /// (FUN_00205A20(mgr, 1, 2)). The dirt bike and ATV classes have no stream.
+    fn garage_drive_out(&mut self, audio: &Audio, class: &str) {
+        if let Some(v) = self.current.take() {
+            audio.stop(v);
+        }
+        (self.loading, self.ready) = (None, None);
+        let path = self.root.join("streams/garage").join(format!("{class}.rstm"));
+        if !path.is_file() {
+            log::warn!("garage drive-out: no {}", path.display());
+            return;
+        }
+        log::info!("speech: garage/{class}");
+        let (tx, rx) = channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(mc3_audio::load_rstm(&path));
+        });
+        self.loading = Some(rx);
+        (self.wait, self.beep, self.mix, self.busy) = (0.0, false, 2, true);
+    }
+
     /// FUN_001BA158 (`GameAudio::ped_speech`): returns whether a line started.
     fn ped(&mut self, female: bool, speed: f32) -> bool {
         const MPH: f32 = 0.44704;
@@ -1699,8 +1721,12 @@ impl Speech {
         if self.loading.is_some() || self.ready.is_some() {
             if self.wait <= 0.0 {
                 if let Some(sound) = self.ready.take() {
-                    // Group 1 `Speech` is option category 1 (the Voice option); group 13 is category 0 (SFX).
-                    let volume = if self.mix == 1 { option_voice() } else { option_sfx() };
+                    // Group 1 `Speech` is option category 1 (the Voice option), 2 `Player Car` category 3, 13 category 0 (SFX).
+                    let volume = match self.mix {
+                        1 => option_voice(),
+                        2 => option_player_vehicle(),
+                        _ => option_sfx(),
+                    };
                     self.current = Some(audio.play_mixed(&sound, Group::Effects, self.mix, volume, 1.0, mc3_audio::stream_gains(), None));
                 }
             } else {
@@ -2941,6 +2967,11 @@ impl GameAudio {
     /// event, no volume test.
     pub fn ped_speech(&mut self, female: bool, speed: f32) {
         self.speech.ped(female, speed);
+    }
+
+    /// The garage's shown car leaves: its class's stream in the speech slot (FUN_00332090).
+    pub fn garage_drive_out(&mut self, class: &str) {
+        self.speech.garage_drive_out(&self.audio, class);
     }
 
     /// The `Speech` mix event's start (FUN_00206880(manager, 7)), which the narrator (0x35, FUN_001B8938), garage

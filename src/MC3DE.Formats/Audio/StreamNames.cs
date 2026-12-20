@@ -7,7 +7,7 @@ namespace MC3DE.Formats.Audio;
 /// STREAMS.DAT names. The archive stores only a 32-bit hash per stream; the game hashes the path plus ".rsm" with
 /// <see cref="Hash"/> (EE function FUN_004F9298, binary search FUN_004F9318). The paths come from the playlists
 /// (<c>tune/audio/playlist/**.play</c>: "num_songs: n" then one path per line, e.g. <c>music\Techno\Artist_Song</c>),
-/// which name 1,762 of the 2,213 streams (all music, ambiences, engine revs and most speech).
+/// which name 1,771 of the 2,213 streams (all music, ambiences, engine revs and most speech).
 /// </summary>
 public static class StreamNames
 {
@@ -27,13 +27,19 @@ public static class StreamNames
         return h;
     }
 
-    /// <summary>Stream path (as written in the playlists, without ".rsm") by hash, from every playlist in ASSETS.DAT.</summary>
+    /// <summary>The vehicle class names (DAT_00619A40): FUN_00332090 plays <c>garage/&lt;class&gt;</c>. No stream for dirtbike / atv.</summary>
+    public static readonly string[] VehicleClasses =
+        ["culture", "suv", "performance", "luxury", "muscle", "chopper", "sportbike", "dirtbike", "atv", "copcar", "copbike"];
+
+    /// <summary>Stream path (without ".rsm") by hash: every playlist in ASSETS.DAT and the garage's drive-outs.</summary>
     public static Dictionary<uint, string> FromPlaylists(IGameArchive assets)
     {
         var names = new Dictionary<uint, string>();
         foreach (var e in assets.Entries.Where(e => e.Name.StartsWith("tune/audio/playlist/", StringComparison.OrdinalIgnoreCase) && e.Name.EndsWith(".play", StringComparison.OrdinalIgnoreCase)))
             foreach (var path in ReadPlaylist(assets.Read(e)))
                 names.TryAdd(Hash(path + ".rsm"), path);
+        foreach (var name in VehicleClasses)
+            names.TryAdd(Hash($"garage/{name}.rsm"), $"garage/{name}");
         return names;
     }
 
