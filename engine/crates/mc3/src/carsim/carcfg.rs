@@ -182,4 +182,38 @@ mod tests {
         adjust_hull(&mut v, 0.05, 0.0, 1.0);
         assert!((v[0][1] - 0.55).abs() < 1e-6);
     }
+
+    /// Every exported car (out/, git-ignored; skipped without it): the tyres' rest scale in the model is the engine's
+    /// (2 · width, diameter, diameter), so the posed wheel bone over the rest bone lands on the game's scaled rows.
+    #[test]
+    fn exported_tyres_have_the_carcfgs_scale() {
+        let out = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out");
+        let Ok(dir) = std::fs::read_dir(out.join("engine")) else { return };
+        let mut checked = 0;
+        for path in dir.flatten().map(|e| e.path()) {
+            let vp = path.file_stem().unwrap_or_default().to_string_lossy().to_string();
+            if !vp.starts_with("vp_") || path.extension().is_none_or(|e| e != "glb") {
+                continue;
+            }
+            let Ok(cfg) = Tune::load(out.join("assets/tune/vehicle/customdata").join(format!("{vp}.carcfg"))) else { continue };
+            let scene = mc3_assets::Scene::load(&path).unwrap();
+            let tyres: Vec<_> = scene.instances.iter().filter(|i| i.name.contains("tire.ppf")).map(|i| i.transform).collect();
+            if tyres.len() != 4 {
+                continue;
+            }
+            let s = WheelSettings::from_carcfg(&cfg);
+            // The front is −z; the hub heights are the wheels' own y.
+            let hub = |front: bool| tyres.iter().find(|m| (m.w_axis.z < 0.0) == front).map_or(0.0, |m| 2.0 * m.w_axis.y);
+            let d = s.diameters([hub(true), hub(false)]);
+            for m in &tyres {
+                let a = if m.w_axis.z < 0.0 { 0 } else { 1 };
+                let got = [m.x_axis.length(), m.y_axis.length(), m.z_axis.length()];
+                for (g, want) in got.iter().zip([2.0 * s.width[a], d[a], d[a]]) {
+                    assert!((g - want).abs() < 1e-3, "{vp} axle {a}: {got:?}, want {} / {}", 2.0 * s.width[a], d[a]);
+                }
+            }
+            checked += 1;
+        }
+        println!("{checked} cars checked");
+    }
 }

@@ -1160,8 +1160,8 @@ public sealed class ModelLoader
             if (rim is null) warnings.Add("No rim found.");
             foreach (var w in wheels)
             {
-                // +Z is the front on cars; a bike's list is (front, rear) from FindBikeWheels (its front sits at −Z).
-                int axle = wheels.Count == 2 ? wheels.ToList().IndexOf(w) : w.Z >= 0 ? 0 : 1;
+                // −Z is the front (the headlight tags' side); a bike's list is (front, rear) from FindBikeWheels.
+                int axle = wheels.Count == 2 ? wheels.ToList().IndexOf(w) : w.Z < 0 ? 0 : 1;
                 int tyreSlot = wheels.Count == 2 ? cfg?.BikeTyreSlot ?? 88 : cfg?.TyreSlot(axle) ?? 0;
                 if (tyreSlot >= Ppf("resources/vehicle/tire.ppf").Slots.Count) tyreSlot = 0;
                 var tslot = LoadSlot("resources/vehicle/tire.ppf", tyreSlot);

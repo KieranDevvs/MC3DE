@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 388 / 425 items checked (91%)**
+**Progress: 389 / 425 items checked (92%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1033,6 +1033,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       "Rear exhaust tips"), and so are the bikes' rider and muffler material menus ("Bike menus").
       2026-12-20: the Paint Shop finds its menus by name, so vehicles other than the 350Z's kind open the right colours;
       exhaust and trim colours are in (customisation.md).
+      2026-12-20: the drive-out after a showroom purchase is traced, not ported (customisation.md "Drive-out").
       See customisation.md for evidence, interim behaviour and native save checks.
 - [ ] GU-166 The career map screen (U-04, `navsys.rs`, `App::navsys_open` / `navsys_update`; opened 2026-12-15;
       frontend.md "Career map (navsys)"). Interim: Select in a career cruise or race (race state 4) opens the
@@ -1632,7 +1633,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       - Instances for every slot of 51 + 206 cars (the data's largest counts).
       Checked: five new tests, and a race with a temporary strike trigger (attached and thrown parts shaded, a part at
       rest moved by the player's car). Not compared with the running PS2 game. The traffic cars' own material is GU-168.
-- [ ] GU-133 Wheel-bone interims (R-19; opened 2026-12-14): the wheel bones are ported as car-definition.md "Wheel
+- [x] GU-133 Wheel-bone interims (R-19; opened 2026-12-14, closed 2026-12-20): the wheel bones are ported as car-definition.md "Wheel
       bones" traces them (`mc3::wheel_pose`, `Car::instance_transforms_with`), with these interims:
       - (Resolved 2026-12-20, traced.) Render +0xA0 is the body's matrix, copied by FUN_002DA1C0 (0x2DA210..0x2DA290)
         after the physics steps and right before each car's FUN_002FC880 (0x2DA294), so the axle frame × its inverse is
@@ -1640,21 +1641,21 @@ values below are interim placeholders that keep the engine runnable; each must b
       - (Resolved 2026-12-20, checked in a Gallardo's export.) The right-hand tyre, rim and spinner are turned by π
         about y, not mirrored; the caliper is mirrored, as FUN_00304278 negates its row 0 (0x305994). The caliper's
         row 0 is 2 · tyre width, rows 1 and 2 min(rim inches, cap) · 0.0254. Cars need exporting again.
-      - The tyre's and rim's rest scale is the export's (`CarConfig` widths and diameters, or `rescale_wheels`); the
-        engine divides the posed bone by a rest bone with the carcfg's (2 · width, diameter, diameter), so the two
-        must agree for the camber turn to land on the scaled rows as the game's does.
-      - The spinner inserts: the export takes the rim model's level 0 only (as for the rim).
+      - (Resolved 2026-12-20.) The tyre's rest scale in the export is the engine's (2 · width, diameter, diameter) on all 79
+        cars (test `exported_tyres_have_the_carcfgs_scale`). The test found the export taking +Z for the front: the 38
+        vehicles with different front and rear settings had their tyre, rim and caliper sizes swapped since 2026-11-30.
+        The front is −Z (the headlight tags). Cars need exporting again.
+      - (Resolved 2026-12-20.) The spinner inserts are exported in the rim's four looks and picked with it (GU-112).
       - (Resolved 2026-12-20, traced.) The +0x16B kick: the race set-ups (FUN_0050B920 at 0x50BA30, FUN_00416250 at
         0x416388, FUN_0050B708 at 0x50B80C) apply the whole configuration again once the render object exists, so every
         car's first update kicks its spinners (`Car::spinner_kick`).
-      - The other bone writers (car-definition.md "Other bone writers", `mc3::car_bones`) pose in car space once per
-        frame after the exhaust effect, from the sim's throttle / brake / speed and the engine's vibration of that
-        frame; the trunk spring samples the body's velocity (Rapier's `velocity_at_point`) at the previous frame's
-        trunk world position, both in the current physics pose. The exhaust outlets and the car lights read the posed
-        worlds (the lights matched back to their tags by rest frame).
+      - (Resolved 2026-12-20, traced.) The other bone writers pose once per frame after the exhaust effect, as
+        FUN_002FC880 does. The stored worlds are in world space and a frame old when the exhaust outlets (0x2ED938), the
+        engine smoke (0x2F04A4) and the trunk spring's velocity sample (0x2FA6A0) read them; the engine had put last
+        frame's bones on this frame's car matrix and now keeps the old matrix (`Car::bone_pose`).
       - (Resolved 2026-12-20, seen on a Gallardo and a Corvette Z06, not against PCSX2.) The garage's aero flag flips
-        every 5 s (`car_bones::GarageAero`) and its lights flag keeps the pop-ups down. Left with the showroom's
-        drive-out, which the port lacks (FUN_00332090, states 2 and 3 of FUN_003375C0): lights on, aero up.
+        every 5 s (`car_bones::GarageAero`) and its lights flag keeps the pop-ups down. The showroom's
+        drive-out (lights on, aero up) belongs to the purchase flow, GU-167.
       - (Resolved 2026-12-20, traced.) FUN_002F94C8's capture of the trunk and hood locals (render +0x250 / +0x220,
         0x2FA1B4..0x2FA2E8) runs when a configuration was applied (car +0x1814), before that update poses any bone. In a
         race that is the first update, in the garage the car has no damage to swing the trunk, so it holds the rest

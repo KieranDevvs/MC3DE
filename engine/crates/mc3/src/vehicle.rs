@@ -802,6 +802,8 @@ pub struct Car {
     /// The skeleton the car update poses besides the wheels (car_bones.rs, R-19), with each instance's bone
     /// (Instance::bone); None for a scene without a skeleton.
     pub bones: Option<crate::car_bones::Bones>,
+    /// The car matrix of the last bone update (`bone_pose`).
+    last_pose: Option<Mat4>,
     part_bones: Vec<Option<u16>>,
     /// The spinner inserts' entries (render object +0x134), per simulation wheel.
     spinners: Vec<crate::car_bones::Spinner>,
@@ -1177,6 +1179,7 @@ impl Car {
                 popup_bound: scene.popup_bound,
                 volume_wheels: scene.volume_wheels.clone(),
                 bones: Car::bones_of(scene),
+                last_pose: None,
                 part_bones: scene.instances.iter().map(|i| i.bone).collect(),
                 spinners,
                 spinner_kick: true,
@@ -1281,6 +1284,7 @@ impl Car {
             popup_bound: scene.popup_bound,
             volume_wheels: scene.volume_wheels.clone(),
             bones: Car::bones_of(scene),
+            last_pose: None,
             part_bones: scene.instances.iter().map(|i| i.bone).collect(),
             spinners: Vec::new(),
             spinner_kick: false,
@@ -2021,8 +2025,12 @@ impl Car {
             self.spinner_kick = false;
             self.brake_temp = brake_temp(self.brake_temp, sim.inputs.brake, world.physics.bodies[self.chassis].linvel().length(), dt);
         }
+        // The trunk spring samples the body's velocity at the bone's stored world position, the previous update's
+        // (FUN_002FA600, 0x2FA6A0..0x2FA6EC).
+        let stored = self.bone_pose(world);
         let body = &world.physics.bodies[self.chassis];
         let pose = Mat4::from_rotation_translation(*body.rotation(), body.translation());
+        self.last_pose = Some(pose);
         // FUN_002F7F80's +0xE0: the ground frame, or on a miss the car's matrix with y = −10000.
         let ground = if self.bones.as_ref().is_some_and(|b| 0 <= b.rig.neon_shadow) {
             let rot = glam::Mat3::from_quat(*body.rotation());
@@ -2055,7 +2063,13 @@ impl Car {
             ground,
             handlebar,
         };
-        bones.update(&inputs, |p| body.velocity_at_point(pose.transform_point3(p)).y);
+        bones.update(&inputs, |p| body.velocity_at_point(stored.transform_point3(p)).y);
+    }
+
+    /// The car matrix the stored bone worlds stand on: the game keeps them in world space (render +0xD0 → +8) and
+    /// rebuilds them at the end of the car update, so the exhaust effect and the engine smoke read the previous frame's.
+    pub fn bone_pose(&self, world: &World) -> Mat4 {
+        self.last_pose.unwrap_or_else(|| self.pose(world))
     }
 
     /// The wheel count (the game's model M+0x3814, FUN_002DC5B8: 2 for a bike's `whl_l0` / `whl_l1` only).

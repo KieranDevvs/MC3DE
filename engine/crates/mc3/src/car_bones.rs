@@ -310,7 +310,7 @@ impl Bones {
             }
         }
         // FUN_002FBA60: the pop-up headlights (render +0x1C0, the lights flag, is 1 from the constructor in a race).
-        // The garage's update holds it 0 (FUN_003375C0, 0x338498; its drive-out, which sets it, is not ported).
+        // The garage's update holds it 0 (FUN_003375C0, 0x338498; its drive-out, which sets it, is not ported: GU-167).
         let target = if i.garage_raised.is_some() { 0.0 } else { self.rig.popup_angle };
         let turn = popup_step(&mut self.state, target, dt);
         for &bone in self.rig.popups.clone().iter() {

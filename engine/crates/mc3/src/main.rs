@@ -7309,11 +7309,11 @@ impl Game {
             }
             // FUN_002ED6C8 skips the whole effect (FUN_002ED808) while the car's body is hidden in the POV view.
             if !body_hidden {
-                fx.update(car.pose(world), v, dt, &mut self.debris_rand);
+                fx.update(car.bone_pose(world), v, dt, &mut self.debris_rand);
             }
             if let Some(e) = &mut fx.engine_smoke {
                 let damage = car.health.as_ref().map_or(0.0, |h| h.fraction());
-                e.update(car.pose(world), v, car.speed(world), damage, dt, &mut self.debris_rand);
+                e.update(car.bone_pose(world), v, car.speed(world), damage, dt, &mut self.debris_rand);
             }
         }
         // Every other car with the effect runs it too (FUN_002FC880 → FUN_002F8280 → FUN_002ED6C8); another local
@@ -7334,11 +7334,11 @@ impl Game {
                     fx.pose_outlets(&b.worlds);
                 }
                 if !o.local.and_then(|k| self.local_chase.get(k - 1)).is_some_and(|ch| ch.pov.is_some()) {
-                    fx.update(car.pose(world), v, dt, &mut self.debris_rand);
+                    fx.update(car.bone_pose(world), v, dt, &mut self.debris_rand);
                 }
                 if let Some(e) = &mut fx.engine_smoke {
                     let damage = car.health.as_ref().map_or(0.0, |h| h.fraction());
-                    e.update(car.pose(world), v, car.speed(world), damage, dt, &mut self.debris_rand);
+                    e.update(car.bone_pose(world), v, car.speed(world), damage, dt, &mut self.debris_rand);
                 }
             }
         }

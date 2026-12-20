@@ -1256,3 +1256,19 @@ garage at slot 0 with $6,000. The initial run lacked Tcustom. After restoring it
 the first showroom preview was loading the same stock car twice. Reuse the
 loaded first model when the slot is empty and there is no other preview
 or test-drive colour. This avoids losing Accept during a second transition.
+
+## Drive-out (FUN_00332090 and FUN_003375C0's states, traced 2026-12-20; not ported)
+
+The garage's vehicle state is +0x734 (0 idle). +0x714[+0x72C] is the shown car's record (+4 its car sim, +8 its render
+object). In state 0 the render object's lights flag +0x1C0 is written 0 each update, so pop-up headlights stay down.
+
+- **Start** FUN_00332090, from a held confirmation (FUN_00333A48: timer +0x7CC past 0.5) or FUN_00335140 (0x3352C0):
+  FUN_00326228(0.6, garage, 10, 1) starts a camera move of +0x92C = 0.6 s; the end time +0x738 = clock DAT_0070E524 +
+  +0x92C; car-sim throttle +0x70 = 1 and handbrake +0x78 = 1; state 2; the stream `Stream:garage/%s` by the car's
+  class name (DAT_00619A40) plays; render +0x1C0 = 1; the movie's `oktobuy` = 0.
+- **State 2** (burn-out): the aero flag +0x7C0 = 1, throttle and handbrake held at 1. At the end time: end = clock + 0.65,
+  nitro (car sim +0x180) +0x12 = 2 and FUN_002DA940(nitro, 0), handbrake 0, state 3.
+- **State 3** (leaving under nitro): aero 1, throttle 1. At the end time DAT_006179C4 = 0 and state 4.
+- **State 4** waits (DAT_006179C4 += dt) on FUN_003373B0; **state 5** places the car, swaps the two car records
+  (+0x72C ^= 1) and loads the next car's configuration.
+
