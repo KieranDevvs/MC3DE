@@ -96,7 +96,8 @@ intersection); u8 count → +0x0D and that many u16 vertices → +0x10; version 
 into +0x20 (`a_prop_trafltsngl_01x`, `a_prop_trafltdbl_01x`, … at the light's position).
 
 The vertices are the starts of the intersection road's edges from the signal's approach (1 to 4 lanes). The state
-setter FUN_00507EC0 writes state | (old & 0x30) to +0x0C (0x10 alone keeps only bit 0x10) and flags each vertex held
+setter FUN_00507EC0 writes state | (old & 0x30) to +0x0C (0x10 alone keeps only bit 0x10; its 19 callers pass
+1, 2, 4 or 8, so with the files' 4 the bits 0x10 / 0x20 are never set, though the replay's dolly tests 0x20) and flags each vertex held
 (FUN_00502658) while the state has a bit of 0x0B: 1 red, 2 amber, 4 green, 8 red while another approach shows amber;
 then the ped crossings (+0x18, FUN_0045E150 with bit 4) and each prop at +0x20 gets FUN_0038D730(prop, 4 / 3 / 2 / 5
 for green / amber / red / bit 8, 1) (city.md "Prop states"; ported, `CityTraffic::take_signal_sets`). The props are

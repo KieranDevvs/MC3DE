@@ -1968,7 +1968,7 @@ impl Director {
 }
 
 /// FUN_0051F950: at an intersection with a signal controller (graph +0x50) of two or more signals, a dolly between a
-/// random signal and the next (each end 1 m in), unless either has state bit 0x20 (no setter found); otherwise along
+/// random signal and the next (each end 1 m in), unless either has state bit 0x20 (never set: FUN_00507EC0's callers pass 1 / 2 / 4 / 8, the files 4); otherwise along
 /// the road's longest edge 4 m up (FUN_0051FBC8).
 pub fn intersection_dolly(g: &mc3_assets::roadgraph::RoadGraph, road: u16, d: &mut Dolly, rand: &mut impl FnMut() -> u32) -> bool {
     let table = road_controllers(g);

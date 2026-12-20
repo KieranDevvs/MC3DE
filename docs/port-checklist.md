@@ -1995,7 +1995,8 @@ values below are interim placeholders that keep the engine runnable; each must b
           the game's object lists and type masks (0x110C, 0x500, 0x100) are not modelled, so traffic and opponent
           bodies count in every test. A sphere hit's push-out uses the deepest contact.
         - The world step DAT_00618E20 is taken as 0 while the replay is paused (the occluded time does not run).
-        - Signal state bit 0x20 has no setter found and is taken as clear. The camera's fly-to (+0x12C) is never set
+        - (Resolved 2026-12-20: signal state bit 0x20 is never set. The state setter FUN_00507EC0 only carries an old
+          0x20 forward, its 19 callers pass 1, 2, 4 or 8, and every shipped signal's file state is 4.) The camera's fly-to (+0x12C) is never set
           in this path. The bike rider's target averaging (V+0x20), FUN_0050A970's side effects and the car model
           +0x184 +0x4C flag are not ported.
         - The shot camera is drawn with the engine's projection (vertical FOV, the root camera's 0.5 / 600 planes).
