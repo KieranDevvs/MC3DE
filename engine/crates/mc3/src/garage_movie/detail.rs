@@ -1,5 +1,6 @@
 //! Plate styles use customplates.txt order. Vinyl IDs index the all block of decaltextures.txt.
 use super::{paint::entry, *};
+use crate::garage::Lettering;
 use mc3_assets::plate::{PlateStyle, parse_styles};
 
 pub(super) struct Catalog {
@@ -19,6 +20,9 @@ enum Item {
     Plate(u8),
     Letters([u8; 7]),
     Logo(logos::Purchase),
+    /// The custom window decal's price, paid on entering its menu.
+    CustomDecal(i32),
+    Lettering(Lettering),
     Color(DecalFinish, i32),
     Vinyl(u16, i32),
     Channels(Option<Channels>, i32),
@@ -354,7 +358,11 @@ impl Catalog {
 
     // The detail movie opens choice3 and debits Fortune without setting
     // ColorPickerPurchased. Check the pending paid row on that transition.
+    // The custom window decal does the same on choice4.
     pub(super) fn buying_color(&self, p: &flash::Player) -> bool {
+        if matches!(self.pending, Some(Item::CustomDecal(_))) {
+            return p.get_global("choice4").int() == 3;
+        }
         matches!(self.pending, Some(Item::Color(DecalFinish { index: 255, .. }, price) | Item::Channels(Some(_), price)) if price > 0)
             && p.get_global("choice3").int() > 0
             && p.get_global("choice3").int() == p.get_global("selected3").int()
@@ -362,6 +370,9 @@ impl Catalog {
 
     pub(super) fn purchase(&mut self, app: &mut App, p: &mut flash::Player) -> Option<i32> {
         let item = self.pending.take()?;
+        if let Item::CustomDecal(price) = item {
+            return apply_finish(app, p, price, |_, rec| rec.remember_visual(lettering::OWNED.0, lettering::OWNED.1));
+        }
         if let Item::Channels(_, price) = item {
             let balance = apply_finish(app, p, price, |_, rec| rec.remember_visual(0x1b9, 1))?;
             Self::unlock_vinyl(p);
@@ -420,8 +431,13 @@ impl Catalog {
         if self.color_preview.take().is_some() { app.game.garage_decal_update = Some(None); }
         if matches!(n("choice1"), 2 | 3) {
             if n("boxisonscreen") != 0 { return (label(p), self.pending.is_some()); }
+            self.logos.sync(app, p);
+            if let Some((enabled, text)) = self.logos.lettering.select(app, p, self.packs.as_ref()) {
+                self.pending = text.map(Item::Lettering);
+                return (label(p), enabled);
+            }
             let (enabled, purchase) = self.logos.select(app, p, self.packs.as_ref());
-            self.pending = purchase.map(Item::Logo);
+            self.pending = purchase.map(Item::Logo).or_else(|| lettering::price(app, p).map(Item::CustomDecal));
             return (label(p), enabled);
         }
         self.logos.restore(app);
@@ -477,7 +493,8 @@ impl Catalog {
         let cost = match item {
             Item::Logo(purchase) => purchase.cost,
             Item::Color(_, cost) | Item::Channels(_, cost) => cost,
-            Item::Plate(_) | Item::Letters(_) => 0,
+            Item::Plate(_) | Item::Letters(_) | Item::Lettering(_) => 0,
+            Item::CustomDecal(_) => return None,
             Item::Vinyl(i, price) => {
                 if i != 0 {
                     let packs = self.packs.as_ref()?;
@@ -489,6 +506,8 @@ impl Catalog {
         };
         let balance = apply_finish(app, p, cost, |body, record| match item {
             Item::Logo(purchase) => purchase.install(body, record),
+            Item::Lettering(text) => self.logos.lettering.install(text, body, record),
+            Item::CustomDecal(_) => {}
             Item::Channels(colors, _) => body.vinyl_colors = colors,
             Item::Color(finish, _) => body.decal_finish = Some(finish),
             Item::Plate(i) => body.plate = Some(i),

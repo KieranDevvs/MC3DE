@@ -8,6 +8,7 @@ pub(super) struct Shop {
     rows: Option<(usize, String)>,
     lists: Option<[Vec<String>; 2]>,
     cfg: Option<mc3_assets::tune::Tune>,
+    pub lettering: lettering::Editor,
 }
 
 #[derive(Clone, Copy)]
@@ -20,6 +21,10 @@ pub(super) struct Purchase {
 impl Purchase {
     pub fn install(self, body: &mut Body, record: &mut CarRecord) {
         body.logos = Some(self.logos);
+        // FUN_004AE5E0 slot 1 switches the window's lettering off.
+        if let Some(on) = body.lettering.as_mut().and_then(|t| t.on.get_mut(self.strip)) {
+            *on = 0;
+        }
         record.remember_logo(self.strip, self.logos[self.strip] as usize);
     }
 }
@@ -51,7 +56,7 @@ fn route(p: &flash::Player) -> Result<Row, (String, bool)> {
         (2, 0, _, _) => menu("DecalChoiceNames", a, (1..=4).contains(&a)),
         (2, 1, 0, _) => menu("DecalPositionsWindowNames", b, matches!(b, 1 | 2)),
         (2, 2, 0, _) => menu("DecalPositionsBodyNames", b, (1..=10).contains(&b)),
-        (2, 1, 1 | 2, 0) => menu("DecalCategoryNames", c, matches!(c, 1 | 2)),
+        (2, 1, 1 | 2, 0) => menu("DecalCategoryNames", c, (1..=3).contains(&c)),
         (2, 1, 1 | 2, 1 | 2) => Ok(Row {
             strip: pos as usize - 1,
             row: n("selected5"),
@@ -77,13 +82,16 @@ fn route(p: &flash::Player) -> Result<Row, (String, bool)> {
 }
 
 pub(super) fn label(p: &flash::Player) -> String {
+    if let Some(label) = lettering::label(p) {
+        return label;
+    }
     match route(p) {
         Ok(r) => entry(p, &format!("{}Names", r.key), r.row),
         Err((label, _)) => label,
     }
 }
 
-fn texture(app: &App) -> Option<(usize, &mc3_assets::TextureData)> {
+pub(super) fn texture(app: &App) -> Option<(usize, &mc3_assets::TextureData)> {
     let scene = app.game.car_scene.as_ref()?;
     let i = scene
         .materials
@@ -101,7 +109,24 @@ fn list(text: &str, name: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The car's logo strips: the saved version's, else its `.carcfg`'s.
+fn fitted(app: &App, cfg: &mc3_assets::tune::Tune) -> [i16; 14] {
+    app.args.body.logos.unwrap_or_else(|| {
+        std::array::from_fn(|i| cfg.get("Logos").and_then(|l| l.get(i)).and_then(|v| v.parse().ok()).unwrap_or_default())
+    })
+}
+
 impl Shop {
+    /// The statuses the custom decal and the decal colours share with the rest of the Decals menu.
+    pub fn sync(&mut self, app: &App, p: &mut flash::Player) {
+        if self.cfg.is_none() {
+            self.cfg = crate::player_carcfg(&app.args);
+        }
+        if let Some(cfg) = &self.cfg {
+            lettering::sync(app, p, &fitted(app, cfg));
+        }
+    }
+
     pub fn restore(&mut self, app: &mut App) {
         self.rows = None;
         if self.preview.take().is_some() {
@@ -154,14 +179,8 @@ impl Shop {
             self.cfg = crate::player_carcfg(&app.args);
         }
         let cfg = self.cfg.as_ref()?;
-        let mut logos = app.args.body.logos.unwrap_or_else(|| {
-            std::array::from_fn(|i| {
-                cfg.get("Logos")
-                    .and_then(|l| l.get(i))
-                    .and_then(|v| v.parse().ok())
-                    .unwrap_or_default()
-            })
-        });
+        let mut logos = fitted(app, cfg);
+        let text = lettering::fitted(app);
         if self
             .rows
             .as_ref()
@@ -180,7 +199,7 @@ impl Shop {
                 if !matches!(entry(p, r.status, i).as_str(), "2" | "3" | "4") {
                     continue;
                 }
-                let code = if logos[r.strip] == id as i16
+                let code = if (logos[r.strip] == id as i16 && text.on.get(r.strip).is_none_or(|on| *on == 0))
                     || (r.strip >= 12 && logos[r.strip] == 0 && i == 1)
                 {
                     4
@@ -217,6 +236,11 @@ impl Shop {
         }
         let mut cfg = cfg.clone();
         cfg.set_i16_list("Logos", &logos);
+        let mut text = text;
+        if let Some(on) = text.on.get_mut(r.strip) {
+            *on = 0;
+        }
+        text.apply(&mut cfg);
         let rgba = plate::car_logos(packs, &cfg).ok()?.rgba();
         let (slot, old) = texture(app)?;
         if old.rgba.len() != rgba.len() {

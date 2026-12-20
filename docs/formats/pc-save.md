@@ -89,12 +89,13 @@ DAT_00619AD0 pointed to 0x14BA670. The Scion tC tables at +0x68/70/78/98/80/A8 h
 mesh for the stock spoiler. All 2,569 vinyl names at +0x20 matched decaltextures.txt in order.
 
 Export unions the six masks across versions at record +0x18E/191/194/19D/197/1A0.
-Import shares those masks by vehicle name. Hood scoops use bits 11..15 of the hood slot (customisation.md "Hood scoops"). Applying
-other catalogue bits to the PC shops remains open.
+Import shares those masks by vehicle name. Hood scoops use bits 11..15 of the hood slot (customisation.md "Hood scoops"). The
+shops read and set the other catalogue bits through `visual_owned` (customisation.md "Which rows are open").
 
 Optional `body.logos` stores fourteen signed indices from +0x74..+0x8F, ending before Vinyl.
 Window purchases use +8..+0x18 of the car record, side designs and badges +0x19..+0x24.
 Missing indices inherit the preset as a group.
+`body.lettering` holds the custom window lettering: the two switches +0x61/+0x62, the letters +0x63..+0x72 and the font +0x92.
 
 The Detail Shop stores vinyl ownership per model in slot 6 (+0x25, 2,640 bits, FUN_004AF158).
 Only a validated purchase updates the record. On reopening the menu, owned entries with status
@@ -116,7 +117,7 @@ Choosing the showroom clears the slot override. Physics and engine sound take th
 comes from the preset with its two suspension flags overridden. The arcade opponent setup and difficulty key
 use the slot rating (FUN_004C3330). In career the upgrade speech event consumes the change word once.
 A writeback checks the active index, vehicle name and preset. Purchases (`cars[].perf_owned`) remain shared
-by model. Installing new purchases through the garage menus remains open.
+by model. The garage menus install new ones (X-14).
 
 Verification on 2026-12-16 used a disposable profile with two `vp_350z_04` slots. Export to a PS2 folder and
 reimport preserved the names, levels, change words, ratings (-1 and 76) and current index. Starting the first

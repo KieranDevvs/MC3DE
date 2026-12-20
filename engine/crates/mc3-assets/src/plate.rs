@@ -219,11 +219,33 @@ pub fn car_plate(packs: &VinylPacks, styles: &[PlateStyle], cfg: &crate::tune::T
 pub const LOGO_STRIPS: [(usize, usize); 14] =
     [(0, 0), (0, 16), (0, 32), (63, 32), (0, 48), (63, 48), (0, 64), (63, 64), (0, 80), (63, 80), (0, 96), (63, 96), (0, 111), (63, 111)];
 
-/// Whether the car's `.carcfg` asks for custom logo text (`UseCustomLogosFront` / `Rear`, carcfg +0x61 / +0x62 →
-/// car +0x10B4 / +0x10B5): FUN_002C966C then draws strips 0–1 from the window fonts (root +0x18) instead. No
-/// shipped carcfg sets either, and that path is not ported.
-pub fn custom_logo_text(cfg: &crate::tune::Tune) -> bool {
-    ["UseCustomLogosFront", "UseCustomLogosRear"].iter().any(|k| cfg.get(k).is_some_and(|v| v.iter().any(|s| s.parse::<i32>().unwrap_or(0) != 0)))
+/// The lettering's width per font (DAT_006199F8, 13 fonts); a letter is 16 rows high.
+const LETTER_WIDTH: usize = 16;
+/// Letters from this one on are blanks (FUN_002C9670).
+const BLANK: usize = 0x24;
+
+/// One window's lettering in FUN_002C9670: the strip at (`x0`, `y0`) is cleared to the font's first texel, the blanks at
+/// both ends of the eight letters are dropped and the rest is centred. Letter n is the font sheet's cell
+/// (n mod columns, n / columns), its rows counted from the sheet's last row.
+fn draw_letters(image: &mut IndexedImage, font: &IndexedImage, letters: [usize; 8], (x0, y0): (usize, usize)) -> Result<()> {
+    let (width, last) = (image.width, image.height - 1);
+    for y in 0..16 {
+        let row = (last - (y0 + y)) * width + x0;
+        image.indices[row..row + 128].fill(*font.indices.first().context("empty font")?);
+    }
+    let first = letters.iter().take_while(|l| **l >= BLANK).count();
+    let end = 8 - letters[first..].iter().rev().take_while(|l| **l >= BLANK).count();
+    let columns = font.width / LETTER_WIDTH;
+    let start = x0 + (128 - LETTER_WIDTH * (end - first)) / 2;
+    for (i, letter) in letters[first..end].iter().enumerate() {
+        for x in 0..LETTER_WIDTH {
+            for y in 0..16 {
+                let at = (font.height - 1).checked_sub(letter / columns * 16 + y).context("letter past the font")? * font.width;
+                image.indices[(last - (y0 + y)) * width + start + i * LETTER_WIDTH + x] = font.indices[at + letter % columns * LETTER_WIDTH + x];
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The car's logo image (`__logo__`, customisation resource +0x180C) when its resource is built with logos (+0x1220:
@@ -232,12 +254,21 @@ pub fn custom_logo_text(cfg: &crate::tune::Tune) -> bool {
 /// to index 0; for strip i, logo `Logos[i]` (carcfg +0x74 → car +0x10F8) of `big` (i < 2) or `logos` gives its whole
 /// CLUT and its rows: texel (x, y) of the strip, y counted from the source's last row, goes to (x0 + x, y0 + y)
 /// counted from the image's last row. Every logo image shares one CLUT, whose entries 0 and 126 (`dcl_blank_*`)
-/// have alpha 0, so blank strips stay transparent.
+/// have alpha 0, so blank strips stay transparent. A window whose `UseCustomLogosFront` / `Rear` (carcfg +0x61 / +0x62 →
+/// car +0x10B4 / +0x10B5) is set shows its `Custom<window>Msg1..8` in font `CustomWindowFontRear` instead.
 pub fn car_logos(packs: &VinylPacks, cfg: &crate::tune::Tune) -> Result<IndexedImage> {
     const N: usize = 128;
     let logos: Vec<i32> = cfg.get("Logos").map(|v| v.iter().map(|s| s.parse().unwrap_or(0)).collect()).unwrap_or_default();
     let mut image = IndexedImage { width: N, height: N, indices: vec![0; N * N], clut: vec![[0; 4]; 256] };
     for (i, &(x0, y0)) in LOGO_STRIPS.iter().enumerate() {
+        let window = ["Front", "Rear"].get(i).filter(|w| cfg.i32(&format!("UseCustomLogos{w}"), 0) != 0);
+        if let Some(w) = window {
+            let font = usize::try_from(cfg.i32("CustomWindowFontRear", 0)).context("negative font")?;
+            let (_, font) = logo_texture(packs, ROOT_LOGO_FONTS, font)?;
+            image.clut.clone_from(&font.clut);
+            draw_letters(&mut image, &font, std::array::from_fn(|k| cfg.i32(&format!("Custom{w}Msg{}", k + 1), 0) as u8 as usize), (x0, y0))?;
+            continue;
+        }
         let logo = logos.get(i).copied().unwrap_or(0);
         let field = if i < 2 { ROOT_BIG_LOGOS } else { ROOT_LOGOS };
         let (_, src) = logo_texture(packs, field, usize::try_from(logo).context("negative logo")?)?;
@@ -277,9 +308,6 @@ mod tests {
 {t}
 }}
 "));
-        assert!(!custom_logo_text(&parse("UseCustomLogosFront 0
- UseCustomLogosRear 0")));
-        assert!(custom_logo_text(&parse("UseCustomLogosRear 1")));
         assert_eq!(logo_texture(&packs, ROOT_BIG_LOGOS, 118).unwrap().0, "dcl_mftr_saleen_lg");
         // Stock blank logos: every texel transparent.
         let blank = car_logos(&packs, &parse("Logos 0 0 0 0 0 0 0 0 0 0 0 0 0 0")).unwrap();
@@ -291,6 +319,40 @@ mod tests {
         let opaque: Vec<usize> = (0..128 * 128).filter(|&p| rgba[p * 4 + 3] > 0).collect();
         assert!(opaque.len() > 100, "{} opaque texels", opaque.len());
         assert!(opaque.iter().all(|&p| p / 128 >= 128 - 16));
+    }
+
+    #[test]
+    fn letters_are_trimmed_and_centred() {
+        // Cell n of a 256 x 128 sheet is filled with n + 1, its bottom row with 100 + n.
+        let cell = |x: usize, y: usize| ((127 - y) / 16 * 16 + x / 16, (127 - y) % 16 == 0);
+        let indices = (0..256 * 128).map(|p| { let (n, edge) = cell(p % 256, p / 256); if edge { 100 + n as u8 } else { n as u8 + 1 } }).collect();
+        let font = IndexedImage { width: 256, height: 128, indices, clut: vec![[0; 4]; 256] };
+        let mut image = IndexedImage { width: 128, height: 128, indices: vec![0; 128 * 128], clut: vec![[0; 4]; 256] };
+        draw_letters(&mut image, &font, [36, 0, 36, 35, 36, 36, 36, 36], (0, 16)).unwrap();
+        let row = |y: usize| &image.indices[(127 - y) * 128..(128 - y) * 128];
+        let clear = font.indices[0];
+        assert!(row(15).iter().chain(row(32)).all(|v| *v == 0));
+        assert_eq!([row(17)[39], row(17)[40], row(17)[56], row(17)[72], row(17)[87], row(17)[88]], [clear, 1, 37, 36, 36, clear]);
+        assert_eq!([row(16)[40], row(16)[72], row(16)[0]], [100, 135, clear]);
+        draw_letters(&mut image, &font, [40; 8], (0, 0)).unwrap();
+        assert!(image.indices[127 * 128..].iter().all(|v| *v == clear));
+    }
+
+    #[test]
+    fn window_lettering_uses_the_packs_fonts() {
+        let Some((packs, _)) = data() else { return };
+        let blank = logo_texture(&packs, ROOT_LOGOS, 0).unwrap().1.clut;
+        for i in 0..13 {
+            let (name, font) = logo_texture(&packs, ROOT_LOGO_FONTS, i).unwrap();
+            assert!(name.starts_with("dcl_font_"), "{name}");
+            assert_eq!((font.width, font.height), (256, 128));
+            // Graffitti Treat alone has its own CLUT, which the strips drawn after it replace.
+            assert_eq!(font.clut == blank, i != 4, "{name}");
+        }
+        let cfg = |text: &str| crate::tune::Tune::parse(&format!("CarCfg {{\n{text}\n}}\n"));
+        let rgba = car_logos(&packs, &cfg("UseCustomLogosRear 1\nCustomRearMsg1 12\nCustomRearMsg2 2\nCustomRearMsg3 28\nCustomRearMsg4 36\nCustomRearMsg5 36\nCustomRearMsg6 36\nCustomRearMsg7 36\nCustomRearMsg8 36")).unwrap().rgba();
+        let shown: Vec<usize> = (0..128 * 128).filter(|&p| rgba[p * 4 + 3] > 0).collect();
+        assert!(shown.len() > 100 && shown.iter().all(|p| (96..112).contains(&(p / 128)) && (40..88).contains(&(p % 128))), "{shown:?}");
     }
 
     #[test]

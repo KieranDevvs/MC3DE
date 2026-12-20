@@ -115,6 +115,7 @@ impl Screen {
         let n = |k: &str| self.player.get_global(k).int();
         let stack: Stack = ["choice1", "choice2", "choice3", "choice4", "choice5"].map(n);
         let selected3 = n("selected3");
+        let reloaded = self.camera_choice.stack.is_none();
         let moved = std::mem::replace(&mut self.camera_choice.selected3, selected3) != selected3;
         let changed = self
             .camera_choice
@@ -139,7 +140,16 @@ impl Screen {
             *buttons &= !0x200;
         }
         if changed || restore {
-            if let Some(view) = self.menu_view(stack, side_exhaust, g.cam.view) {
+            let mut view = self.menu_view(stack, side_exhaust, g.cam.view);
+            if reloaded {
+                // A purchase reloads the car and the camera; go back to the view the parent menus had chosen.
+                let mut parent = stack;
+                while let Some(last) = parent.iter().rposition(|row| *row > 0).filter(|_| view.is_none()) {
+                    parent[last] = 0;
+                    view = self.menu_view(parent, side_exhaust, g.cam.view);
+                }
+            }
+            if let Some(view) = view {
                 g.cam
                     .move_to(&g.shared, &g.views, g.city, view, 0.6, clock, false);
             }

@@ -2096,17 +2096,12 @@ fn apply_car_paint(
         for m in scene.materials.iter_mut().filter(|m| m.slot.as_deref() == Some("__licenseplate__")) {
             m.base = Some(t);
         }
-        // The logos (`__logo__`): the carcfg's `Logos` strips composed as FUN_002C966C does (mc3_assets::plate);
-        // custom logo text (no shipped carcfg asks for it) keeps the preview colour.
-        if mc3_assets::plate::custom_logo_text(cfg) {
-            log::warn!("custom logo text: drawn as the preview colour (FUN_002C966C's font path not ported)");
-        } else {
-            let logos = mc3_assets::plate::car_logos(&packs, cfg)?;
-            scene.textures.push(mc3_assets::TextureData { width: logos.width as u32, height: logos.height as u32, rgba: logos.rgba(), mips: Vec::new(), ..Default::default() });
-            let t = scene.textures.len() - 1;
-            for m in scene.materials.iter_mut().filter(|m| m.slot.as_deref() == Some("__logo__")) {
-                m.base = Some(t);
-            }
+        // The logos (`__logo__`): the carcfg's `Logos` strips and window lettering (mc3_assets::plate).
+        let logos = mc3_assets::plate::car_logos(&packs, cfg)?;
+        scene.textures.push(mc3_assets::TextureData { width: logos.width as u32, height: logos.height as u32, rgba: logos.rgba(), mips: Vec::new(), ..Default::default() });
+        let t = scene.textures.len() - 1;
+        for m in scene.materials.iter_mut().filter(|m| m.slot.as_deref() == Some("__logo__")) {
+            m.base = Some(t);
         }
     }
     let Some(choice) = choice else { return Ok((paint_out, None)) };
@@ -4193,6 +4188,9 @@ impl Game {
                 }
                 if let Some(logos) = args.body.logos {
                     cfg.set_i16_list("Logos", &logos);
+                }
+                if let Some(text) = args.body.lettering {
+                    text.apply(cfg);
                 }
                 if let Some(letters) = args.body.plate_letters {
                     for (i, value) in letters.into_iter().enumerate() {

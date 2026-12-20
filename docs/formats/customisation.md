@@ -72,7 +72,7 @@ then the strip: source texel (x, H − 1 − y) → image (x0 + x, 127 − (y0 +
 logo differs from the cache +0x1130 (initialised to −1 by FUN_002C55A0, so the first run draws all 14); a logo whose
 texture is not resident yet makes the function return 0 (retry). `UseCustomLogosFront` / `Rear` (+0x61 / +0x62 →
 +0x10B4 / +0x10B5) replace strips 0–1 with text from the fonts (+0x10B8 + 32·i: eight glyph indices, ≥ 0x24 blank,
-centred by the per-font widths at 0x6199F8): not ported, since no shipped carcfg sets them.
+centred by the per-font widths at 0x6199F8): ported 2026-12-20, "Custom window lettering".
 
 Stock carcfgs mostly have `Logos` 0 (`dcl_blank_lg` / `_sm`, all index 126: transparent); 14 choose logos (the 300C,
 Charger and Magnum DUB, Eclipse presets, SL55, `vp_ext_03`, the Saleen's `Logos 118` = `dcl_mftr_saleen_lg`, …).
@@ -752,20 +752,42 @@ Checked live on a throw-away career with a Ninja ZX-12R: `cjrider_0` replaced th
 outfit read Locked, the carbon muffler was previewed and bought for $100 ($20,010 to $19,910), and the save held
 `RiderIdx` 0, `TaillightMaterialIdx` 1. The other bikes were not opened, and nothing was compared with the PS2 game.
 
-### Custom window lettering (traced 2026-12-20, not ported)
+### Custom window lettering (2026-12-20)
 
 `CustomFrontMsg1..8` (+0x63), `CustomRearMsg1..8` (+0x6B) and the font (+0x92, for both windows) are read by the car
 setup at 0x2C6B6C..0x2C6BC8 into car +0x10B8 / +0x10D8 (one word per letter) and +0x1168 / +0x116C (font). Config +0x61
-and +0x62 go to car +0x10B4 / +0x10B5 and switch each window from its decal to the lettering.
+and +0x62 (`UseCustomLogosFront` / `Rear`) go to car +0x10B4 / +0x10B5 and switch each window from its decal to the
+lettering. Letters are 0..25 for A to Z, 26..35 for 1 to 9 and 0, 36 for a blank.
 
 FUN_002C9670 writes the lettering into the car's decal sheet in place of window decal 0 / 1, a 128 x 16 area at (0, 0) /
-(0, 16), all doubled in the garage (DAT_00619B00 = 5). Letters of 0x24 or more are blanks; leading and trailing ones are
-dropped and the rest is centred by the font's letter width (DAT_006199F8, a byte per font). Letter n is cell
-(n mod columns, n / columns) of the font's sheet, columns = sheet width / letter width, 16 high. The font sheet is
-entry `font` of the list at DAT_006160CC +0x18 and its palette replaces the decal's.
+(0, 16), all doubled in the garage (DAT_00619B00 = 5). The area is cleared to the font sheet's first texel. Letters of
+0x24 or more are blanks; leading and trailing ones are dropped and the rest is centred by the font's letter width
+(DAT_006199F8, a byte per font, 16 for all 13). Letter n is cell (n mod columns, n / columns) of the font's sheet,
+columns = sheet width / letter width, 16 high, rows counted from the sheet's last row. The font sheet is entry `font` of
+decal.pck root +0x18 (256 x 128). Each strip drawn brings its palette, so the last strip's stays: `dcl_font_graffittitreat`
+alone has another palette than the decals, in decal.pck but not in decal_g.pck.
 
-The Detail Shop's `DecalCustomFontNames` / `DecalCustomFontStatus` menu picks the font (slot 3) and FUN_00326878 hands
-the eight letters to the movie.
+Detail Shop, Decals, Decals_Windows, window, `custom_decal`:
+
+- The movie takes the row's $200 from Fortune on entry and never gives it back. Record set 0 bit 0x15 makes the row read
+  3 afterwards (FUN_00328528); FUN_00327D08 sets it for the letters' slots 0x31 (front) / 0x32 (rear), and bit 0x17 for
+  the font's slot 3.
+- `CustomDecalsLetters`: FUN_0032B0F0 switches the window to lettering. FUN_00326B40 hands the eight letters to the movie
+  as `DecalsSlot1..8` when the slot (`selected6`) changes, else takes the movie's letter of that slot.
+- `CustomDecalsFonts` reads 6 until the window has lettering (FUN_00328158). Both decal colours read 6 while the car has
+  no window lettering, window decal or side decal.
+- Leaving without installing (FUN_003318F8) puts the window's switch and the font back, but not the letters.
+- Fitting a window decal (FUN_004AE5E0 slot 1) switches that window's lettering off.
+
+FUN_0032B5F8 fills the title line: `namesLevel1..5` are the names of the entered menus.
+
+Port: `mc3_assets::plate::car_logos` and `garage_movie/lettering.rs`, saved as `lettering` in the native slot and in the
+config bytes above. The garage draws the 128 x 128 sheet of the streets, not the doubled one. The purchase is recorded
+when the movie debits it.
+
+Checked live on a throw-away career with a 350Z: lettering bought for $200 ($19,889 to $19,689), typed on the rear
+window, the Orbit font fitted for $0, and all of it drawn again after a reload. A cancelled edit left the window bare.
+The front window, other cars and a race were not checked live, and nothing was compared with the PS2 game.
 
 ### Rear exhaust tips (2026-12-20)
 
@@ -990,8 +1012,8 @@ Side positions 1..10 use 2..11 in menu order. Verify the ordering on other model
 On a disposable native 350Z, installing a front window design wrote index 1 and cost
 $200. In another session Back restored the unmarked door. Installing side design 2
 and rear badge 75 preserved both strips, reducing $21,181 to $20,881. Views 6, 7, 8,
-20 and 21 use the corresponding mcGarage entries. Custom lettering, colour editing
-and some missing movie labels remain open.
+20 and 21 use the corresponding mcGarage entries. Custom lettering has its own section ("Custom window
+lettering").
 
 ### Window tint
 

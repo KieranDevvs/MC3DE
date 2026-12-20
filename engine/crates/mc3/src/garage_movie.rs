@@ -2,6 +2,7 @@
 mod body;
 mod dealer;
 mod detail;
+mod lettering;
 mod logos;
 pub(super) mod drive;
 mod paint;
@@ -935,14 +936,11 @@ impl Screen {
                 p.set_global("NamesLevel1", Value::Str(strings.get(&parent).into()));
             }
         }
-        let key = if p.get_global("choice1").int() == 0 {
-            "NamesLevel1"
-        } else if p.get_global("choice2").int() == 0 {
-            "NamesLevel2"
-        } else {
-            "NamesLevel3"
-        };
-        p.set_global(key, Value::Str(strings.get(id).to_owned()));
+        // FUN_0032B5F8: namesLevel1..5 name the entered menus. The highlighted row goes one level on, ready to be entered.
+        let depth = (1..=5).take_while(|i| p.get_global(&format!("choice{i}")).int() > 0).count();
+        if depth < 5 {
+            p.set_global(&format!("NamesLevel{}", depth + 1), Value::Str(strings.get(id).to_owned()));
+        }
     }
 
     pub fn overlay(

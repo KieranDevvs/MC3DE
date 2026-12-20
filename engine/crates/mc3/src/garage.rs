@@ -455,6 +455,38 @@ impl DecalFinish {
     }
 }
 
+/// The custom window lettering, carcfg +0x61..+0x72 and +0x92: a switch and eight letters (0..25 A to Z, 26..35 1 to 9
+/// and 0, 36 blank) for the front and the rear window, and the font of both.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Lettering {
+    pub on: [u8; 2],
+    pub letters: [[u8; 8]; 2],
+    pub font: u8,
+}
+
+impl Lettering {
+    const SIDES: [&str; 2] = ["Front", "Rear"];
+
+    pub fn read(cfg: &Tune) -> Lettering {
+        let get = |key: String| cfg.i32(&key, 0) as u8;
+        Lettering {
+            on: Self::SIDES.map(|w| get(format!("UseCustomLogos{w}"))),
+            letters: Self::SIDES.map(|w| std::array::from_fn(|i| get(format!("Custom{w}Msg{}", i + 1)))),
+            font: get("CustomWindowFontRear".into()),
+        }
+    }
+
+    pub fn apply(&self, cfg: &mut Tune) {
+        for ((w, on), letters) in Self::SIDES.into_iter().zip(self.on).zip(self.letters) {
+            cfg.set_i32(&format!("UseCustomLogos{w}"), on.into());
+            cfg.set_i32(&format!("CustomWindowFont{w}"), self.font.into());
+            for (i, letter) in letters.into_iter().enumerate() {
+                cfg.set_i32(&format!("Custom{w}Msg{}", i + 1), letter.into());
+            }
+        }
+    }
+}
+
 /// `BlowerIdx` of the scoop kits: five kits (`mscp_<kit>_lv<n>`) at three sizes follow the stock entry 1. Returns the
 /// same kit at the turbo level's size (FUN_0032D7F0 rewrites the name's last digit; other levels have no name, so the
 /// setter leaves the kit alone).
@@ -543,6 +575,8 @@ pub struct Body {
     /// Window, side and badge strips in FUN_002C966C order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub logos: Option<[i16; 14]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lettering: Option<Lettering>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub window_tint: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

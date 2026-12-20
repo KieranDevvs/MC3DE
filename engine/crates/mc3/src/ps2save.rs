@@ -480,6 +480,11 @@ pub fn put_body(options: &mut [u8], slot: usize, body: crate::garage::Body) {
             pair.copy_from_slice(&logo.to_le_bytes());
         }
     }
+    if let Some(text) = body.lettering {
+        cfg[0x61..0x63].copy_from_slice(&text.on);
+        cfg[0x63..0x73].copy_from_slice(text.letters.as_flattened());
+        cfg[0x92] = text.font;
+    }
     if let Some(letters) = body.plate_letters {
         cfg[0x32..=0x38].copy_from_slice(&letters);
     }
@@ -532,6 +537,11 @@ pub fn read_body(options: &[u8], slot: usize) -> crate::garage::Body {
         plate: Some(cfg[0x3a]),
         plate_letters: Some(cfg[0x32..=0x38].try_into().unwrap()),
         logos: Some(std::array::from_fn(|i| i16::from_le_bytes([cfg[0x74 + i*2], cfg[0x75 + i*2]]))),
+        lettering: Some(crate::garage::Lettering {
+            on: [cfg[0x61], cfg[0x62]],
+            letters: [0x63, 0x6b].map(|at| cfg[at..at + 8].try_into().unwrap()),
+            font: cfg[0x92],
+        }),
         paint: (cfg[0x3c] < 128).then_some([cfg[0x3b], cfg[0x3c]]),
         custom_paint: (cfg[0x3c] == 255).then(|| cfg[0x3b..=0x51].try_into().unwrap()),
         vinyl_colors: (vinyl > 0 && cfg[0x9c] == 0).then(|| [
@@ -598,6 +608,7 @@ fn body_fields_round_trip_and_preserve_neighbours() {
         plate: Some(7),
         plate_letters: Some(*b"TEST123"),
         logos: Some(std::array::from_fn(|i| i as i16)),
+        lettering: Some(crate::garage::Lettering { on: [0, 1], letters: [[36; 8], [1, 2, 3, 4, 5, 6, 7, 8]], font: 12 }),
         decal_finish: Some(crate::garage::DecalFinish { chrome: false, index: 255, custom: Some([20, 45, 83]) }),
         window_tint: Some(255),
         custom_tint: Some([23, 150, 70]),
@@ -614,7 +625,8 @@ fn body_fields_round_trip_and_preserve_neighbours() {
     assert_eq!(&cfg[0xa0..=0xa2], &[0, 254, 255]);
     assert_eq!(&cfg[0xa4..=0xab], &[4, 254, 1, 254, 2, 5, 3, 6]);
     assert_eq!(&cfg[0x32..=0x39], b"TEST123\xfe");
-    assert_eq!(&cfg[0x90..=0x91], &[44, 1]);
+    assert_eq!(&cfg[0x90..=0x93], &[44, 1, 12, 254]);
+    assert_eq!(&cfg[0x60..=0x73], &[254, 0, 1, 36, 36, 36, 36, 36, 36, 36, 36, 1, 2, 3, 4, 5, 6, 7, 8, 254]);
     assert_eq!(cfg[0x9c], 1);
     assert!(options[..start].iter().chain(&options[start + 0x104..]).all(|v| *v == 254));
 }

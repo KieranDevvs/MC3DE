@@ -5589,6 +5589,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       GU-167 hood scoops, sized by the turbo, and the career's share of open rows (body parts, rims, vinyls, plates;
       customisation.md "Hood scoops", "Which rows are open").
       GU-167 Detail Shop plate letters: seven slots, live preview, cancel and install verified on the 350Z.
+      GU-167 custom window lettering, eight letters and thirteen fonts (customisation.md).
       GU-167 the bikes' rider and muffler material menus (customisation.md "Bike menus").
       C-03 / C-05: untagged tyre meshes now draw solid rubber in the native scene loader (car-definition.md).
 - [x] C-04 Performance upgrades and tuning (2026-12-08: buying and recording parts, prices and Auto Upgrade are X-14's
@@ -5604,8 +5605,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       conversion and feeds the renderer. Other visual purchase bytes preserved.
       2026-12-20: blower combinations done (customisation.md "Hood scoops"). Rear exhaust
       tips done too (customisation.md "Rear exhaust tips"). The rider menu and the
-      bikes' muffler material are done (customisation.md "Bike menus"). Open: the custom lettering on the front and
-      rear windows, traced but neither drawn nor editable (customisation.md "Custom window lettering").)
+      bikes' muffler material are done (customisation.md "Bike menus"). The custom lettering on the
+      front and rear windows draws, sells and saves (customisation.md "Custom window lettering"). Open: the Paint
+      Shop's exhaust and trim colours, config +0xA7 / +0xA5, are drawn from the preset but not saved per car.)
 - [x] C-06 Preset configs (`.carcfg _1.._20`, `_dub`) for arcade/AI cars (partial 2026-12-07, customisation.md
       "Opponent configs"): the `.rac` opponents load their stock `<vp>.carcfg` (FUN_003D7760, ported with paint, plate,
       vinyl, wheels and part kits). The numbered presets are named only by race-setup records (8 racers × (car, preset,
