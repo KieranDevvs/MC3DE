@@ -2954,9 +2954,9 @@ impl Car {
 
     /// The blasts' force contacts on this car's type-3 hull (FUN_004A07C0, `explosion::hull_forces`), applied as the
     /// solver's FUN_004DDE20 does: −F at each contact's world point on the chassis, a force for this step (the car
-    /// sim's integration takes the body's user force). Returns, per harmful blast that touched the hull, the pair's
-    /// impulse sum Σ −F · `dt` (FUN_004A2D60 counts a force contact as F · DAT_00618E20) for [`Self::blast_hit`].
-    pub fn blast_forces(&self, world: &mut World, blasts: &crate::explosion::Explosions, dt: f32) -> Vec<Vec3> {
+    /// sim's integration takes the body's user force). Returns, per blast that touched the hull, what the contact
+    /// callback sees (FUN_004A2D60 counts a force contact as F · DAT_00618E20) for [`Self::blast_hit`].
+    pub fn blast_forces(&self, world: &mut World, blasts: &crate::explosion::Explosions, dt: f32) -> Vec<crate::explosion::BlastHit> {
         let Some(bound) = self.sim.as_ref().and_then(|s| s.tune.bound.as_ref()) else { return Vec::new() };
         if bound.normals.len() != bound.polygons.len() || bound.areas.len() != bound.polygons.len() {
             return Vec::new();
@@ -2976,33 +2976,60 @@ impl Car {
             if contacts.is_empty() {
                 continue;
             }
-            let mut sum = Vec3::ZERO;
+            let (mut sum, point) = (Vec3::ZERO, contacts[0].0);
+            let normal = crate::sparks::contact_normal(contacts.iter().map(|(_, f)| (f.normalize_or_zero(), 1)));
             for (at, f) in contacts {
                 body.add_force_at_point(-f, at, true);
                 sum -= f;
             }
-            if b.harmful {
-                hits.push(sum * dt);
-            }
+            hits.push(crate::explosion::BlastHit { impulse: sum * dt, normal, point, centre: b.centre, harmful: b.harmful });
         }
         hits
     }
 
-    /// The contact callback FUN_002D2CC8 against a blast (type 11, argument 7 set): below MaxDamage and without the
-    /// `ontheroad` cheat, the response FUN_002D41E8 with the pair's impulse `j` and the static scale +0x10 (the blast
-    /// is added to the level inactive, DAT_00619EEC +0x18 vt+0x88, so FUN_002D4DF8 does not take a mass), then
-    /// FUN_002D49D8: a wreck as in [`Self::collide`]; an explode result (a wreck by more than ExplodeThreshold, the
+    /// The contact callback FUN_002D2CC8 against a blast (type 11, argument 7 set), below MaxDamage: the impact or
+    /// scrape sound as any pair's (above 30 N·s and 5 m/s, the blast has no velocity); then for a harmful blast and
+    /// without the `ontheroad` cheat the response FUN_002D41E8 with [`crate::explosion::damage_impulse`] and the static
+    /// scale +0x10 (the blast is added to the level inactive, DAT_00619EEC +0x18 vt+0x88, so FUN_002D4DF8 does not take
+    /// a mass), then FUN_002D49D8: a wreck as in [`Self::collide`]; an explode result (a wreck by more than ExplodeThreshold, the
     /// car neither in fluid nor already damaged out) damages every zone (FUN_002C7818), sets +0x46 and the hold to
-    /// ExplosionDelay. Returns whether the car exploded.
-    pub fn blast_hit(&mut self, world: &World, j: Vec3, player: bool) -> bool {
+    /// ExplosionDelay, and asks for the impact object's explosion sound (FUN_002D1A68). Returns the sounds, (force,
+    /// scraping), an infinite force for the explosion's. `v_car` is the velocity before the step.
+    ///
+    /// The zones and the contact sparks take the pairs' first point (+0x20), which FUN_004A07C0 leaves in the hull's
+    /// own frame (FUN_002390A8's c − r · n, never brought to the world): read as a world point it lies by the city's
+    /// origin, so no zone holds it and no spark shows. Neither is run here.
+    pub fn blast_hit(&mut self, world: &World, hit: &crate::explosion::BlastHit, v_car: Vec3, player: bool) -> Vec<(f32, bool)> {
+        let mut sounds = Vec::new();
+        self.blast_damage(world, hit, v_car, player, &mut sounds);
+        // The owner's callback FUN_002C5308 goes on to the rider's (vt+0x1C) with the pair's own impulse.
+        if self.free()
+            && let (Some(rider), Some(body)) = (self.rider.as_mut(), world.physics.bodies.get(self.chassis))
+        {
+            rider.contact(hit.impulse, glam::Mat3::from_quat(*body.rotation()), self.sim.as_ref().map_or(0.0, |s| s.speed), false);
+        }
+        sounds
+    }
+
+    fn blast_damage(&mut self, world: &World, hit: &crate::explosion::BlastHit, v_car: Vec3, player: bool, sounds: &mut Vec<(f32, bool)>) {
         let two_wheeler = self.wheels.len() == 2;
-        if self.no_damage {
-            return false;
-        }
-        let (Some(health), Some(body)) = (self.health.as_mut(), world.physics.bodies.get(self.chassis)) else { return false };
+        let (Some(health), Some(body)) = (self.health.as_mut(), world.physics.bodies.get(self.chassis)) else { return };
         if health.tune.max_damage <= health.damage {
-            return false;
+            return;
         }
+        let force = hit.impulse.length();
+        if 30.0 < force && 5.0 < v_car.length() {
+            let scraping = crate::sparks::scraping(v_car, hit.normal);
+            sounds.push((force, scraping));
+            if scraping {
+                self.rumble |= 1 << crate::rumble::SCRAPE;
+            }
+        }
+        if !hit.harmful || self.no_damage {
+            return;
+        }
+        let j = crate::explosion::damage_impulse(hit.impulse, body.translation().distance(hit.centre), health.tune.max_damage, health.static_scale);
+        health.last_contact = body.position().inverse_transform_point(hit.point);
         let rows = glam::Mat3::from_quat(*body.rotation());
         let lean = self.arcade.as_ref().map_or(0, |a| a.lean_state);
         let blow = crate::carsim::damage::Blow { blast: true, two_wheeler, player, racer: false };
@@ -3044,9 +3071,9 @@ impl Car {
             if let Some(w) = &mut self.wreck {
                 w.delay = health.tune.explosion_delay;
             }
+            sounds.push((f32::INFINITY, false));
             log::info!("damage: exploded, held {:.1} s", health.tune.explosion_delay);
         }
-        explode
     }
 
     /// The wreck's per-frame part: FUN_002D4E40 counts the delay down by the real frame time `real_dt`; once it has

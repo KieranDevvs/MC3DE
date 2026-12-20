@@ -2363,9 +2363,14 @@ impl CarAudio {
             tyres.update(audio, &wheels, car.speed.abs(), x, car.burnout, car.in_fluid, car.listener_distance);
         }
         if let Some(c) = &mut self.collisions {
-            // Hits from the car's contact pairs (FUN_002D2CC8 → audImpact Hit), then the update (FUN_002D1640).
+            // Hits from the car's contact pairs (FUN_002D2CC8 → audImpact Hit; an infinite force is a blast's explode
+            // result, FUN_002D1A68), then the update (FUN_002D1640).
             for (force, scraping) in self.pending_impacts.drain(..) {
-                c.model.hit(force, scraping);
+                if force.is_infinite() {
+                    c.model.explode();
+                } else {
+                    c.model.hit(force, scraping);
+                }
             }
             c.update(audio, car.speed.abs(), car.listener_distance);
         }

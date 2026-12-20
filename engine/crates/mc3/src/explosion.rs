@@ -185,6 +185,27 @@ pub fn hull_forces(blast: &Blast, position: Vec3, rotation: Mat3, polygons: &[Po
     out
 }
 
+/// A blast pair as the contact callbacks see it.
+#[derive(Clone, Copy, Debug)]
+pub struct BlastHit {
+    /// Σ −F · dt over the pair's force contacts, the car's side (FUN_004A3B30).
+    pub impulse: Vec3,
+    /// The contacts' summed normals (+0x38), normalised; the first one when the sum is under 0.001.
+    pub normal: Vec3,
+    /// The first contact's point on the car (+0x2C), world space.
+    pub point: Vec3,
+    /// The blast's centre (+0x34) and +0xFC.
+    pub centre: Vec3,
+    pub harmful: bool,
+}
+
+/// The impulse FUN_002D2CC8 hands to the damage response for a harmful blast (0x2D3DA8..0x2D3EEC): the pair's own
+/// only gives the direction; its length is 3.2 · MaxDamage · `scale` (the damage object's vt+0x1C) · clamp(1 − d / 20,
+/// 0, 1), d the distance from the car's origin to the blast's centre.
+pub fn damage_impulse(impulse: Vec3, distance: f32, max_damage: f32, scale: f32) -> Vec3 {
+    impulse.normalize_or_zero() * ((1.0 - distance / 20.0).clamp(0.0, 1.0) * 3.2 * max_damage * scale)
+}
+
 /// A bound a blast's sphere meets, by the other's type (FUN_0046C8D0), in world space.
 pub enum Target<'a> {
     /// Type 0 (FUN_004A00A8): its centre (the matrix origin, FUN_0046BCD0) and radius (+0x38). No exported prop or
@@ -688,6 +709,14 @@ mod tests {
         let f = forces(&blast, &Target::Capsule { origin: Vec3::new(10.0, -5.0, 0.0), axis: Vec3::Y, radius: 1.0, length: 6.0 });
         assert_eq!(f.len(), 1);
         assert!((f[0].1 - Vec3::Y * (1000.0 * std::f32::consts::PI / 4.0)).length() < 1e-2);
+    }
+
+    #[test]
+    fn a_blast_damages_by_distance() {
+        let j = Vec3::new(0.0, 5.0, 0.0);
+        assert!((damage_impulse(j, 5.0, 1000.0, 1.0) - Vec3::Y * 2400.0).length() < 1e-2);
+        assert_eq!(damage_impulse(j, 25.0, 1000.0, 1.0), Vec3::ZERO);
+        assert_eq!(damage_impulse(Vec3::ZERO, 5.0, 1000.0, 1.0), Vec3::ZERO);
     }
 
     #[test]

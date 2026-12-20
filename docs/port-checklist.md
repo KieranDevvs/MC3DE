@@ -1136,11 +1136,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       no force (when the game clears a frozen body's force, which its next sleep test reads, is not traced); a
       prop activated by a blast plays its activation's effects with the striking velocity 0 (the blast's +0x40). The force is the step's user force on the chassis, which the car sim integrates
       (`CarSim::integrate`), computed before the car update from the pose at the step's start (the game applies the
-      contacts' forces in the pair handler FUN_004DDE20 during the collision step). The blast pair's callback runs only
-      the response and its wreck / explode results (`Car::blast_hit`): its contact sparks, scrape, jolt and zone
-      selection from the force contacts' points are not run, and the explode result's impact sound flag (vehAudio
-      +0x60 byte +0x2A, FUN_002D1A68) is not raised. The pools update once a physics step with its dt, as the game's
-      frame (FUN_002BF8F0 / FUN_001C2CB0 at 0x1A38F4 / 0x1A3914; whether they also run while paused is not checked).
+      contacts' forces in the pair handler FUN_004DDE20 during the collision step). The racers' blast callback is
+      settled (2026-12-20, damage.md "The racers' callback"): damage by distance (it had used the raw push), the impact
+      and explosion sounds, the scrape's rumble and the rider's handler are ported; no zone or spark follows from
+      it, and the jolt is only for a player's car. The pools update once a physics step with its dt, as the game's
+      frame (FUN_002BF8F0 / FUN_001C2CB0 at 0x1A38F4 / 0x1A3914, not while paused: App_UpdateWorld leaves at 0x1A387C);
+      the objects run with the game step DAT_00618E20 (ported 2026-12-20, the real frame time before).
       The explosion draws (2026-12-14, damage.md "Explosion draws"): every fireball's sprites go to one layer and every
       flare to another, so two live objects do not interleave as FUN_001C2D10's per-object order does; the fireballs'
       64 · 8 `rand()` draws are taken at the port's world load (the game's FUN_001C2B28 runs in its race load); the
@@ -1151,7 +1152,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       translation words are never written (stale stack), taken as 0; the system velocity is the owner's body velocity (the chain +4 → +0x68 → +0xC → +0x40, which the holder FUN_002DAEC8 integrates as the car's velocity); the
       ring is drawn in the cards' pass (normal blend, no depth write, LEQUAL, both faces) with fog, where
       FUN_001C2700 turns fog off; the VU1 words 0x33..0x35 and the light rig (`lighting none`) are not modelled;
-      Roar's update copying the car matrix to its shockwave object (abilities.md) is not ported, so Roar's ring and smoke stay where it started (Pulse's follow its car, vt+0x28). Pulse (G-10, 2026-12-14): the blast's u16 +0xA copy of the car instance's +0xA (FUN_002F5DF8) is not traced, so the blast meets its own car too (its centre 0.1 m below the car's origin lies inside the hull, where no face is lit); the two `Fx::Tick` moves run where the port handles the holders' requests (the game's FUN_002DAEC8 order against the blast pool's update is not checked). Live check pending (PCSX2): Roar's ring and smoke beside the car. Their flag-2 sparks and chunks
+      Roar's update copying the car matrix to its shockwave object (abilities.md) is not ported, so Roar's ring and smoke stay where it started (Pulse's follow its car, vt+0x28). Pulse (G-10, 2026-12-14): the blast's u16 +0xA copy of the car instance's +0xA (FUN_002F5DF8) is the instance flags, whose bit 0 only marks what the level's reset removes (FUN_004E1448), so the blast meets its own car too (its centre 0.1 m below the car's origin lies inside the hull, where no face is lit); the two `Fx::Tick` moves run where the port handles the holders' requests (FUN_002DAEC8 in the owners' update, 0x1A3900, after the blast pool's: the moves touch only the centre and the update only time and radius, so the order does not matter, and a new blast meets the next step at its first radius in both). Live check pending (PCSX2): Roar's ring and smoke beside the car. Their flag-2 sparks and chunks
       are thrown once a real frame after the chunks' update with the real frame time. Live check pending
       (PCSX2): a gas pump knocked over beside the car (a small push: 30000 with the blast 5 m down gives about A · S /
       d² ≈ 2.4 kN on a 2 m² face).

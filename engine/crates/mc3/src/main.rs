@@ -8350,7 +8350,7 @@ impl Game {
             // The blasts' force contacts on the racers' hulls (FUN_004A07C0 → FUN_004DDE20), taken by this step's
             // integration; their impulses go to the contact callbacks after the step.
             let player_blasts = car.blast_forces(world, &self.explosions, PHYSICS_DT);
-            let opponent_blasts: Vec<Vec<Vec3>> = self.opponents.iter().map(|o| o.car.blast_forces(world, &self.explosions, PHYSICS_DT)).collect();
+            let opponent_blasts: Vec<Vec<explosion::BlastHit>> = self.opponents.iter().map(|o| o.car.blast_forces(world, &self.explosions, PHYSICS_DT)).collect();
             car.hydraulics_step(PHYSICS_DT);
             let drafted = car.nitro_step(world, step_controls.nitro, PHYSICS_DT, &leaders);
             // The best leader's trail takes the factor (its slipstream +0x3C → +0x828); the player keeps the leader
@@ -9536,12 +9536,13 @@ impl Game {
             }
             car.collide(world, v_before, &racers, true, shot(0));
             // The blast pairs' callbacks (argument 7 set).
-            for j in player_blasts {
-                car.blast_hit(world, j, true);
+            for hit in &player_blasts {
+                self.impacts.extend(car.blast_hit(world, hit, v_before, true));
             }
             for (o, hits) in self.opponents.iter_mut().zip(opponent_blasts) {
-                for j in hits {
-                    o.car.blast_hit(world, j, o.local.is_some());
+                for hit in &hits {
+                    let v = world.linvel_before(o.car.chassis);
+                    o.impacts.extend(o.car.blast_hit(world, hit, v, o.local.is_some()));
                 }
             }
             // FUN_002D49D8's statistics for the local players' wrecks and wipeouts.
@@ -10162,7 +10163,7 @@ impl Game {
         // The body chunks (0x1A390C FUN_001BF8B0, right after FUN_0051A100): one fixed 1/60 step a (60 Hz) frame.
         self.chunks.update(real_dt);
         // The explosion objects (0x1A3914 FUN_001C2CB0, right after): flag 2's sparks and body chunks (FUN_001C1938).
-        for (at, scale) in self.explosions.update_objects(real_dt) {
+        for (at, scale) in self.explosions.update_objects(dt) {
             let (v, s) = explosion::THROW_VELOCITY;
             for (v, s) in [(v, s), (v * scale, s * scale)] {
                 let mut rand = sound::GameRand::shared();

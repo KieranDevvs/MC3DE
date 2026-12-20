@@ -181,6 +181,18 @@ the upward part for a blast, argument 7); +0x46 feeds the wipeout camera's damag
 and body chunks (FUN_001C1938, particles.md "Sparks": `Explosion::throws`, after the chunks' update as at 0x1A390C /
 0x1A3914) and Roar's shockwave object (abilities.md, flag 8 only: it holds a pool slot and draws nothing ported).
 
+**The racers' callback (traced and ported 2026-12-20, `Car::blast_hit`).** FUN_002D2CC8 against a blast (vt+0x0C =
+11) first does what it does for any pair with a body-less other side: the impact or scrape sound and the scrape's
+rumble from |Σ F · dt| > 30 and the car's speed. Then (0x2D3DA8..0x2D3EEC) a blast with +0xFC clear returns; otherwise
+the impulse is replaced: its direction × clamp(1 − d / 20, 0, 1) · 3.2 · MaxDamage (tune +0x0C) · vt+0x1C, d from the
+car's matrix origin (+0x34) to the blast's centre (+0x34). With the response's own × vt+0x1C · 0.33333 a gas pump (5 m
+below the car) takes 0.8 of MaxDamage a step. Owner +0x100 goes to the result's +0x14. An explode result raises the
+impact object's +0x2A (FUN_002D1A68), which FUN_0044E660 plays as its explosion voice. The callback's points for the
+sparks and zones are the contacts' +0x20, which FUN_004A07C0 fills with FUN_002390A8's c − r · n in the hull's own
+frame (only +0x2C, the force's point, is brought to the world): read as world points they lie by the city's origin, so
+no zone holds one and no spark is seen; the port runs neither. The jolt needs a player's car on the other side. The
+rider's handler (FUN_002C5308, vt+0x1C) gets the pair's own impulse.
+
 **The peds and the loose parts (traced 2026-12-14).** The pedestrians are no physics objects, so no blast reaches
 them: the pedestrian code (0x45D000..0x46C000, the manager, its instances and walkers) calls the level DAT_00619EEC
 +0x18 only for queries, the ground ray vt+0x6C at 0x45EFE4 and the escape probe vt+0x6C at 0x4668D0 (FUN_00466860),
