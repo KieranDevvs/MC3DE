@@ -307,6 +307,8 @@ public static class GltfExporter
                 // The part's object in the city's potentially-visible set (kind 0 instance / 1 placement, index; R-06).
                 if (node["extras"]?["mc3"] is not JsonObject pvsMc3) node["extras"] = new JsonObject { ["mc3"] = pvsMc3 = new JsonObject() };
                 pvsMc3["pvs"] = new JsonArray(pvs.Kind, pvs.Index);
+                // The mesh the car environment map draws for the object (city.md "Visibility").
+                if (part.Reflected) pvsMc3["reflected"] = true;
             }
             if (part.Bone is int bone)
             {

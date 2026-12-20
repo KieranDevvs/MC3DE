@@ -334,6 +334,8 @@ struct GpuModel {
     masks: Vec<Option<Vec<bool>>>,
     /// Per buffer slot, each view's prop fade (`set_view_fades`); empty = 1 everywhere.
     fades: Vec<[f32; FADE_VIEWS]>,
+    /// Which buffer slots the car environment map draws (`set_env_mask`); None = nothing.
+    env_mask: Option<Vec<bool>>,
 }
 
 /// An uploaded scene not yet in a renderer (`Renderer::add_built`).
@@ -592,6 +594,7 @@ impl ModelBuilder {
             car,
             masks: Vec::new(),
             fades: Vec::new(),
+            env_mask: None,
         })
     }
 }
@@ -1295,6 +1298,10 @@ struct SunTargets {
 /// place of the map), its pipelines and the backdrop's material group.
 struct EnvTarget {
     view: wgpu::TextureView,
+    /// The map's depth (manager +0x2C).
+    depth: wgpu::TextureView,
+    /// The city objects' pipelines by pass (slot +0x14's materials, as the main view's decal slot draws them).
+    city: Vec<(Pass, Vec<wgpu::RenderPipeline>)>,
     buffer: wgpu::Buffer,
     group: wgpu::BindGroup,
     sky: wgpu::RenderPipeline,
@@ -1691,14 +1698,20 @@ impl Renderer {
                 ],
             })
         };
-        // The map's own draws (FUN_00562F68): one sample, no depth (nothing depth-tested is drawn into it yet, GU-126).
-        let make_env = |label: &str, vs: &str, fs: &str, blend: Option<wgpu::BlendState>, write_mask: wgpu::ColorWrites, buffers: &[Option<wgpu::VertexBufferLayout<'_>>]| {
+        // The map's own draws (FUN_00562F68): one sample; `depth`: (compare, write), None for a pass without depth.
+        let make_env = |label: &str, vs: &str, fs: &str, blend: Option<wgpu::BlendState>, write_mask: wgpu::ColorWrites, buffers: &[Option<wgpu::VertexBufferLayout<'_>>], depth: Option<(wgpu::CompareFunction, bool)>| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&layout),
                 vertex: wgpu::VertexState { module: &shader, entry_point: Some(vs), compilation_options: Default::default(), buffers },
                 primitive: Default::default(),
-                depth_stencil: None,
+                depth_stencil: depth.map(|(compare, write)| wgpu::DepthStencilState {
+                    format: DEPTH_FORMAT,
+                    depth_write_enabled: Some(write),
+                    depth_compare: Some(compare),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
                 multisample: Default::default(),
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
@@ -1716,17 +1729,31 @@ impl Renderer {
         ];
         let env = EnvTarget {
             view: env_view,
+            depth: reflect_texture("envmap depth", DEPTH_FORMAT, 1),
+            // FUN_00563C58: ALPHA 0x0A (Cs) with ABE off, ATST ALWAYS, ZTST GEQUAL, z write, no fog or lighting; a
+            // material's own states replace these. The alpha is the intensity's, written over the target afterwards.
+            city: {
+                let city = |label: &str, fs: &str, blend: Option<wgpu::BlendState>, write: bool| make_env(label, "vs_main", fs, blend, wgpu::ColorWrites::COLOR, &model_buffers, Some((wgpu::CompareFunction::LessEqual, write)));
+                vec![
+                    (Pass::Decal, vec![city("envmap-decal", "fs_decal", None, true)]),
+                    (Pass::Overwrite, vec![city("envmap-overwrite", "fs_opaque", None, true)]),
+                    (Pass::TemplateDecal, vec![city("envmap-template", "fs_template_pass", None, true)]),
+                    (Pass::TemplateDecalBlend, vec![city("envmap-template-blend", "fs_template_pass", Some(normal), true)]),
+                    (Pass::TemplateCutoutDecal, vec![city("envmap-cutout", "fs_cutout_pass", None, true), city("envmap-cutout-fail", "fs_cutout_fail", None, false)]),
+                    (Pass::Water, vec![city("envmap-water", "fs_water", Some(normal), true)]),
+                ]
+            },
             buffer: env_buffer,
             group: env_group,
             // The sky hat's second mesh: blend set 5 (overwrite, Cs) with ABE on and colour mask 0xF, so it writes its
             // colour and As (FUN_00562F68 → FUN_0025C1E8).
-            sky: make_env("envmap-sky", "vs_sky", "fs_env_sky", None, wgpu::ColorWrites::ALL, &model_buffers),
+            sky: make_env("envmap-sky", "vs_sky", "fs_env_sky", None, wgpu::ColorWrites::ALL, &model_buffers, Some((wgpu::CompareFunction::LessEqual, false))),
             // The backdrop: blend set 1 (add, Cs·FIX / 0x80 + Cd), colour mask 7.
-            backdrop_pipeline: make_env("envmap-backdrop", "vs_fullscreen", "fs_env_backdrop", Some(add_one), wgpu::ColorWrites::COLOR, &[]),
+            backdrop_pipeline: make_env("envmap-backdrop", "vs_fullscreen", "fs_env_backdrop", Some(add_one), wgpu::ColorWrites::COLOR, &[], Some((wgpu::CompareFunction::Always, false))),
             backdrop: None,
             specular: specular_view,
             // FUN_003B53A8: preset 0xE (overwrite), FBMSK(1, 1) (every channel written).
-            specular_pipeline: make_env("envmap-specular", "vs_fullscreen", "fs_env_specular", None, wgpu::ColorWrites::ALL, &[]),
+            specular_pipeline: make_env("envmap-specular", "vs_fullscreen", "fs_env_specular", None, wgpu::ColorWrites::ALL, &[], None),
             specular_source,
         };
         let post_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -2146,6 +2173,12 @@ impl Renderer {
             m.masks.resize(view + 1, None);
         }
         m.masks[view] = mask.map(|k| m.order.iter().map(|&i| k.get(i).copied().unwrap_or(true)).collect());
+    }
+
+    /// The instances (indexed like the scene's) the car environment map draws, FUN_00563C58's queue; None: none.
+    pub fn set_env_mask(&mut self, model: ModelId, mask: Option<&[bool]>) {
+        let m = &mut self.models[model.0];
+        m.env_mask = mask.map(|k| m.order.iter().map(|&i| k.get(i).copied().unwrap_or(false)).collect());
     }
 
     /// The props' distance fade in view `view` (below `FADE_VIEWS`), indexed like the scene's `instances`: the alpha
@@ -3083,12 +3116,13 @@ impl Renderer {
     }
 
     /// The view's car environment map (vu1.md "The environment map"), drawn before its scene as the game's pass 8
-    /// rebuilds it before the cars' passes 0x100 / 0x400: FUN_00562730 clears it to manager +0x28E0 (zero), FUN_00562F68
+    /// rebuilds it before the cars' passes 0x100 / 0x400: FUN_00562730 clears it to manager +0x28E0 (zero), FUN_00563C58
+    /// draws the city objects of `set_env_mask` with their textures' thumbnails (DAT_006BE588 = manager +0xC = 1), FUN_00562F68
     /// writes the intensity into its alpha (a `none` sprite with colour alpha +0xB8, colour mask 8: the clear here),
     /// draws the sky hat's second mesh from the environment camera and adds the backdrop over the whole target.
-    /// Interim (GU-126): the city objects of FUN_00563C58 and the glows of FUN_005641E8 are not drawn.
+    /// Interim (GU-126): FUN_00563C58's garage props and the glows of FUN_005641E8 are not drawn.
     fn draw_env_map(&self, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, main: &FrameUniform, env: &envmap::EnvMap) {
-        let u = FrameUniform { sky_view_proj: env.sky_view_proj.to_cols_array(), fog_color: [0.0, 0.0, 0.0, 1.0], fog: [0.0, 1.0, 0.0, 0.0], time: [main.time[0], main.time[1], env.scroll, env.intensity], ..*main };
+        let u = FrameUniform { view_proj: env.view_proj.to_cols_array(), sky_view_proj: env.sky_view_proj.to_cols_array(), fog_color: [0.0, 0.0, 0.0, 1.0], fog: [0.0, 1.0, 0.0, 0.0], time: [main.time[0], main.time[1], env.scroll, env.intensity], ..*main };
         queue.write_buffer(&self.env.buffer, 0, bytemuck::bytes_of(&u));
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("envmap"),
@@ -3098,12 +3132,42 @@ impl Renderer {
                 resolve_target: None,
                 ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color { r: 0.0, g: 0.0, b: 0.0, a: env_alpha(env.intensity) as f64 }), store: wgpu::StoreOp::Store },
             })],
-            depth_stencil_attachment: None,
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &self.env.depth,
+                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Discard }),
+                stencil_ops: None,
+            }),
             timestamp_writes: None,
             occlusion_query_set: None,
             multiview_mask: None,
         });
         pass.set_bind_group(0, &self.env.group, &[]);
+        for model in self.models.iter().filter(|m| m.visible) {
+            let Some(mask) = &model.env_mask else { continue };
+            pass.set_vertex_buffer(1, model.instance_buffer.slice(..));
+            for (step, pipelines) in &self.env.city {
+                for batch in model.batches.iter().filter(|b| b.pass == *step) {
+                    if !batch.instances.clone().any(|k| mask[k as usize]) {
+                        continue;
+                    }
+                    let prim = &model.primitives[batch.primitive];
+                    // Every texture that has a thumbnail draws it.
+                    let thumb = model.thumbs.get(prim.material).and_then(|t| t.as_ref()).and_then(|t| {
+                        let s = (t.levels[0] != u32::MAX) as usize | ((t.levels[1] != u32::MAX) as usize) << 1;
+                        s.checked_sub(1).and_then(|s| t.groups[s].as_ref())
+                    });
+                    pass.set_bind_group(1, thumb.unwrap_or(&model.material_groups[prim.material]), &[]);
+                    pass.set_vertex_buffer(0, prim.vertices.slice(..));
+                    pass.set_index_buffer(prim.indices.slice(..), wgpu::IndexFormat::Uint32);
+                    for pipeline in pipelines {
+                        pass.set_pipeline(pipeline);
+                        for k in batch.instances.clone().filter(|&k| mask[k as usize]) {
+                            pass.draw_indexed(0..prim.index_count, 0, k..k + 1);
+                        }
+                    }
+                }
+            }
+        }
         pass.set_pipeline(&self.env.sky);
         for model in self.models.iter().filter(|m| m.visible && !m.overlay) {
             let mut bound = false;

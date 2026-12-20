@@ -283,7 +283,8 @@ local player, DAT_00619B10 +0x4C = 1), so the cars of the same view (passes 0x10
   view's second visibility set (city.md "Visibility": |depth| < 100, ≤ 50 instances / ≤ 100 placements) queued by
   their vt+0x24 into manager +0xC4 / +0xE0 (0x50 each), drawn when one local player (DAT_00619B10 +0x50 = 1) with
   the camera above: basecolor 0x00FFFFFF, raw ALPHA 0x0A (Cs), ATST always, ABE 0, z write, z test GEQUAL, lighting
-  and fog off; in the garage (DAT_00619B00 = 5) also the garage props' passes 2 and 0x20. Not ported (GU-126).
+  and fog off; in the garage (DAT_00619B00 = 5) also the garage props' passes 2 and 0x20. Ported
+  2026-12-20 without the garage props (city.md "Visibility", GU-126).
 - **After pass 8** (FUN_00562F68), into the target with the camera above:
   1. A sprite over the whole target (FUN_002AE670) with the `none` texture DAT_0070E5FC (alpha 0x80), colour mask
      8, z test always, no z write, colour alpha ((int)(+0xB8 · 255) & 0xFF) + 1 >> 1: the alpha becomes the

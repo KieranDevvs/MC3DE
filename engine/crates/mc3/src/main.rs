@@ -5700,16 +5700,33 @@ impl Game {
     /// without a PVS slot (players 3 and 4, GU-124) or a city without a PVS draws every object.
     /// The library props' mesh passes draw only the props the view's collection keeps with a mesh fade above 0
     /// (FUN_0038C520 / FUN_0038CB68, `PropGlows::meshes`).
+    /// Local player `player`'s car, the car environment map's subject (the view draw at 0x511A1C: player +0x18 → +0x34).
+    fn env_subject(&self, player: usize) -> Option<Vec3> {
+        let w = self.world.as_ref()?;
+        let car = match player {
+            0 => self.car.as_ref()?.pose(w),
+            _ => self.opponents.iter().find(|o| o.local == Some(player))?.car.pose(w),
+        };
+        Some(car.w_axis.truncate())
+    }
+
     fn update_city_vis(&mut self, renderer: &mut Renderer, queue: &wgpu::Queue, view_index: usize, (proj, view, eye): (glam::Mat4, glam::Mat4, Vec3), occluders: &occlusion::OccluderView) {
         let Some(city) = self.city_model else { return };
         let split = !self.local_controls.is_empty();
+        // 0x1A1F24: the second culling context, when the view's player has a car; FUN_00563C58 draws its lists only
+        // with one local player (DAT_00619B10 +0x50 = 1).
+        let env = self.env_subject(view_index).filter(|_| !split).map(|p| self.env_map(Some(p), view, eye));
+        let env_occ = env.and_then(|e| self.occluders.as_ref().map(|o| occlusion::OccluderView::build(o, e.eye, e.view_proj))).unwrap_or_default();
+        let env = env.map(|e| cityvis::EnvView { planes: occlusion::frustum_planes(e.view_proj), eye: e.eye, forward: e.forward, occluders: &env_occ });
         let mut mask = match &mut self.city_vis {
             Some(v) if view_index < cityvis::VIEWS => {
                 // FUN_002575F0 at the session start (FUN_001A3AA8): the PVS reset, once the players are known.
                 if !v.reset_done {
                     v.reset(split);
                 }
-                v.update(view_index, eye, &occlusion::frustum_planes(proj * view), occluders, cityvis::PS2_FRAME_MS);
+                v.update(view_index, eye, &occlusion::frustum_planes(proj * view), occluders, cityvis::PS2_FRAME_MS, env.as_ref());
+                let reflected = env.is_some().then(|| v.env_mask(view_index, &self.city.instances));
+                renderer.set_env_mask(city, reflected.as_deref());
                 Some(v.mask(view_index, &self.city.instances))
             }
             _ => None,
@@ -11549,11 +11566,7 @@ impl Game {
         let mut frame = self.frame_from(aspect, (proj, view, eye));
         // The environment map's subject is the view's own car (the view draw at 0x511A1C: player +0x18 → +0x34).
         if player > 0 && frame.env_map.is_some() {
-            let subject = match (&self.world, self.opponents.iter().find(|o| o.local == Some(player))) {
-                (Some(w), Some(o)) => Some(o.car.pose(w).w_axis.truncate()),
-                _ => None,
-            };
-            frame.env_map = Some(self.env_map(subject, view, eye));
+            frame.env_map = Some(self.env_map(self.env_subject(player), view, eye));
         }
         frame
     }
@@ -11677,11 +11690,7 @@ impl Game {
             }
             // Pass 8 rebuilds the car environment map for every view of a city or the garage (FUN_0024A80C with the
             // manager DAT_00615B40 +0x1D0, built with the city at 0x257990).
-            let subject = match (&self.world, &self.car) {
-                (Some(w), Some(c)) => Some(c.pose(w).w_axis.truncate()),
-                _ => None,
-            };
-            frame.env_map = Some(self.env_map(subject, view, eye));
+            frame.env_map = Some(self.env_map(self.env_subject(0), view, eye));
         }
         if settings::effects_quality() >= 2 {
             frame.sense_of_speed = self.sense_of_speed_draw(proj * view);

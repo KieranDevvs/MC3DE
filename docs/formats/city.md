@@ -144,14 +144,18 @@ FUN_0025A550(pvs, view, camera):
   radius stays.
 - With DAT_700005A0 set, each listed object is also tested against a second frustum (view + 1, or 3 for view 1) with
   |depth| < 100 into a second set (≤ 50 instances, ≤ 100 placements), drawn in pass 8 through vt+0x24 when root
-  +0x1D0 is set (FUN_00563C58). Traced 2026-12-20 (not ported, GU-124 / GU-126):
+  +0x1D0 is set (FUN_00563C58). Traced and ported 2026-12-20
+  (`cityvis::EnvView`, `CityVis::env_mask`; GU-126):
   - The frustum is the car environment map's: the view draw (0x1A1F24 sets DAT_700005A0 = 1, 0x1A1F40 clears it
     without city +0x1D0 or a car) puts it 1 m above the view's car, along the line to the camera (FUN_002410D8), with
     the manager's camera +0x3C and its own occluder set (FUN_0039E818 for view + 1).
   - vt+0x24 (instances 0x24BF98, placements 0x256DD0) takes the mesh FUN_0024C970(object +0x2C, LOD 1, k 0), else LOD
     0's: no pack of any city has a LOD 1 k 0 mesh, so it is always slot +0x14 (buildings, facades, markings); roads,
-    signs and trees are not reflected. FUN_00563998 queues it (at most 0x80 entries of 0x50 bytes: mesh, light set,
+    signs and trees are not reflected. FUN_00563998 queues it (placements first, then instances, at most 0x80 entries of 0x50 bytes: mesh, light set,
     matrix, record, distance to the car, material table) when its sphere also passes the +0x3C camera.
+    FUN_00563C58 sets DAT_006BE588 = manager +0xC = 1 around the draw, so textures with a thumbnail always use it.
+    The fallback path leaves both lists empty (FUN_0025B200 clears their counts).
+  - The export marks these parts `extras.mc3.reflected`.
 - **Props' fade colour** (FUN_0038C520, traced 2026-12-20): every mesh pass sets the base colour DAT_70000080 = 0xFFFFFF
   with an alpha from the prop's mesh fade byte b (+0x203C; 0 = skipped) and the pass: a = 255 in passes 2, 4 and 0x40
   and 0 in the others while b ≥ 0x40; below, a = 4b in passes 2, 4 and 0x40 and 255 − 4b in the others; alpha =

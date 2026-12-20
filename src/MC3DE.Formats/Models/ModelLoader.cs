@@ -11,7 +11,7 @@ namespace MC3DE.Formats.Models;
 /// <param name="Lod">Cars: the LOD level the part belongs to (0 high, 1 med, 2 low); null = drawn at every level (wheels).</param>
 /// <param name="Pvs">Cities: the part's object in the potentially-visible set (city.md "City root" +0x1C): kind 0 an
 /// instance (index into the PVS's instance array +0x08), 1 a placement (its placement array +0x0C).</param>
-public sealed record ModelPart(string MeshPath, Mesh Mesh, Matrix4x4 Transform, IReadOnlyList<string?> MaterialTextures, CityPass? Pass = null, int? Lod = null, IReadOnlyList<(string Key, int Index)>? Slots = null, Vector4? Sphere = null, (int Kind, int Index)? Pvs = null, IReadOnlyDictionary<int, int>? States = null, int? Bone = null);
+public sealed record ModelPart(string MeshPath, Mesh Mesh, Matrix4x4 Transform, IReadOnlyList<string?> MaterialTextures, CityPass? Pass = null, int? Lod = null, IReadOnlyList<(string Key, int Index)>? Slots = null, Vector4? Sphere = null, (int Kind, int Index)? Pvs = null, IReadOnlyDictionary<int, int>? States = null, int? Bone = null, bool Reflected = false);
 
 /// <summary>
 /// City render passes, from the instance/placement renderers' begin method (FUN_00256268) and the mesh slot each
@@ -1480,7 +1480,7 @@ public sealed class ModelLoader
             var (instanceTable, instanceRadius, instanceRecord) = instanceTables.GetValueOrDefault(o, (0, float.NaN, -1));
             (int, int)? instancePvs = pvsIndex.TryGetValue(instanceRecord, out var ip) ? ip : null;
             Vector4? instanceSphere = float.IsFinite(instanceRadius) ? new Vector4(centre, instanceRadius) : null;
-            foreach (var (mesh, pass) in meshes) AddPart(mesh, Matrix4x4.CreateTranslation(centre), pass, instanceTable, instanceSphere, instancePvs);
+            foreach (var (mesh, pass, reflected) in meshes) AddPart(mesh, Matrix4x4.CreateTranslation(centre), pass, instanceTable, instanceSphere, instancePvs, reflected: reflected);
         }
 
         // Placed instanced buildings: 0x60-byte records (FUN_002571D0) whose tag 0x7A00B8 is the run-time vtable at
@@ -1519,19 +1519,21 @@ public sealed class ModelLoader
             (int, int)? placementPvs = pvsIndex.TryGetValue(o - 0x10, out var pp) ? pp : null;
             // Tag +0x0C: the placement's index for its definition = its baked light set (FUN_00256E30 passes record +0x1C).
             int lightSet = BitConverter.ToInt32(data, o + 0x0C);
-            foreach (var (mesh, pass) in defMeshes) AddPart(mesh, transform, pass, placementTable, placementSphere, placementPvs, lightSet);
+            foreach (var (mesh, pass, reflected) in defMeshes) AddPart(mesh, transform, pass, placementTable, placementSphere, placementPvs, lightSet, reflected);
         }
 
-        List<(int Mesh, CityPass Pass)> MeshSlots(int obj)
+        // Reflected: slot +0x14, the mesh the car environment map draws (FUN_0024C970(object +0x2C, 1, 0) falls back to
+        // it, as no pack has a second-LOD one; GU-126).
+        List<(int Mesh, CityPass Pass, bool Reflected)> MeshSlots(int obj)
         {
-            var list = new List<(int, CityPass)>();
+            var list = new List<(int, CityPass, bool)>();
             for (int f = 0x14; f <= 0x24; f += 4)
             {
                 uint p = BitConverter.ToUInt32(data, obj + f);
                 if (p < baseAddr || p - baseAddr + 0x80 >= (uint)data.Length || !headers.Contains(Reb(p))) continue;
                 // FUN_0024C330 / FUN_00256FB8: +0x14 and +0x20 in pass 8, +0x18 in pass 2, +0x1C in pass 4, +0x24 in pass 0x40.
                 var pass = f switch { 0x14 => CityPass.Decal, 0x18 => CityPass.Opaque, 0x1C => CityPass.Additive, 0x20 => CityPass.Decal, _ => CityPass.Blend };
-                if (!list.Exists(x => x.Item1 == Reb(p))) list.Add((Reb(p), pass));
+                if (!list.Exists(x => x.Item1 == Reb(p))) list.Add((Reb(p), pass, f == 0x14));
             }
             return list;
         }
@@ -1553,7 +1555,7 @@ public sealed class ModelLoader
                 AddPart(Reb(p2), Matrix4x4.Identity, CityPass.SkyReflect, materials.SkyTable);
         }
 
-        void AddPart(int mesh, Matrix4x4 transform, CityPass pass, int table, Vector4? sphere = null, (int, int)? pvs = null, int lightSet = 0)
+        void AddPart(int mesh, Matrix4x4 transform, CityPass pass, int table, Vector4? sphere = null, (int, int)? pvs = null, int lightSet = 0, bool reflected = false)
         {
             if (!packs.TryGetValue(mesh, out var pm))
             {
@@ -1634,11 +1636,11 @@ public sealed class ModelLoader
                 foreach (var (op, sub, subTex) in split)
                 {
                     if (op is { } o) overrideCounts[$"{o} from {pass} (split)"] = overrideCounts.GetValueOrDefault($"{o} from {pass} (split)") + 1;
-                    parts.Add(new ModelPart(op is null ? $"0x{mesh:x}" : $"0x{mesh:x}:{op}", sub, transform, subTex, op ?? pass, Sphere: sphere, Pvs: pvs));
+                    parts.Add(new ModelPart(op is null ? $"0x{mesh:x}" : $"0x{mesh:x}:{op}", sub, transform, subTex, op ?? pass, Sphere: sphere, Pvs: pvs, Reflected: reflected));
                 }
                 return;
             }
-            parts.Add(new ModelPart($"0x{mesh:x}", m, transform, texList, pass, Sphere: sphere, Pvs: pvs));
+            parts.Add(new ModelPart($"0x{mesh:x}", m, transform, texList, pass, Sphere: sphere, Pvs: pvs, Reflected: reflected));
         }
         warnings.Add($"baked light sets: {litParts} parts");
         warnings.Insert(0, $"{packs.Values.Count(v => v is null)} meshes not decoded, {cache.Values.Count(v => v is not null && v.Materials.Sum(x => x.Triangles.Length) == 0)} with no triangles");

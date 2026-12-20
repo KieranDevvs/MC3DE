@@ -33,6 +33,11 @@ pub struct EnvMap {
     /// The environment camera's projection × view without translation: the sky hat is drawn at the camera
     /// (FUN_0025C1E8 places it at the matrix position + the skyhat `offset`, 0 in every variant).
     pub sky_view_proj: Mat4,
+    /// The camera's whole projection × view, for the city objects (FUN_00563C58).
+    pub view_proj: Mat4,
+    /// The camera's position and z row (FUN_002410D8's, the view depth's axis).
+    pub eye: Vec3,
+    pub forward: Vec3,
     /// The backdrop's horizontal offset as a fraction of its width (FUN_00562F68: u0 / width, in [0, 1)).
     pub scroll: f32,
     /// The alpha written over the whole target before the sky (+0xB8, the alpha sprite's colour).
@@ -93,10 +98,10 @@ pub fn scroll(camera_right: Vec3) -> f32 {
 /// The map for a view: `subject` the view's car (None: [`NO_SUBJECT`]), `eye` / `camera_right` the main camera's
 /// position and x row.
 pub fn env_map(subject: Option<Vec3>, eye: Vec3, camera_right: Vec3, garage: bool, midnight: bool) -> EnvMap {
-    let (rows, _) = camera(subject.unwrap_or(NO_SUBJECT), eye);
+    let (rows, pos) = camera(subject.unwrap_or(NO_SUBJECT), eye);
     let fov = if garage { FOV_GARAGE } else { FOV };
-    let sky_view_proj = projection(fov.to_radians(), NEAR, FAR) * view(rows, Vec3::ZERO);
-    EnvMap { sky_view_proj, scroll: scroll(camera_right), intensity: if garage || midnight { INTENSITY_BRIGHT } else { INTENSITY } }
+    let p = projection(fov.to_radians(), NEAR, FAR);
+    EnvMap { sky_view_proj: p * view(rows, Vec3::ZERO), view_proj: p * view(rows, pos), eye: pos, forward: rows[2], scroll: scroll(camera_right), intensity: if garage || midnight { INTENSITY_BRIGHT } else { INTENSITY } }
 }
 
 /// `car_window`'s pass-2 vertex alpha (VU program 10, vu1.md "specular2_dc"): the loop stores F = clamp((n_c.w + 1) ·

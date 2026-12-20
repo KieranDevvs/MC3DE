@@ -24,6 +24,27 @@ pub const VIEWS: usize = 2;
 /// FUN_0025B718's caps: instances stop at 399 (it breaks when the count reaches 399), placements at 3,000.
 pub const MAX_FALLBACK_INSTANCES: usize = 399;
 pub const MAX_FALLBACK_PLACEMENTS: usize = 3000;
+/// The car environment map's lists (+0xD04 instances, placements): their caps, the view depth they reach, and the
+/// draw queue's size (FUN_00563998: manager +0xC4 < 0x80).
+pub const MAX_ENV_INSTANCES: usize = 50;
+pub const MAX_ENV_PLACEMENTS: usize = 100;
+pub const ENV_DEPTH: f32 = 100.0;
+pub const MAX_ENV_QUEUE: usize = 0x80;
+
+/// The second culling context (DAT_700005A0 set): the car environment map's camera.
+pub struct EnvView<'a> {
+    pub planes: [Vec4; 6],
+    /// The camera's position and z row: an object's view depth is (p − eye) · z.
+    pub eye: Vec3,
+    pub forward: Vec3,
+    pub occluders: &'a OccluderView,
+}
+
+impl EnvView<'_> {
+    fn lists(&self, s: Vec4) -> bool {
+        sphere_visible(&self.planes, s) && (s.truncate() - self.eye).dot(self.forward).abs() < ENV_DEPTH && !self.occluders.occluded(s.truncate(), s.w)
+    }
+}
 
 /// FUN_0039C830 / FUN_00531C20: the sphere is not more than its radius outside any of `planes` (inward unit
 /// normals, n · x + w ≥ 0 inside).
@@ -57,6 +78,9 @@ struct View {
     /// +0x84 / +0x1024: the visible instances and placements (PVS array indices).
     instances: Vec<u32>,
     placements: Vec<u32>,
+    /// The car environment map's lists (PVS path only; the fallback leaves them empty).
+    env_instances: Vec<u32>,
+    env_placements: Vec<u32>,
     /// +0x34: the last update took the fallback.
     fallback: bool,
 }
@@ -113,8 +137,9 @@ impl CityVis {
     }
 
     /// FUN_0025A550 for `view` (< `VIEWS`): `planes` are the view's six frustum planes (left, right, bottom, top,
-    /// near, far as `occlusion::frustum_planes`), `frame_ms` the frame time the game measures (DAT_00618E58 · 1000).
-    pub fn update(&mut self, view: usize, eye: Vec3, planes: &[Vec4; 6], occluders: &OccluderView, frame_ms: f32) {
+    /// near, far as `occlusion::frustum_planes`), `frame_ms` the frame time the game measures (DAT_00618E58 · 1000),
+    /// `env` the car environment map's camera when the view draws one.
+    pub fn update(&mut self, view: usize, eye: Vec3, planes: &[Vec4; 6], occluders: &OccluderView, frame_ms: f32, env: Option<&EnvView>) {
         let pvs = &self.pvs;
         if !pvs.inside(eye) {
             return;
@@ -127,6 +152,9 @@ impl CityVis {
         let v = &mut self.views[view];
         v.instances.clear();
         v.placements.clear();
+        // FUN_0025B200.
+        v.env_instances.clear();
+        v.env_placements.clear();
         let visible = |s: Vec4| sphere_visible(planes, s) && !occluders.occluded(s.truncate(), s.w);
         let decoded = list.and_then(|l| {
             let a = (l.instance_count & 0x7FFF) as usize;
@@ -144,13 +172,21 @@ impl CityVis {
         match decoded {
             Some((inst, place)) => {
                 for i in inst.into_iter().filter(|&i| i != 0xFFFF) {
-                    if pvs.instances.get(i as usize).is_some_and(|&s| visible(s)) {
+                    let Some(&s) = pvs.instances.get(i as usize) else { continue };
+                    if visible(s) {
                         v.instances.push(i as u32);
+                    }
+                    if v.env_instances.len() < MAX_ENV_INSTANCES && env.is_some_and(|e| e.lists(s)) {
+                        v.env_instances.push(i as u32);
                     }
                 }
                 for i in place.into_iter().filter(|&i| i != 0xFFFF) {
-                    if pvs.placements.get(i as usize).copied().flatten().is_some_and(visible) {
+                    let Some(s) = pvs.placements.get(i as usize).copied().flatten() else { continue };
+                    if visible(s) {
                         v.placements.push(i as u32);
+                    }
+                    if v.env_placements.len() < MAX_ENV_PLACEMENTS && env.is_some_and(|e| e.lists(s)) {
+                        v.env_placements.push(i as u32);
                     }
                 }
                 v.fallback = false;
@@ -218,6 +254,24 @@ impl CityVis {
                 }
             }
         }
+    }
+
+    /// The city parts the view's car environment map draws, as a mask over `instances`: pass 8 queues the placements
+    /// (renderer slot 2) then the instances (slot 3) that have a mesh in slot +0x14, at most `MAX_ENV_QUEUE` objects.
+    pub fn env_mask(&self, view: usize, instances: &[mc3_assets::Instance]) -> Vec<bool> {
+        let mut parts: std::collections::HashMap<(u8, u32), Vec<usize>> = std::collections::HashMap::new();
+        for (k, inst) in instances.iter().enumerate() {
+            if let (true, Some(key)) = (inst.reflected, inst.pvs) {
+                parts.entry(key).or_default().push(k);
+            }
+        }
+        let v = &self.views[view];
+        let mut on = vec![false; instances.len()];
+        let queue = v.env_placements.iter().map(|&i| (1, i)).chain(v.env_instances.iter().map(|&i| (0, i)));
+        for k in queue.filter_map(|key| parts.get(&key)).take(MAX_ENV_QUEUE).flatten() {
+            on[*k] = true;
+        }
+        on
     }
 
     /// A draw mask over `instances` (a city scene's): a PVS object is drawn when the view lists it; anything else
@@ -335,6 +389,36 @@ mod tests {
     }
 
     #[test]
+    fn the_environment_map_lists_by_its_own_camera() {
+        let mut g = grid();
+        // Cell (1, 1) lists every instance and both placements.
+        g.lists[5] = Some(CellList { height: 0.0, instance_count: 2, placement_count: 1, words: vec![0xC000, 15, 0x4000] });
+        let listed: Vec<u32> = pvs::expand(&[0xC000, 15]).into_iter().filter(|&i| i != 0xFFFF).map(|i| i as u32).collect();
+        let mut vis = CityVis::new(g);
+        let occ = OccluderView::default();
+        let eye = Vec3::new(60.0, 5.0, 60.0);
+        // The main camera sees nothing (it looks up); the map's looks along +x from x = −60.
+        let up = crate::occlusion::frustum_planes(Mat4::perspective_rh(0.2, 1.0, 0.5, 1600.0) * Mat4::look_at_rh(eye, eye + Vec3::Y, Vec3::X));
+        let from = Vec3::new(-60.0, 0.0, 60.0);
+        let env = EnvView { planes: planes(from, from + Vec3::X), eye: from, forward: Vec3::NEG_X, occluders: &occ };
+        vis.update(0, eye, &up, &occ, 40.0, Some(&env));
+        assert!(!vis.fallback(0) && vis.visible(0).0.is_empty());
+        // Only the x = 20 column is nearer than 100 m along the view (x = 60 is 120 m away), in list order.
+        let want: Vec<u32> = listed.into_iter().filter(|i| i % 4 == 0).collect();
+        assert!(!want.is_empty());
+        assert_eq!(vis.views[0].env_instances, want);
+        assert!(vis.views[0].env_placements.is_empty());
+        // The mask takes the objects' +0x14 parts only.
+        let part = |index, reflected| mc3_assets::Instance { pass: Default::default(), mesh: 0, transform: Mat4::IDENTITY, name: String::new(), lod: None, parts: Vec::new(), sphere: None, pvs: Some((0, index)), reflected, states: Vec::new(), bone: None };
+        assert_eq!(vis.env_mask(0, &[part(want[0], true), part(want[0], false), part(1, true)]), [true, false, false]);
+        // Without the view's map, and in the fallback, the lists are empty.
+        vis.update(0, eye, &up, &occ, 40.0, None);
+        assert!(vis.views[0].env_instances.is_empty());
+        vis.update(0, Vec3::new(60.0, 50.0, 60.0), &up, &occ, 40.0, Some(&env));
+        assert!(vis.fallback(0) && vis.views[0].env_instances.is_empty());
+    }
+
+    #[test]
     fn pvs_cell_lists_what_it_names() {
         let mut g = grid();
         // Cell (1, 1) lists instances 4..6 (one run of three) and placement 1.
@@ -347,27 +431,27 @@ mod tests {
         // The planes of a camera far back on the row, looking +x: every listed sphere is ahead.
         let eye = Vec3::new(60.0, 5.0, 60.0);
         let p = planes(Vec3::new(-200.0, 5.0, 60.0), Vec3::new(400.0, 5.0, 60.0));
-        vis.update(0, eye, &p, &occ, 40.0);
+        vis.update(0, eye, &p, &occ, 40.0, None);
         assert!(!vis.fallback(0));
         assert_eq!(vis.visible(0), (&[4u32, 5, 6][..], &[1u32][..]));
         // The PVS frame resets the fallback radius to +0x48 + (+0x44 − +0x48) · blend.
         assert_eq!(vis.radius(0), 1100.0);
-        vis.update(0, Vec3::new(100.0, 5.0, 60.0), &p, &occ, 40.0);
+        vis.update(0, Vec3::new(100.0, 5.0, 60.0), &p, &occ, 40.0, None);
         assert_eq!(vis.visible(0), (&[7u32, 4, 6][..], &[][..]));
         // Above the cell's height + 10 with the gate set (as packed): the fallback (every cell in the disc ahead adds
         // its own instance).
-        vis.update(0, Vec3::new(100.0, 50.0, 60.0), &p, &occ, 40.0);
+        vis.update(0, Vec3::new(100.0, 50.0, 60.0), &p, &occ, 40.0, None);
         assert!(vis.fallback(0));
         let (inst, _) = vis.visible(0);
         assert!(inst.len() > 3);
         // After the session start's reset the gate is off: the cell's list again, at any height.
         vis.reset(false);
-        vis.update(0, Vec3::new(100.0, 50.0, 60.0), &p, &occ, 40.0);
+        vis.update(0, Vec3::new(100.0, 50.0, 60.0), &p, &occ, 40.0, None);
         assert!(!vis.fallback(0));
         assert_eq!(vis.visible(0).0, &[7u32, 4, 6][..]);
         // Outside the bounds: kept.
         let before = vis.visible(0).0.to_vec();
-        vis.update(0, Vec3::new(-10.0, 5.0, 60.0), &p, &occ, 40.0);
+        vis.update(0, Vec3::new(-10.0, 5.0, 60.0), &p, &occ, 40.0, None);
         assert_eq!(vis.visible(0).0, &before[..]);
     }
 
@@ -378,29 +462,29 @@ mod tests {
         let p = planes(Vec3::new(-200.0, 5.0, 60.0), Vec3::new(400.0, 5.0, 60.0));
         // Steady at 40 ms (two 50 Hz vblanks): 34 ≤ 40 ≤ 40, no change.
         for _ in 0..20 {
-            vis.update(0, eye, &p, &occ, 40.0);
+            vis.update(0, eye, &p, &occ, 40.0, None);
         }
         assert_eq!(vis.radius(0), 800.0);
         // Slow frames: the fifth and every one after shrink by 40, down to 650.
         for k in 1..=4 {
-            vis.update(0, eye, &p, &occ, 60.0);
+            vis.update(0, eye, &p, &occ, 60.0, None);
             assert_eq!(vis.radius(0), 800.0, "frame {k}");
         }
-        vis.update(0, eye, &p, &occ, 60.0);
+        vis.update(0, eye, &p, &occ, 60.0, None);
         assert_eq!(vis.radius(0), 760.0);
         for _ in 0..10 {
-            vis.update(0, eye, &p, &occ, 60.0);
+            vis.update(0, eye, &p, &occ, 60.0, None);
         }
         assert_eq!(vis.radius(0), 650.0);
         // Fast frames count the counter (15 after the slow ones) down; at 0 it grows by 10 and restarts at 10.
         for _ in 0..14 {
-            vis.update(0, eye, &p, &occ, 20.0);
+            vis.update(0, eye, &p, &occ, 20.0, None);
         }
         assert_eq!(vis.radius(0), 650.0);
-        vis.update(0, eye, &p, &occ, 20.0);
+        vis.update(0, eye, &p, &occ, 20.0, None);
         assert_eq!(vis.radius(0), 660.0);
         for _ in 0..10 {
-            vis.update(0, eye, &p, &occ, 20.0);
+            vis.update(0, eye, &p, &occ, 20.0, None);
         }
         assert_eq!(vis.radius(0), 670.0);
     }
@@ -417,7 +501,7 @@ mod tests {
         let eye = Vec3::new(100.0, 5.0, 20.0);
         // Looking +x from cell (2, 0): instances behind the camera are culled by their own sphere test.
         let p = planes(eye, eye + Vec3::X);
-        vis.update(0, eye, &p, &occ, 40.0);
+        vis.update(0, eye, &p, &occ, 40.0, None);
         let (inst, _) = vis.visible(0);
         let mut sorted = inst.to_vec();
         sorted.sort();

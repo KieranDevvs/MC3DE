@@ -1853,9 +1853,14 @@ values below are interim placeholders that keep the engine runnable; each must b
       the map is ported as vu1.md "The environment map" traces it (the camera from the view's car back at the eye,
       the intensity alpha, the sky hat's second mesh, the backdrop) and carpaint's pass 3 and the cloak's env pass
       sample it, with these interim choices:
-      - Not drawn into it: pass 8's city objects (FUN_00563C58: the view's second visibility set within 100 m, and
-        the garage props) and the glows (FUN_005641E8 → FUN_00254130, mcGlow's flag-0x40 list); the map has no depth
-        target, so the sky is not depth-tested against them.
+      - (Resolved 2026-12-20: pass 8's city objects are drawn (FUN_00563C58): the building slot +0x14 of the view's
+        second visibility lists, within 100 m, at most 0x80 objects, with their textures' thumbnails, into a depth target
+        the sky is tested against; only with one local player. Needs cities exported since then: the parts carry
+        `extras.mc3.reflected`, and without it nothing is reflected. Verified by the unit test of the lists and by
+        the garage goldens, re-stored for it; not compared with a running PS2 game.)
+      - Not drawn into it: the garage props (FUN_00563C58 in game state 5: the 0x1D groups of FUN_003925D0, passes 2
+        and 0x20) and the glows (FUN_005641E8 → FUN_00254130, mcGlow's flag-0x40 list). The map's depth is 32-bit
+        float, the game's 16-bit.
       - The backdrop is sampled repeating: the sprite's UVs run u0 .. u0 + width, but the `fx_static_envmap_*`
         texture objects' CLAMP is not traced (tex.md flags).
       - The PS2 interpolates the pass-3 colour (the Fresnel alpha) affinely in screen space; the engine's varying is
@@ -1935,9 +1940,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       - (Resolved 2026-12-20: nothing to port for the car's own occluder. FUN_002F6BF8 loads it at 0x2F7120 from
         `resources/vehicle/<car>/`, extension `occlude`, and the disc's only four `.occlude` files are the cities', so
         car model +0x70 stays 0 and FUN_002F6028 offers nothing.)
-      - The second list set is the car environment map's view (traced 2026-12-20, city.md "Visibility"): ready to port
-        with GU-126's city draw. The meshes it needs are already exported, but both building slots (+0x14, +0x20) are
-        exported as `CityPass.Decal` and only +0x14 is reflected, so the export needs a tag for it.
+      - (Resolved 2026-12-20: the second list set, the car environment map's view, is ported with its draw:
+        `cityvis::EnvView` / `env_mask`, `Renderer::set_env_mask`; city.md "Visibility", GU-126.)
       - (Resolved 2026-12-20: the props' distance fade is drawn. `Renderer::set_view_fades` carries each prop's base
         alpha per view: `Pass::Prop` multiplies by it, `Pass::PropDefault` takes the inverted one, so the last quarter
         of the fade dissolves the prop. This also corrected pass 0x20's state, see GU-29. Verified by the unit test
