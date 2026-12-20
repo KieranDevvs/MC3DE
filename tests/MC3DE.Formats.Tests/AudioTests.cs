@@ -47,14 +47,14 @@ public class AudioTests
         for (int t = 0; t < 2; t++)
         {
             int r = sblk + 0x60 + t * 0x18;
-            b[r + 1] = 110; b[r + 2] = 0xC4; U16(r + 4, t == 0 ? 5 : 355); U16(r + 0x0E, t); U32(r + 0x10, t * 16);
+            b[r] = (byte)(40 + t); b[r + 1] = 110; b[r + 2] = 0xC4; U16(r + 4, t == 0 ? 5 : 355); U16(r + 0x0E, t); U32(r + 0x10, t * 16);
         }
         b[data + 1] = 1; b[data + 17] = 1;                                       // end flags
         var bank = new SoundBank(b);
         var sound = Assert.Single(bank.Sounds);
         Assert.Equal(120, sound.Volume);
         Assert.Equal(13, sound.Group);
-        Assert.Equal([new BankTone(0, 110, 5), new BankTone(1, 110, 355, Flags: 1)], sound.Tones);
+        Assert.Equal([new BankTone(0, 110, 5, Priority: 40), new BankTone(1, 110, 355, Flags: 1, Priority: 41)], sound.Tones);
         Assert.Equal([new BankGrain(1, 0x00, 0, Tone: 0), new BankGrain(1, 0x18, 0, Tone: 1)], sound.Grains!);
     }
 

@@ -691,16 +691,28 @@ The IOP side (AUDVAG.IRX, SCREAM.IRX, LIBSD.IRX; text at file offset 0xA0, 0xA0 
   VMIXEL / VMIXER (the mask 0x1198C, written at the KON flush 0xD164); bit 0x10 would drop its dry output (no
   shipped tone has it). 4,726 shipped tone grains have bit 1, 1,281 not. SCREAM allocates (0xC9E8) the lowest free
   voice of the sound's group range (sound record byte +1; table 0x11810, set by AUDVAG through export 65: group 12 →
-  0..23, 13 → 24..43, 15 → 44..47, others 0..47), else steals by priority (+0x1A) and age; AUDVAG reserves the
+  0..23, 13 → 24..43, 15 → 44..47, others 0..47), else steals (below); AUDVAG reserves the
   `v=4` stream voices 44..47 (export 90) with their effect bits clear. Shipped sounds are in groups 0 (2,175),
   12 (248) and 13 (303).
+- Stealing (0xC9E8, traced 2026-12-20): among the range's voices not reserved (state +8 = 3) the one of the lowest
+  priority (+0x1A, unsigned), then the oldest key-on (+0x1C, the 240 Hz tick 0x117EC), the first of equals, is cut
+  (its owner told through +0x10) and taken, unless its priority is above the new tone's or at least 126; then −1, and
+  the tone handler skips the tone (0x40CC). The priority is the tone record's s8 +0x00 (0x62BC; tone flags 0x02 /
+  0x04 scale it by the play volume, and 0x08 allocates a voice on each core, 0xC840: no shipped tone has any of
+  them). Shipped priorities: 0 (5,909 tones), 126 (73), 75 (18), 1 (5), 10, 94.
+- Levels (AUDVAG 0x1170): MVOL 0x3FFF on both cores (registers 0x980 / 0xA80 / 0x981 / 0xA81; a fixed volume is held
+  halved, so this is full) and AVOL 0x7FFF: core 0 reaches core 1's dry mix and effect input unchanged. SCREAM's
+  master volume (0xE3C0.., volume · 0x3FFF / 1024) writes core 1's MVOL only, after the return.
 - So: a voice on core 0 (0..23) always reaches the reverb, a core-1 voice only with its tone bit, streams never; the
   audible reverb is core 1 running the current type at EVOL = depth.
 
-The engine: `.mc3bank` 6 carries each sound's group and each tone's flags; the mixer gives bank tones an SPU2 voice
+The engine: `.mc3bank` 7 carries each sound's group and each tone's flags and priority; the mixer gives bank tones an SPU2 voice
 by group and feeds the wet ones into a port of the SPU2 reverb (psx-spx / PCSX2 `DoReverb`: same-side and
 cross-side IIR, four combs, two all-pass stages, left and right on alternate 48 kHz samples, `(a·b) >> 15`, writes
-clamped to s16 and skipped while the effect is off), returned × EVOL. Interims in GU-137.
+clamped to s16 and skipped while the effect is off), returned × EVOL. Its input goes through the SPU2's 39-tap
+half-band filter and its output, zeros on the other side's samples, through the same table doubled (psx-spx; the
+windows as PCSX2's reference code runs them, 2026-12-20). On an output device not at 48 kHz the input and output are
+held across its frames (PC only).
 
 ## Music channels and playlists (F-105, FUN_001AC848 and neighbours)
 

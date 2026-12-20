@@ -176,7 +176,7 @@ fn build_tone_set(b: &mut NamedBank, index: usize, sequenced: bool, depth: u32) 
                 // 0, 12 or 13, below 15), so the output amplitude is the square of both.
                 let scale = (snd.volume as f32 / 127.0 * t.volume as f32 / 127.0).powi(2);
                 let pan = mc3_audio::pan_gains(t.pan as f32).map(|g| g * g.abs());
-                let spu = mc3_audio::Spu { group: snd.group, reverb: t.reverb() };
+                let spu = mc3_audio::Spu { group: snd.group, reverb: t.reverb(), priority: t.priority };
                 Some(ToneVoice { sound, scale, pan, pan_deg: t.pan, adsr: t.adsr, spu, voice: None })
             })
             .collect();
@@ -187,7 +187,7 @@ fn build_tone_set(b: &mut NamedBank, index: usize, sequenced: bool, depth: u32) 
         .entry(index)
         .or_insert_with(|| Arc::new(Program::new(snd.grains.clone(), snd.tones.iter().map(|t| (t.volume, t.pan)).collect()).with_volume(snd.volume as i32)))
         .clone();
-    let tones = snd.tones.iter().map(|t| SeqTone { sound: b.bank.samples.get(t.sample).cloned(), bend: (t.bend_down, t.bend_up), adsr: t.adsr, reverb: t.reverb() }).collect();
+    let tones = snd.tones.iter().map(|t| SeqTone { sound: b.bank.samples.get(t.sample).cloned(), bend: (t.bend_down, t.bend_up), adsr: t.adsr, reverb: t.reverb(), priority: t.priority }).collect();
     // Child sounds (grain type 5), built once; a cycle of children stops at depth 4.
     let mut children: Vec<(usize, ToneSet)> = Vec::new();
     if depth < 4 {
@@ -222,6 +222,8 @@ struct SeqTone {
     adsr: Adsr,
     /// The tone's reverb bit (+0x0E & 1).
     reverb: bool,
+    /// Its stealing priority (+0x00).
+    priority: i8,
 }
 
 /// A started tone of a sequenced sound.
@@ -336,9 +338,9 @@ impl Sequenced {
         for e in events {
             match *e {
                 Event::KeyOn { tone, volume: v, pan } => {
-                    let Some((sound, adsr, reverb)) = self.tones.get(tone).and_then(|t| Some((t.sound.clone()?, t.adsr, t.reverb))) else { continue };
+                    let Some((sound, adsr, reverb, priority)) = self.tones.get(tone).and_then(|t| Some((t.sound.clone()?, t.adsr, t.reverb, t.priority))) else { continue };
                     let amp = ToneSet::amp(volume, gain, self.voice_scale(v));
-                    let spu = mc3_audio::Spu { group: self.group, reverb };
+                    let spu = mc3_audio::Spu { group: self.group, reverb, priority };
                     let voice = audio.play_spu(&sound, Group::Effects, 2, amp, pitch * self.bend_pitch(tone), self.voice_pan(pan), Some(adsr), Some(spu));
                     self.voices.push(SeqVoice { tone, voice, volume: v, pan });
                 }
@@ -458,7 +460,8 @@ impl ToneSet {
         self.tones.iter().any(|t| t.voice.is_some_and(|v| audio.is_playing(v)))
     }
 
-    /// Updates the voices, starting any that are not playing (a sequenced sound restarts its program once it ended).
+    /// Updates the voices, starting the sound again once none of them plays (a sequenced sound restarts its program once
+    /// it ended). A tone whose SPU voice another sound took stays silent until then, as in SCREAM.
     fn drive(&mut self, audio: &Audio, volume: f32, gain: f32, pitch: f32) {
         if let Some(s) = &mut self.seq {
             s.level = (volume, gain, pitch);
@@ -470,15 +473,19 @@ impl ToneSet {
             s.advance(audio, volume, gain, pitch);
             return;
         }
+        let mut playing = false;
+        for t in &mut self.tones {
+            if let Some(v) = t.voice {
+                playing |= audio.set(v, Self::amp(volume, gain, t.scale), pitch, t.pan);
+            }
+        }
+        if playing {
+            return;
+        }
         for t in &mut self.tones {
             let amp = Self::amp(volume, gain, t.scale);
-            match t.voice {
-                Some(v) if audio.set(v, amp, pitch, t.pan) => {}
-                _ => {
-                    t.pan = mc3_audio::pan_gains((t.pan_deg + play_pan()) as f32).map(|g| g * g.abs());
-                    t.voice = Some(audio.play_spu(&t.sound, Group::Effects, self.mix, amp, pitch, t.pan, Some(t.adsr), Some(t.spu)));
-                }
-            }
+            t.pan = mc3_audio::pan_gains((t.pan_deg + play_pan()) as f32).map(|g| g * g.abs());
+            t.voice = Some(audio.play_spu(&t.sound, Group::Effects, self.mix, amp, pitch, t.pan, Some(t.adsr), Some(t.spu)));
         }
     }
 

@@ -14,9 +14,9 @@ public sealed record BankSample(int Index, int Offset, int Length, bool Looping,
 /// ranges in semitones for a full negative / positive bend (0xE014). Adsr1 / Adsr2 (tone +0x0A / +0x0C) are the SPU2
 /// voice envelope registers SCREAM writes at key-on (0xCF80). Flags (tone +0x0E, read at key-on 0xCD54 / 0xCFC8):
 /// bit 0x01 routes the voice into its core's reverb (VMIXEL / VMIXER), bit 0x10 drops its dry output (VMIXL / VMIXR;
-/// no shipped tone has it).
+/// no shipped tone has it). Priority (tone +0x00, signed) is what a full voice range is stolen by (0x62BC → 0xC9E8).
 /// </summary>
-public sealed record BankTone(int Sample, int Volume, int Pan, int BendDown = 0, int BendUp = 0, int Adsr1 = 0, int Adsr2 = 0, int Flags = 0);
+public sealed record BankTone(int Sample, int Volume, int Pan, int BendDown = 0, int BendUp = 0, int Adsr1 = 0, int Adsr2 = 0, int Flags = 0, int Priority = 0);
 
 /// <summary>
 /// One grain of a sound's program (SBlk grain table, 8 bytes: u32 = data (24 bits) | type &lt;&lt; 24, u16 delay in
@@ -82,7 +82,7 @@ public sealed class SoundBank
     /// <summary>
     /// Sound table (SBlk +0x16 count, +0x1C offset), 12 bytes per sound:
     /// +0x00 u8 volume, +0x01 s8 group, +0x04 u8 grain count, +0x08 u32 byte offset of the first grain in the grain table.
-    /// Tone records: +0x01 u8 volume, +0x04 s16 pan in degrees.
+    /// Tone records: +0x00 s8 priority, +0x01 u8 volume, +0x04 s16 pan in degrees.
     /// </summary>
     private List<BankSound> ReadSounds()
     {
@@ -118,7 +118,7 @@ public sealed class SoundBank
                         tones.Add(new BankTone(sample, (sbyte)_data[rec + 1], BinaryPrimitives.ReadInt16LittleEndian(_data.AsSpan(rec + 4)),
                             (sbyte)_data[rec + 8], (sbyte)_data[rec + 9],
                             BinaryPrimitives.ReadUInt16LittleEndian(_data.AsSpan(rec + 0x0A)), BinaryPrimitives.ReadUInt16LittleEndian(_data.AsSpan(rec + 0x0C)),
-                            BinaryPrimitives.ReadUInt16LittleEndian(_data.AsSpan(rec + 0x0E))));
+                            BinaryPrimitives.ReadUInt16LittleEndian(_data.AsSpan(rec + 0x0E)), (sbyte)_data[rec]));
                     }
                     program.Add(new BankGrain(type, info, delay, Tone: index));
                 }

@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 361 / 421 items checked (86%)**
+**Progress: 362 / 421 items checked (86%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1580,7 +1580,7 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [x] GU-138 Hydraulics map (V-05, controls.md 4.4.1). Each local pad switches independently and returns to
       the current profile bindings. Tested all four slots and concurrent toggles. PC keyboard and mouse retain
       their supplied bindings (WHEEL_* unbound, toggle raises and settles the car).
-- [ ] GU-137 Global reverb interims (A-08; opened 2026-12-14):
+- [x] GU-137 Global reverb interims (A-08; opened 2026-12-14):
       - The SPU2 runs its reverb at half rate behind a down-sampling filter on the input and an up-sampling one on
         the output; the port holds the input across each output frame and the output between half-rate samples, with
         no filter. Take PCSX2's filters (`ReverbDownsample` / `ReverbUpsample`) as the hardware reference.
@@ -1589,6 +1589,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       - SCREAM steals a busy voice by priority (+0x1A) and age when its range is full (0xC9E8); the port does not:
         a tone with no free voice plays as a core-1 voice (wet only with its tone bit). Each mixer voice holds its
         SPU2 voice until it ends, as SCREAM frees it at the envelope's end.
+      Settled 2026-12-20 (audio.md "Global reverb"): the 39-tap filters on both sides of the effect as PCSX2 runs
+      them (`reverb::FIR`); the levels are unity from the registers AUDVAG 0x1170 writes (both cores' MVOL 0x3FFF =
+      full, AVOL 0x7FFF), which is what the port had; the stealing of 0xC9E8 with the tones' priorities
+      (`Mixer::allocate`, `.mc3bank` 7). Verified by tests; a tunnel's tail was not listened to against PCSX2.
 - [x] GU-136 Career speech (A-07, closed 2026-12-16). FUN_001B9B34 and FUN_001BA780 read the active
       slot's change word and signed rating. The upgrade event clears the word once on the running configuration
       and its matching save slot. Offline tests cover the bit threshold, one-shot delivery and duplicate slots.

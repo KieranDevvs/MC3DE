@@ -76,6 +76,13 @@ const LAPF1: usize = 26;
 const LAPF2: usize = 28;
 const LIN: usize = 30;
 
+/// The SPU2's 39-tap half-band filter in front of and behind the half-rate effect (the hardware's table, psx-spx
+/// "Reverb Buffer Resampling"; the order of the windows as PCSX2 runs it, the agreed reference).
+const FIR: [i32; 39] = [
+    -1, 0, 2, 0, -10, 0, 35, 0, -103, 0, 266, 0, -616, 0, 1332, 0, -2960, 0, 10246, 16384, 10246, 0, -2960, 0, 1332, 0, -616, 0, 266, 0, -103, 0,
+    35, 0, -10, 0, 2, 0, -1,
+];
+
 /// The depth command's EVOL: the EE sends trunc((depth − 1) · 5000) (FUN_003C84A8, f32), AUDVAG 0x170C turns it
 /// back into (x + 5000) · 0x7FFF / 5000 (an integer quotient).
 pub fn evol_from_depth(depth: f32) -> i16 {
@@ -94,15 +101,19 @@ pub struct Reverb {
     pub enabled: bool,
     /// The effect return volume (EVOLL / EVOLR).
     pub evol: [i16; 2],
-    /// The last output per side, held between the half-rate samples.
+    /// The last output per side.
     out: [i32; 2],
+    /// The last 64 inputs and raw outputs per side (0 on the other side's samples), the next written at `at_sample`.
+    down: [[i32; 64]; 2],
+    up: [[i32; 64]; 2],
+    at_sample: usize,
     /// Which side the next sample runs (left on even samples).
     right: bool,
 }
 
 impl Default for Reverb {
     fn default() -> Self {
-        Reverb { regs: [0; 32], area: vec![0; AREA[0] as usize * 4], pos: 0, enabled: false, evol: [0; 2], out: [0; 2], right: false }
+        Reverb { regs: [0; 32], area: vec![0; AREA[0] as usize * 4], pos: 0, enabled: false, evol: [0; 2], out: [0; 2], down: [[0; 64]; 2], up: [[0; 64]; 2], at_sample: 0, right: false }
     }
 }
 
@@ -136,12 +147,22 @@ impl Reverb {
         (self.pos as i64 + offset).rem_euclid(self.area.len() as i64) as usize
     }
 
-    /// One 48 kHz sample with the core's effect input (left, right as 16-bit values): runs this sample's side and
-    /// returns the held output of both sides, before EVOL.
+    /// The 39 samples before `end` in `ring` through the filter (× `scale`, a tap at most 0x7FFF), clamped.
+    fn fir(ring: &[i32; 64], end: usize, scale: i32) -> i32 {
+        let sum: i64 = FIR.iter().enumerate().map(|(i, &c)| ring[(end + 64 - FIR.len() + i) & 63] as i64 * (c * scale).min(0x7FFF) as i64).sum();
+        ((sum >> 15) as i32).clamp(-0x8000, 0x7FFF)
+    }
+
+    /// One 48 kHz sample with the core's effect input (left, right as 16-bit values): runs this sample's side on the
+    /// filtered input and returns both sides' filtered output, before EVOL.
     pub fn tick(&mut self, input: [i32; 2]) -> [i32; 2] {
         let mul = |a: i32, b: i32| (a * b) >> 15;
         let clamp = |x: i32| x.clamp(-0x8000, 0x7FFF);
         let r = usize::from(self.right);
+        for (ring, x) in self.down.iter_mut().zip(input) {
+            ring[self.at_sample] = clamp(x);
+        }
+        let fed = Self::fir(&self.down[r], self.at_sample, 1);
         // The right side reads the right registers (one past the left), its diffusion the left source.
         let same_src = self.at(self.addr(DLSAME + r));
         let same_dst = self.at(self.addr(LSAME + r));
@@ -155,7 +176,7 @@ impl Reverb {
         let apf2_dst = self.at(self.addr(LAPF2 + r));
         let apf2_src = self.at(self.addr(LAPF2 + r) - self.addr(APF2));
         let m = |i: usize| self.area[i] as i32;
-        let input = mul(self.vol(LIN + r), clamp(input[r]));
+        let input = mul(self.vol(LIN + r), fed);
         let (iir, wall) = (self.vol(IIR), self.vol(WALL));
         let same = mul(iir, input + mul(wall, m(same_src)) - m(same_prv)) + m(same_prv);
         let diff = mul(iir, input + mul(wall, m(diff_src)) - m(diff_prv)) + m(diff_prv);
@@ -170,7 +191,10 @@ impl Reverb {
             self.area[apf1_dst] = clamp(apf1) as i16;
             self.area[apf2_dst] = clamp(apf2) as i16;
         }
-        self.out[r] = clamp(out);
+        self.up[r][self.at_sample] = clamp(out);
+        self.up[1 - r][self.at_sample] = 0;
+        self.at_sample = (self.at_sample + 1) & 63;
+        self.out = [0, 1].map(|s| Self::fir(&self.up[s], self.at_sample, 2));
         if self.right {
             self.pos = (self.pos + 1) % self.area.len();
         }
@@ -178,7 +202,7 @@ impl Reverb {
         self.out
     }
 
-    /// The held output after EVOL, as −1..1 per side.
+    /// The output after EVOL, as −1..1 per side.
     pub fn output(&self) -> [f32; 2] {
         [0, 1].map(|s| ((self.out[s] * self.evol[s] as i32) >> 15) as f32 / 32768.0)
     }
@@ -195,6 +219,18 @@ mod tests {
         assert_eq!(evol_from_depth(0.01), 327);
         assert_eq!(evol_from_depth(0.0), 0);
         assert_eq!(evol_from_depth(1.0), 0x7FFF);
+    }
+
+    #[test]
+    fn the_filter_passes_lows_and_stops_highs() {
+        // Unity in the pass band (the taps sum to 0x8000 within the table's rounding), nothing at the half rate's fold.
+        assert_eq!(FIR.iter().sum::<i32>(), 32766);
+        let gain = |f: f64| {
+            let ring: [i32; 64] = std::array::from_fn(|i| (16000.0 * (std::f64::consts::TAU * f * i as f64).cos()) as i32);
+            (39..64).map(|e| Reverb::fir(&ring, e, 1).abs()).max().unwrap() as f64 / 16000.0
+        };
+        assert!((gain(1000.0 / 48000.0) - 1.0).abs() < 0.02, "1 kHz");
+        assert!(gain(20000.0 / 48000.0) < 0.02, "20 kHz");
     }
 
     #[test]
@@ -217,6 +253,6 @@ mod tests {
         for _ in 0..48000 * 4 {
             r.tick([0, 0]);
         }
-        assert_eq!(r.tick([0, 0]), [0, 0]);
+        assert!(r.tick([0, 0]).iter().all(|s| s.abs() <= 1), "only the shifts' rounding down is left");
     }
 }

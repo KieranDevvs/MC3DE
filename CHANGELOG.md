@@ -21,6 +21,8 @@ it. A release needs its section here. Progress is tracked item by item in `docs/
 - Restarting a race with the same car no longer goes through a loading screen, as on the PS2; nor does the replay.
 - The speed blur and the Disruptor's overlay stay on screen behind the pause menu, and in the replay's on-board shots.
 - The career in Tokyo plays its own tutorial movies instead of the other cities'.
+- Sound: the tunnel echo is filtered as on the PS2's sound chip, and when every voice is busy the least important,
+  oldest sound gives way. Run setup again to export the sound banks (older exports no longer load).
 - The "Press Select" prompt slides in when a career race or tournament is announced, as on the PS2. Run setup again
   to export its picture with a transparent edge.
 - Fixed: with the studio logos left to play out, the intro movie was black and the window froze.
