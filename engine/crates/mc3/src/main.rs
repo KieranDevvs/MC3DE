@@ -15755,7 +15755,7 @@ impl App {
         if self.game.autosave_on() {
             if self.game.save.is_none() {
                 log::info!("garage: {}", self.game.strings.get("IO_JustActivatedSaving_Error"));
-            } else if self.career_session && self.career.is_some() {
+            } else if self.career.is_some() {
                 self.career_save("garage");
             } else {
                 self.game.store_save("garage");
@@ -15779,9 +15779,14 @@ impl App {
             // FUN_001A5700 → FUN_001A6798) with the session's car config now the shown one (FUN_004AE0A8 into set-up
             // +0x120), the garage's current slot; 3 (from the front end) requests 0x16.
             if let Some(race) = self.garage_return.take() {
-                self.args = race;
+                let shown = std::mem::replace(&mut self.args, race);
                 let scene = self.args.scene.clone();
                 self.career_car(&scene);
+                // With no slots the shown showroom car goes to the race.
+                if self.args.garage_slot.is_none() {
+                    (self.args.car, self.args.carcfg) = (shown.car, shown.carcfg);
+                    (self.args.body, self.args.performance) = (shown.body, shown.performance);
+                }
                 log::info!("garage: back to the race ({})", self.args.scene);
                 self.begin_loading(self.args.clone(), true);
                 return;
@@ -16543,7 +16548,7 @@ impl App {
         }
         if city == self.game.city_id as usize {
             if !career {
-                self.arcade_garage();
+                self.arcade_garage(true);
             } else if race_type == 1 {
                 log::info!("garage line: the career's garage");
                 self.career_leave_race(pause::Action::Garage);
@@ -17760,7 +17765,7 @@ impl App {
         if !self.game.career_session {
             if act == pause::Action::Garage {
                 self.pause = None;
-                self.arcade_garage();
+                self.arcade_garage(true);
             } else {
                 log::info!("pause message box: {act:?} outside career is not ported yet");
             }
@@ -20963,10 +20968,27 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
     /// The garage entry FUN_00353F38 outside the career: request 0x12, app state 5 (FUN_001A6470: the session mode
     /// kept in DAT_0070E568 by FUN_00334F68, `garage_return`; DAT_00619B00 = 5, the game states reloaded) over the
     /// session's city in its time and weather, with the garage's current car at the garage spot (`--garage`).
-    fn arcade_garage(&mut self) {
+    fn arcade_garage(&mut self, from_race: bool) {
+        // The exe's garage has no session check: the profile's money, unlocks and cars are the career's here too.
+        self.career_load();
+        self.garage_return = from_race.then(|| self.args.clone());
+        // FUN_00324DC8 with DAT_006179B5 (the race's car is a showroom one, DAT_006F2CF0): that car, garage slots or
+        // not. Else the current slot's.
+        self.load_arcade_garage(from_race && self.args.garage_slot.is_none() && self.args.car.is_some());
+    }
+
+    /// The running garage loaded again after a purchase, a sale or a slot change.
+    fn reload_garage(&mut self) {
+        if self.career_session {
+            self.career_garage();
+        } else {
+            self.load_arcade_garage(false);
+        }
+    }
+
+    fn load_arcade_garage(&mut self, keep_car: bool) {
         let scene = self.args.scene.clone();
         log::info!("garage in {scene} (outside the career)");
-        self.garage_return = Some(self.args.clone());
         self.args.race = None;
         self.args.user_race = None;
         self.args.race_setup = None;
@@ -20986,7 +21008,9 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         self.args.garage = true;
         self.args.race_editor = false;
         self.args.garage_view = None;
-        self.career_car(&scene);
+        if !keep_car {
+            self.career_car(&scene);
+        }
         self.career_session = false;
         self.begin_loading(self.args.clone(), false);
     }
@@ -21726,8 +21750,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             // MenuModeSelect FUN_00353F38 in the front end's mode 3 (not the career's 2): the request 0x12 over the
             // menu's city, and the garage's exit comes back to the front end (FUN_00332220, DAT_0070E568 = 3).
             self.title = None;
-            self.arcade_garage();
-            self.garage_return = None;
+            self.arcade_garage(false);
         } else if yes {
             log::info!("message box: {:?} is not ported yet", c.action);
         }

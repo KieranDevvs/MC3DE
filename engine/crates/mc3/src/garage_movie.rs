@@ -544,7 +544,7 @@ impl App {
                 p.set_global_elem(
                     "TopLevelStatus",
                     i,
-                    Value::Int((i == 1 || (self.career_session && i < 3)) as i32),
+                    Value::Int((i == 1 || (self.career.is_some() && i < 3)) as i32),
                 );
                 p.set_global_elem("ShopStatus", i, Value::Int(1));
             }
@@ -579,9 +579,6 @@ impl App {
     }
 
     fn apply_garage_sale(&mut self, s: &mut Screen, quote: Option<AutoUpgrade>) -> Option<()> {
-        if !self.career_session {
-            return None;
-        }
         let c = self.career.as_mut()?;
         let save = self.game.save.as_mut()?;
         let vp = sound::vp_name(self.args.car.as_deref()?);
@@ -697,7 +694,7 @@ impl App {
         }
         if !s.shop && p.get_global("boxisonscreen").int() == 0 && pad & 0x40 != 0 {
             let choice = p.get_global("choice1").int();
-            if matches!(choice, 1 | 3) && self.career_session {
+            if matches!(choice, 1 | 3) && self.career.is_some() {
                 s.dialog = self.vehicle_prompt(p, pad);
                 s.wait_release = true;
                 self.garage_movie = Some(s);
@@ -705,7 +702,7 @@ impl App {
             }
             if choice == 0
                 && matches!(p.get_global("selected1").int(), 1 | 3)
-                && (!self.career_session || self.game.save.is_none())
+                && self.career.is_none()
             {
                 pad &= !0x40;
             }
@@ -895,7 +892,7 @@ impl App {
                 self.garage_movie = self.garage_screen(false);
             }
         } else {
-            if !s.shop && self.career_session {
+            if !s.shop && self.career.is_some() {
                 self.preview_vehicle(&mut s, dt);
             }
             self.garage_movie = Some(s);
@@ -1007,7 +1004,7 @@ impl App {
     }
 
     fn offer_auto(&mut self, s: &mut Screen, pad: u32) {
-        let Some(c) = self.career.as_ref().filter(|_| self.career_session) else {
+        let Some(c) = self.career.as_ref() else {
             return;
         };
         let Some(save) = self.game.save.as_mut() else {

@@ -609,7 +609,7 @@ impl App {
         let turbo = crate::installed_parts(self.args.performance, cfg.as_ref())[3];
         if let Some(body) = self.scoop_at(turbo) {
             self.args.body = body;
-            if let Some(slot) = self.game.save.as_mut().filter(|_| self.career_session).and_then(|s| current_slot_mut(s, &self.args)) {
+            if let Some(slot) = self.game.save.as_mut().filter(|_| self.career.is_some()).and_then(|s| current_slot_mut(s, &self.args)) {
                 slot.body.fitment = body.fitment;
                 self.game.save_changed = true;
             }
@@ -618,9 +618,6 @@ impl App {
     }
 
     pub(super) fn buy_body(&mut self, s: &mut Screen) -> Option<()> {
-        if !self.career_session {
-            return None;
-        }
         let catalog = s.visual.as_mut()?;
         let rider = catalog.selected(&s.player).filter(|v| KINDS[v.kind].key == RIDER);
         let mut changed = catalog.parts.iter().filter(|v| match rider {

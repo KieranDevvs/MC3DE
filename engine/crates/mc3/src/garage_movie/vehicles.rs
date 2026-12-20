@@ -63,6 +63,15 @@ fn cell(p: &flash::Player, key: &str, index: usize) -> String {
     }
 }
 
+/// FUN_00337230: the one-based `ShowRoomNames` row of a vehicle, 1 when it has none.
+pub(super) fn showroom_row(p: &flash::Player, model: &str) -> i32 {
+    row_of((0..).map(|i| cell(p, "ShowRoomNames", i)).take_while(|n| n.starts_with("vp_")), model)
+}
+
+fn row_of(names: impl Iterator<Item = String>, model: &str) -> i32 {
+    names.zip(1..).find(|(n, _)| n.eq_ignore_ascii_case(model)).map_or(1, |(_, row)| row)
+}
+
 fn price(p: &flash::Player, index: usize) -> Option<i32> {
     let raw = cell(p, "ShowRoomPrice", index);
     let value = dollars(&raw);
@@ -183,17 +192,29 @@ impl App {
         if s.preview == target {
             return;
         }
-        // Career BuyACar already loaded the stock first showroom car. Mark
-        // that row ready without a second transition that drops Accept.
-        // A different live preview or a test-drive paint still needs a load.
-        if target == Some((3, 0)) && s.preview.is_none() && self.career_session
-            && self.args.garage_slot.is_none() && s.swatches.for_row(0).is_none()
-            && self.game.save.as_ref().is_some_and(|save| save.garage.is_empty())
+        // The showroom car the garage already shows (its first one, or the one kept below) is its row's preview:
+        // no second transition, which would drop Accept.
+        if let Some((3, row)) = target
+            && s.preview.is_none() && self.args.garage_slot.is_none() && self.args.carcfg.is_none()
+            && self.args.body.paint == s.swatches.for_row(row)
             && self.args.car.as_deref().is_some_and(|path|
-                sound::vp_name(path).eq_ignore_ascii_case(&cell(&s.player, "ShowRoomNames", 0)))
+                sound::vp_name(path).eq_ignore_ascii_case(&cell(&s.player, "ShowRoomNames", row as usize)))
         {
             s.preview = target;
             return;
+        }
+        // Leaving the showroom (FUN_00335140 at the top level, DAT_006179B4 set): the current slot's car comes back;
+        // with no slots the shown car stays, and the garage's exit takes it along.
+        if target.is_none() && self.args.garage_slot.is_none() && matches!(s.preview, Some((3, _))) {
+            if self.game.save.as_ref().is_none_or(|save| save.garage.is_empty()) {
+                if let Some(args) = self.preview_args(s, s.preview) {
+                    self.args = args;
+                }
+                s.preview = None;
+                return;
+            }
+            let scene = self.args.scene.clone();
+            self.career_car(&scene);
         }
         s.preview_time += dt;
         // FUN_00333A48: a row held for more than 0.5 s (+0x7CC). Restore the active car immediately on Back.
@@ -270,7 +291,7 @@ impl App {
 
     fn showroom_error(&self, model: &str, cost: i32) -> Option<&'static str> {
         let locked = Some("ID_Error_VehicleLocked");
-        let (Some(c), Some(save)) = (&self.career, &self.game.save) else {
+        let Some(c) = &self.career else {
             return locked;
         };
         let v = c.t.vehicle(model);
@@ -284,10 +305,10 @@ impl App {
         {
             return locked;
         }
-        if save
+        if self.game.save.as_ref().is_some_and(|save| save
             .garage
             .iter()
-            .any(|s| s.car.eq_ignore_ascii_case(model))
+            .any(|s| s.car.eq_ignore_ascii_case(model)))
         {
             return Some("ST_Purchased");
         }
@@ -298,8 +319,10 @@ impl App {
         if let Some(reason) = self.showroom_error(model, cost) {
             return Some(reason);
         }
-        let save = self.game.save.as_ref()?;
         let c = self.career.as_ref()?;
+        let Some(save) = &self.game.save else {
+            return Some("CF_Unavailable");
+        };
         if save.garage.len() >= GARAGE_SLOTS {
             return Some("ID_Error_TooManyCars");
         }
@@ -414,9 +437,6 @@ impl App {
         req: &Request,
         paint: Option<[u8; 2]>,
     ) -> Option<()> {
-        if !self.career_session {
-            return None;
-        }
         if req.op == Buy
             && (self.purchase_error(&req.model, req.amount).is_some()
                 || price(p, req.index) != Some(req.amount)
@@ -462,7 +482,7 @@ impl App {
             garage.current
         );
         if req.op != Rename {
-            self.career_garage();
+            self.reload_garage();
         }
         Some(())
     }
@@ -640,6 +660,16 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn showroom_opens_on_the_race_car() {
+        let names = || ["vp_one", "vp_two", "vp_three"].map(String::from).into_iter();
+        assert_eq!(row_of(names(), "vp_three"), 3);
+        // FUN_00337230 returns 1 for a vehicle the showroom does not have.
+        assert_eq!(row_of(names(), "vp_other"), 1);
+        assert_eq!(row_of(std::iter::empty(), "vp_one"), 1);
+    }
+
     #[test]
     fn showroom_and_versions() {
         let mut save = Save::new("Test");

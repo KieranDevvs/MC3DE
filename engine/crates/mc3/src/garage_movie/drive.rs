@@ -5,6 +5,8 @@ use crate::{App, Args, career_root, flash, pause, save, stats};
 
 pub(crate) struct Drive {
     garage: Args,
+    /// The garage was the career's (else a race's or the main menu's).
+    session: bool,
     row: i32,
     paint: Option<[u8; 2]>,
     career: Option<career_root::Career>,
@@ -34,11 +36,12 @@ pub(crate) fn pause_menu(style: pause::Style) -> pause::PauseMenu {
 impl App {
     pub(super) fn start_test_drive(&mut self, model: &str, row: i32, paint: Option<[u8; 2]>) {
         let file = self.game.scene_dir.join(format!("{model}.glb"));
-        if !file.is_file() || !self.career_session || self.test_drive.is_some() {
+        if !file.is_file() || self.career.is_none() || self.test_drive.is_some() {
             return;
         }
         self.test_drive = Some(Box::new(Drive {
             garage: self.args.clone(),
+            session: self.career_session,
             row,
             paint,
             career: self.career.take(),
@@ -74,8 +77,8 @@ impl App {
     pub(crate) fn restore_showroom(&mut self) {
         let row = self.test_drive.take().map(|drive| {
             self.career = drive.career;
-            self.career_session = true;
-            self.game.career_session = true;
+            self.career_session = drive.session;
+            self.game.career_session = drive.session;
             self.game.career_changed = self.career.as_ref().is_some_and(|c| c.root.changed);
             self.game.save = drive.save;
             self.game.save_changed = drive.changed;
@@ -84,11 +87,16 @@ impl App {
             self.game.play_time = drive.play_time;
             (drive.row, drive.paint)
         });
-        // A first visit has no owned slot. Reuse the movie's showroom entry
-        // with its one-based row, preserving an actual test drive's selection.
-        let first = self.career_session && self.game.save.as_ref().is_none_or(|s| s.garage.is_empty());
-        let row = row.or_else(|| first.then_some((1, None)));
+        // DAT_006179B5: the garage opens on a showroom car (the career's start without one, or a race's). FUN_003375C0
+        // steers the movie to that vehicle's row (DAT_006179B6, FUN_00337230: the first when it has none).
+        let empty = self.game.save.as_ref().is_none_or(|s| s.garage.is_empty());
+        let showroom = self.career.is_some() && self.args.garage_slot.is_none() && (empty || !self.career_session);
+        let model = crate::sound::vp_name(self.args.car.as_deref().unwrap_or_default());
         self.garage_movie = self.garage_screen(false);
+        let row = row.or_else(|| {
+            let p = &self.garage_movie.as_ref().filter(|_| showroom)?.player;
+            Some((super::vehicles::showroom_row(p, &model), self.args.body.paint))
+        });
         if let (Some((row, paint)), Some(screen)) = (row, &mut self.garage_movie) {
             screen.swatches.row = paint.map(|color| (row - 1, color));
             // The breadcrumb sprite samples NamesLevel1 during the first
