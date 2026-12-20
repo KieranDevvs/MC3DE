@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 397 / 425 items checked (93%)**
+**Progress: 398 / 425 items checked (94%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1508,7 +1508,7 @@ values below are interim placeholders that keep the engine runnable; each must b
         exist only where the port runs a race (`--race`, as every trigger), their positions for the 20 m test are the
         props' current matrix origins; the animation voices have no Doppler (flag 8), the port's voice per prop and
         name stands for the one +0x44 voice, and a name the bank lacks plays nothing.
-- [ ] GU-141 Bike interims (V-09; opened 2026-12-14):
+- [x] GU-141 Bike interims (V-09; opened 2026-12-14, closed 2026-12-20; no point compared with PCSX2):
       - Settled 2026-12-20: the balance's lateral acceleration (FUN_0057BF70(0)) reads the force +0x90 with the gravity
         in it (FUN_004DADB8 integrates, clears and adds the gravity again before the car's forces), as does the cars'
         wheelie assist (0x2D7090): `CarSim::force_so_far`.
@@ -1517,15 +1517,16 @@ values below are interim placeholders that keep the engine runnable; each must b
       - The balance's filter takes DAT_0061C31C = 2 (the driving step mode, 0.1); the garage's mode 1 (0.05) never runs
         a bike update in the port.
       - The crash ragdoll (2026-12-14, `ragdoll.rs`): the body is a Rapier dynamic body (mass 100, centre at the holder,
-        rotations locked: the game's spin stays 0) with the twelve capsules as density-0 colliders re-placed each frame;
-        A wheel on the ragdoll pushes it at the point (FUN_0057A778), which turns the game's body; the port's
-        rotations are locked. Settled 2026-12-20: the body keeps its own velocity, changed by the gravity and the
+        rotations locked against Rapier's contacts) with the twelve capsules as density-0 colliders re-placed each frame;
+        a wheel on it pushes it at the point (FUN_0057A778) and turns it through its angular momentum (FUN_00579870's
+        path with +0x1A0 clear). Settled 2026-12-20: the body keeps its own velocity, changed by the gravity and the
         damping (FUN_004DB818, `linearC` 1) alone, since the held root's contact entry FUN_0057E2B0 applies no impulse
         and the push FUN_0057E6F0 moves the position only: on the ground it slides on, 1 m/s² slower a second, and
         its fall ends at 8.9 m/s, so it does not sink through (`Ragdoll::pre_step`; Rapier's contacts push it out
         without friction, so a car it hits feels none either). The upright step and the capsules' move run once a
-        frame after the bike update. The start's sound (rider +0x178 vt+0x28 with FUN_00204878(DAT_006B50C0 +
-        0x14)) is not played: the rider has no sound object in the port. The articulated step FUN_004449B8 /
+        frame after the bike update. The start's sound
+        (rider +0x178 vt+0x28 with FUN_00204878(DAT_006B50C0 + 0x14)) is `common.txt` entry 5 `kAudSfx_BikeRiderEject`
+        = `no_sfx`, so the throw is silent in the game too. The articulated step FUN_004449B8 /
         FUN_0057D930 and the joint classes are not ported: only the contact handler's ragdoll branch frees the root,
         and FUN_002C5308 never calls the handler during a crash (V-09); not compared with PCSX2.
       - The fork bone (M+0x2DA4) stays at rest: its wheel-part update FUN_00263F20 has no caller found (V-09, 2026-12-14:
@@ -1536,13 +1537,14 @@ values below are interim placeholders that keep the engine runnable; each must b
         any frame rate, between clip frames interpolated (PC only).
       - The request pose's scratch buffers (FUN_00459070: not cleared, the stack's old values) start at 0; only
         eldiablo_r's 102-channel impact_legflail leaves channels unwritten.
-      - The rider's contact impulse is the Rapier pair's total impulse on the bike (as the damage path), and its
-        contacts are taken once per physics step after the solve.
-      - The Zone handling blend (owner +0x48) runs once a frame after the port's ability update, where the game's owner
-        update FUN_002C35F8 runs it once a game update with the blend FUN_00510500 wrote that frame; the re-blend
-        without Zone restores the stock W94 and arcade tune snapshots and re-applies the hydraulics (`hydraulics_reapply`:
-        the stock wheel tunes and centre of mass) in place of the whole FUN_002E2290 / FUN_002E2300 / FUN_002E01F8 /
-        FUN_002E3C08 chain; the centre of mass's new loads come from `set_com_and_loads` there.
+      - Settled 2026-12-20: the rider's contact impulse (FUN_002E9D98's sum, FUN_004A3B30) is the Rapier pair's total
+        impulse on the bike, taken once per physics step after the solve: the engine decision V-01, as GU-51 settled
+        for the damage response of the same callback (FUN_002C5308).
+      - Settled 2026-12-20: the Zone handling's end. The chain FUN_002E2290 / FUN_002E2300 / FUN_002E01F8 / FUN_002E3C08
+        blends every tune from the pack and the carcfg again. Of what it writes, only FUN_002E1AE8's fields and the
+        hydraulics' differ from the load, and the port puts those back: W94, the arcade tune, both wheel tunes (with
+        the carcfg's sizes, grip and the air suspension's × 0.66 SteeringLimit) and the centre of mass with its drop
+        and new loads (`hydraulics_reapply`). One blend a frame with the ability's blend of that frame, as the game's.
       - Settled 2026-12-20: the ground frame's lift is 0.0025 for a car in the garage (`neon::ground_lift`).
       - The draw: the opponents' cars and riders take their own car's rig (FUN_002FB3B0 per car, 2026-12-20) and the replay
         its × 0.333 LOD distance; the player's rider hides with the car body (POV, the replay's
@@ -4970,7 +4972,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
         FUN_0057EC60 frozen PD, 0x7080D0 FUN_0057EF20 / FUN_0057F4A8 integrators, 0x7080D8 FUN_0057F8B0 /
         FUN_0057FBF0 cone / hinge limits, 0x7080E0 / 0x7080F0) are named, not ported (the free root never happens).
       Closed 2026-12-14 (live PCSX2 check pending: rider +0x11C → +0x10 +499 during a bike crash, and part 0 +0x10
-      for the fork M+0x2DA4, both GU-141 interims with their evidence):
+      for the fork M+0x2DA4, both settled in GU-141 with their evidence):
       - FUN_002E5898's fill-in is the archetype's angular inertia, not a centre of mass: archetype vt+0x2C is
         0x5E4E40 (returns +0x24) in the DAMP vtable 0x634398 (and the PHYS one 0x6343E8), vt+0x40 FUN_004D92D8 sets
         +0x24 (each component raised to a twentieth of the largest, FUN_003A77A0) and its inverses +0x30. The

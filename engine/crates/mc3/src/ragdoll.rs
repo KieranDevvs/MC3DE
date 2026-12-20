@@ -282,6 +282,8 @@ pub struct Ragdoll {
     up: Vec3,
     /// The body's own velocity +0x40, which the contacts do not touch ([`Self::pre_step`]).
     velocity: Vec3,
+    /// Its angular momentum +0x34: 0 until a wheel pushes it off its centre.
+    angular: Vec3,
 }
 
 impl Ragdoll {
@@ -313,9 +315,8 @@ impl Ragdoll {
         let bike_rows = Mat3::from_mat4(bike);
         let mut v = point_velocity(t) + bike_rows * (launch * Vec3::new(ty.launch_xz, ty.launch_y, ty.launch_xz));
         v.y = v.y.max(1.0);
-        // The spin starts at 0 and nothing turns it: the impulse is linear, the held root's contact entry applies
-        // none and the damping of a zero spin is zero, so only the upright step turns the body (rotations locked;
-        // the archetype's inertia is kept on the body all the same).
+        // The spin starts at 0: the impulse is linear and the held root's contact entry applies none, so only the
+        // upright step and a wheel on it turn the body (rotations locked against Rapier's contacts).
         let body = RigidBodyBuilder::dynamic()
             .can_sleep(false)
             .gravity_scale(0.0)
@@ -346,7 +347,7 @@ impl Ragdoll {
             })
             .collect();
         log::info!("rider: crash ragdoll at {t:.2}, velocity {v:.2}");
-        Some(Ragdoll { body, colliders, up: Vec3::Y, velocity: v })
+        Some(Ragdoll { body, colliders, up: Vec3::Y, velocity: v, angular: Vec3::ZERO })
     }
 
     /// The ragdoll branch of FUN_002E5BC0 before the clip, with the root held: +0x1B8 approaches (0, 1, 0)
@@ -385,11 +386,17 @@ impl Ragdoll {
     pub fn pre_step(&mut self, world: &mut World, ty: &Type) {
         let dt = world.physics.integration_parameters.dt;
         let Some(body) = world.physics.bodies.get_mut(self.body) else { return };
-        let damping = ty.damping.as_ref().map_or(Vec3::ZERO, |d| d.forces(ty.mass, Vec3::ZERO, *body.rotation(), self.velocity, Vec3::ZERO, dt).0);
+        let r = *body.rotation();
+        // The spin of the momentum (FUN_0057C558), for the damping and, with the torque in, for the step.
+        let spin = |l: Vec3| r * (r.inverse() * l / ty.inertia);
+        let (f, t) = ty.damping.as_ref().map_or((Vec3::ZERO, Vec3::ZERO), |d| d.forces(ty.mass, ty.inertia, r, self.velocity, spin(self.angular), dt));
         // With what pushed it since (a wheel on it, FUN_0057A778).
-        let pushed = Vec3::from(body.user_force());
+        let (push, turn) = (Vec3::from(body.user_force()), Vec3::from(body.user_torque()));
         body.reset_forces(false);
-        self.velocity += ((damping + pushed) / ty.mass - Vec3::Y * crate::carsim::car::GRAVITY) * dt;
+        body.reset_torques(false);
+        self.velocity += ((f + push) / ty.mass - Vec3::Y * crate::carsim::car::GRAVITY) * dt;
+        self.angular += (t + turn) * dt;
+        body.set_angvel(spin(self.angular), true);
         body.set_linvel(self.velocity, true);
     }
 
@@ -515,6 +522,21 @@ mod tests {
         assert!((from - 4.0 * 2f32.sqrt() - 0.1..=from - 4.0 + 0.1).contains(&to), "{from} {to}");
         assert!((-8.91..-8.5).contains(&r.velocity.y), "{}", r.velocity);
         assert!((*b.rotation() * Vec3::Y).y > 0.9, "{} {} {}", *b.rotation() * Vec3::Y, b.angvel(), b.translation());
+        // A wheel's force off the centre pushes it along and turns it; the damping stops the turn again.
+        let at = world.physics.bodies[r.body].translation();
+        let before = r.velocity;
+        world.physics.bodies[r.body].add_force_at_point(Vec3::new(0.0, 0.0, 6000.0), at + Vec3::X * 0.2, true);
+        r.pre_step(&mut world, &ty);
+        assert!((r.velocity.z - before.z - 1.0).abs() < 0.05, "{before} {}", r.velocity);
+        let spin = world.physics.bodies[r.body].angvel().y;
+        assert!(spin < -0.1, "{spin}");
+        world.physics.step();
+        assert!((world.physics.bodies[r.body].angvel().y - spin).abs() < 1e-3);
+        for _ in 0..600 {
+            r.pre_step(&mut world, &ty);
+            world.physics.step();
+        }
+        assert!(world.physics.bodies[r.body].angvel().length() < 0.1, "{}", world.physics.bodies[r.body].angvel());
         let h = r.body;
         r.drop_from(&mut world);
         assert!(world.physics.bodies.get(h).is_none() && world.physics.colliders.len() == 1);

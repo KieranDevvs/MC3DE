@@ -1750,7 +1750,13 @@ impl Car {
             match world.physics.bodies.get_mut(h) {
                 Some(b) if b.is_dynamic() => {
                     log::trace!("wheel on a body of {:.0} kg: {:.0} N", b.mass(), w.push.length());
-                    b.apply_impulse_at_point(w.push * crate::carsim::wheel::DT, at, true);
+                    let rider = b.colliders().first().and_then(|&c| world.physics.colliders.get(c)).is_some_and(|c| c.collision_groups().memberships.intersects(crate::ragdoll::GROUP_RIDER));
+                    if rider {
+                        // It integrates its own velocity ([`Car::rider_pre_step`]).
+                        b.add_force_at_point(w.push, at, true);
+                    } else {
+                        b.apply_impulse_at_point(w.push * crate::carsim::wheel::DT, at, true);
+                    }
                 }
                 Some(_) => self.wheel_pushes.push(WheelPush { body: h, impulse: w.push / 30.0, at }),
                 None => {}
