@@ -2581,6 +2581,7 @@ struct Game {
     garage: bool,
     /// The garage's camera (`--garage`), run by `App::garage_camera`.
     garage_cam: Option<GarageLive>,
+    garage_aero: car_bones::GarageAero,
     /// The race editor (`--race-editor`, app state 6), run by `App::race_editor_frame`.
     editor: Option<Box<EditorLive>>,
     /// An editor session (session +0x48, a user race, with one local player, +0x50 < 2): the pause offers
@@ -3093,6 +3094,7 @@ impl Game {
             fly: args.camera.unwrap_or_else(|| overview(&city)),
             garage: args.garage,
             garage_cam: None,
+            garage_aero: Default::default(),
             editor: None,
             editor_session: args.user_race.is_some() && !args.race_editor && args.race.is_none() && args.players < 2,
             from_editor: args.editor_test,
@@ -7357,15 +7359,19 @@ impl Game {
         }
         // The rest of the car update FUN_002FC880 after its effect call: the bone writers, the pose rebuild and the
         // tips' shake (car_bones.rs), for the player and every racer.
+        let garage_raised = self.garage.then(|| {
+            self.garage_aero.step(dt);
+            self.garage_aero.raised
+        });
         if let Some(world) = &self.world {
             if let Some(car) = &mut self.car {
-                car.update_bones(world, dt, |c| car_ground_hit(world, c));
+                car.update_bones(world, dt, garage_raised, |c| car_ground_hit(world, c));
                 if let (Some(l), Some(b)) = (&mut self.car_lights, &car.bones) {
                     l.pose(&b.worlds);
                 }
             }
             for o in &mut self.opponents {
-                o.car.update_bones(world, dt, |c| car_ground_hit(world, c));
+                o.car.update_bones(world, dt, None, |c| car_ground_hit(world, c));
                 if let Some(b) = &o.car.bones {
                     o.lights.pose(&b.worlds);
                 }

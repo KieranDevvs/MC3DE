@@ -1655,9 +1655,9 @@ values below are interim placeholders that keep the engine runnable; each must b
         frame; the trunk spring samples the body's velocity (Rapier's `velocity_at_point`) at the previous frame's
         trunk world position, both in the current physics pose. The exhaust outlets and the car lights read the posed
         worlds (the lights matched back to their tags by rest frame).
-      - The garage's aero flag (DAT_006179B0 +0x7C0, toggled every 5 s by FUN_003375C0) and the garage menus' lights
-        flag writes (render +0x1C0, 0x3321BC / 0x338498) are not wired: the engine always takes the race values
-        (speed above 90 mph; lights on) (C-05).
+      - (Resolved 2026-12-20, seen on a Gallardo and a Corvette Z06, not against PCSX2.) The garage's aero flag flips
+        every 5 s (`car_bones::GarageAero`) and its lights flag keeps the pop-ups down. Left with the showroom's
+        drive-out, which the port lacks (FUN_00332090, states 2 and 3 of FUN_003375C0): lights on, aero up.
       - FUN_002F94C8's recapture of the trunk and hood locals (render +0x250 / +0x220) on a part change (car +0x1814)
         is not ported; the engine keeps the rest locals, which is what the constructor's capture holds.
 - [x] GU-132 Particle interims (R-18; opened 2026-12-13): the nitro's exhaust calls, the effect's reset, the

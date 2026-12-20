@@ -277,14 +277,16 @@ slot when it streams in (the executable lists the extensions `pck ppf ppmap ptag
     component the target is A when |P − B| < |P − A|, else B (the farther corner), and the local position = P +
     (target − P) · f. So a dented rear pushes the tips to their bound's far side.
   - **Pop-up headlights** FUN_002FBA60: target = M+0x3640 while the lights flag render +0x1C0 is set (the constructor
-    sets it; only the garage menus 0x3321BC / 0x338498 write it), else 0; with the angle +0x198 more than 0.03 from it
+    sets it; only the garage writes it: 0 each update in state +0x734 = 0 at 0x338498,
+    1 when the drive-out starts, FUN_00332090), else 0; with the angle +0x198 more than 0.03 from it
     the rate +0x1A8 += (sign · 1.5 − rate) · 0.5, else += (0 − rate) · 0.5; angle += rate · dt; each of the four
     bones M+0x2DD4 (−1 none) has its local turned about x by rate · dt (FUN_0023F1A0), so it sits at rest · Rx(angle).
     M+0x3640: Charger 69, GTO 68, Lancer and Super Hemi π, Corvette 63 2.6885, Corvette 68 0.8378, Corvette Z06 and
     Diablo 0.698, Esprit 0.653, F355 0.611; the Saleen's is 0.
   - **Aero parts** FUN_002FBBB0: d = min((damage / MaxDamage − 0.5) / 0.3, 1) (−0.5 / 0.3 without a damage object);
     raised = speed +0xB0 · 2.237 > 90 (mph), in the garage (DAT_00619B00 = 5) the garage's flag DAT_006179B0 +0x7C0
-    instead (FUN_003375C0 flips it every 5 s, timer +0x7C4; the menus set it); target = 1, or with render +0x131 0.5
+    instead (0 at first, 0x324F5C; FUN_003375C0 flips it every 5 s, timer +0x7C4, and holds it 1 in its drive-out states
+    +0x734 = 2 and 3); target = 1, or with render +0x131 0.5
     unless the brake +0x74 is above 0.5; 0 when not raised. Each part i < 5 − (int)(max(d, 0) · 5) with a bone
     M+0x2DC0[i]: the blend +0x1AC[i] += dt · (target − blend); local = the matrix M+0x3720 + 0x30i turned about its
     own x, y, z (FUN_0023F1A0 / F2D0 / F3F0) by M+0x36A0 + 0xCi · blend, its position lerped to M+0x36DC + 0xCi by

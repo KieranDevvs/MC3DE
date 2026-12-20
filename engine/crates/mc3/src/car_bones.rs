@@ -89,6 +89,24 @@ pub struct Inputs {
     pub handlebar: Option<f32>,
 }
 
+/// The garage's aero flag (DAT_006179B0 +0x7C0) and its timer (+0x7C4), both 0 when the garage is made (0x324F54): its
+/// update FUN_003375C0 flips the flag once the timer passes 5 s.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct GarageAero {
+    pub raised: bool,
+    timer: f32,
+}
+
+impl GarageAero {
+    pub fn step(&mut self, dt: f32) {
+        self.timer += dt;
+        if 5.0 < self.timer {
+            self.timer = 0.0;
+            self.raised = !self.raised;
+        }
+    }
+}
+
 /// The writers' state on the render object.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct State {
@@ -292,7 +310,8 @@ impl Bones {
             }
         }
         // FUN_002FBA60: the pop-up headlights (render +0x1C0, the lights flag, is 1 from the constructor in a race).
-        let target = self.rig.popup_angle;
+        // The garage's update holds it 0 (FUN_003375C0, 0x338498; its drive-out, which sets it, is not ported).
+        let target = if i.garage_raised.is_some() { 0.0 } else { self.rig.popup_angle };
         let turn = popup_step(&mut self.state, target, dt);
         for &bone in self.rig.popups.clone().iter() {
             if let Some(b) = self.bone(bone) {
@@ -426,6 +445,19 @@ mod tests {
         assert_eq!(tip_position(p, lo, hi, 0.0), p);
         let q = tip_position(p, lo, hi, 1.0);
         assert!((q - Vec3::new(-0.380573, 0.257219, 2.071635)).length() < 1e-6, "{q}");
+    }
+
+    #[test]
+    fn the_garage_flips_the_aero_every_five_seconds() {
+        let mut g = GarageAero::default();
+        let seq: Vec<bool> = (0..12)
+            .map(|_| {
+                g.step(1.0);
+                g.raised
+            })
+            .collect();
+        assert_eq!(seq.iter().position(|&r| r), Some(5));
+        assert!(seq[10] && !seq[11]);
     }
 
     #[test]
