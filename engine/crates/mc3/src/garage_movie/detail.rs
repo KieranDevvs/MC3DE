@@ -406,21 +406,29 @@ impl Catalog {
     /// vinyl; both are the rows `sync_rows` gives status 4. `Vinyl_Style` (0x72) has no slot. The decal colours
     /// (0x3D / 0x3E, slot 0x2C) both open on the fitted finish's name: the chrome list's (+0xA1) when +0xA0 is set,
     /// else the normal list's (+0xA2), `custom` for −1.
-    fn open_on_fitted(&mut self, p: &mut flash::Player, decal_color: impl FnOnce(&Self) -> Option<String>) {
+    /// `Vinyl_Color` (0x3B, slot 0x2B) opens the vinyl colours on channel (row − 2)'s fitted colour (+0x9D / +0x9E in
+    /// the table +0x160, which is pack root +0x84 as for the calipers' slot 0x28; −1 `custom`).
+    /// `fitted(shop, slot, index)` names the fitted entry of slot 0x2B or 0x2C.
+    fn open_on_fitted(&mut self, p: &mut flash::Player, fitted: impl FnOnce(&Self, u8, i32) -> Option<String>) {
         let n = |k: &str| p.get_global(k).int();
-        let (now, target, key) = match (group(p, "choice1"), n("choice2"), n("choice3")) {
-            (2, 0, _) if n("choice1") > 0 => {
+        let colors = match (group(p, "choice1"), n("choice2")) {
+            (2, 0) if n("choice1") > 0 => match entry(p, "DecalChoiceNames", n("selected2")).as_str() {
+                "Decals_Normal_color" => Some(("ColorDecalsNormal", 0x2C, 0)),
+                "Decals_Chrome_color" => Some(("ColorDecalsChrome", 0x2C, 0)),
+                _ => return,
+            },
+            (4, 0) if n("choice1") > 0 && entry(p, "VinylChoiceNames", n("selected2")) == "Vinyl_Color" =>
+                Some(("ColorVynils", 0x2B, n("selected2") - 2)),
+            _ => None,
+        };
+        if let Some((key, slot, index)) = colors {
+            {
                 let row = n("selected2");
-                let key = match entry(p, "DecalChoiceNames", row).as_str() {
-                    "Decals_Normal_color" => "ColorDecalsNormal",
-                    "Decals_Chrome_color" => "ColorDecalsChrome",
-                    _ => return,
-                };
-                let now = [2, 0, row];
+                let now = [group(p, "choice1"), 0, row];
                 if self.opened.replace(now) == Some(now) {
                     return;
                 }
-                let name = decal_color(self);
+                let name = fitted(self, slot, index);
                 let names = format!("{key}Names");
                 let row = name.and_then(|name| {
                     let Value::Object(o) = p.get_global(&names) else { return None };
@@ -430,6 +438,8 @@ impl Catalog {
                 p.set_global("selected3", Value::Int(row.unwrap_or(1)));
                 return;
             }
+        }
+        let (now, target, key) = match (group(p, "choice1"), n("choice2"), n("choice3")) {
             (1, 0, _) if n("choice1") > 0 => {
                 let row = n("selected2");
                 if entry(p, "LicencePlateUpgradeNames", row) != "States" { return; }
@@ -457,6 +467,21 @@ impl Catalog {
         p.set_global(target, Value::Int(row.unwrap_or(1)));
     }
 
+    /// FUN_004AF280 slot 0x2B: vinyl channel `index`'s fitted colour, from `Body::vinyl_colors` or the config's
+    /// `VinylColorA` / `B`.
+    fn fitted_vinyl_color(&self, app: &App, index: i32) -> Option<String> {
+        let index = usize::try_from(index).ok().filter(|&i| i < 2)?;
+        let palette = match app.args.body.vinyl_colors {
+            Some(channels) => channels[index][0] as i8,
+            None => crate::player_carcfg(&app.args)?.i32(&format!("VinylColor{}", ["A", "B"][index]), 0) as i8,
+        };
+        if palette == -1 {
+            return Some("custom".into());
+        }
+        let list = self.packs.as_ref()?.color_list(mc3_assets::vinyl::VINYL_COLORS).ok()?;
+        list.colors.get(usize::try_from(palette).ok()?).map(|(_, name)| name.clone())
+    }
+
     /// FUN_004AF280 slot 0x2C: the fitted decal colour's name.
     fn fitted_decal_color(&self, app: &App) -> Option<String> {
         use mc3_assets::vinyl;
@@ -475,7 +500,9 @@ impl Catalog {
 
     pub(super) fn select(&mut self, app: &mut App, p: &mut flash::Player) -> (String, bool) {
         if p.get_global("boxisonscreen").int() == 0 {
-            self.open_on_fitted(p, |shop| shop.fitted_decal_color(app));
+            self.open_on_fitted(p, |shop, slot, index| {
+                if slot == 0x2B { shop.fitted_vinyl_color(app, index) } else { shop.fitted_decal_color(app) }
+            });
         }
         if group(p, "choice1") == 1 && p.get_global("choice2").int() == 2 {
             let editor = self.editor.get_or_insert_with(|| {
@@ -723,30 +750,38 @@ mod tests {
         p.set_global("choice1", Value::Int(row(&p, "UpgradeTypesNames", "Licence Plate")));
         p.set_global("selected2", Value::Int(row(&p, "LicencePlateUpgradeNames", "States")));
         p.set_global_elem("LicencePlatesStyleStatus", 2, Value::Int(4));
-        shop.open_on_fitted(&mut p, |_| None);
+        shop.open_on_fitted(&mut p, |_, _, _| None);
         assert_eq!(p.get_global("selected3").int(), 3);
         p.set_global("choice1", Value::Int(row(&p, "UpgradeTypesNames", "Vinyls")));
         p.set_global("selected2", Value::Int(row(&p, "VinylChoiceNames", "Vinyl_Style")));
         p.set_global("selected3", Value::Int(5));
-        shop.open_on_fitted(&mut p, |_| None);
+        shop.open_on_fitted(&mut p, |_, _, _| None);
         assert_eq!(p.get_global("selected3").int(), 1, "the categories have no fitted row");
         p.set_global("choice2", Value::Int(1));
         let key = format!("{}Status", category(&p, 1));
         // The movie starts with `nodecal` fitted; sync_rows gives every row its status.
         p.set_global_elem(&key, 0, Value::Int(2));
         p.set_global_elem(&key, 1, Value::Int(4));
-        shop.open_on_fitted(&mut p, |_| None);
+        shop.open_on_fitted(&mut p, |_, _, _| None);
         assert_eq!(p.get_global("selected4").int(), 2);
         // The decal colours open on the fitted finish's name in either list, else on row 1.
         p.set_global("choice2", Value::Int(0));
         p.set_global("choice1", Value::Int(row(&p, "UpgradeTypesNames", "Decals")));
         let named = entry(&p, "ColorDecalsNormalNames", 3);
         p.set_global("selected2", Value::Int(row(&p, "DecalChoiceNames", "Decals_Normal_color")));
-        shop.open_on_fitted(&mut p, |_| Some(named.to_uppercase()));
+        shop.open_on_fitted(&mut p, |_, _, _| Some(named.to_uppercase()));
         assert_eq!(p.get_global("selected3").int(), 3);
         p.set_global("selected2", Value::Int(row(&p, "DecalChoiceNames", "Decals_Chrome_color")));
-        shop.open_on_fitted(&mut p, |_| Some("no such colour".into()));
+        shop.open_on_fitted(&mut p, |_, _, _| Some("no such colour".into()));
         assert_eq!(p.get_global("selected3").int(), 1);
+        // The vinyl colours: channel A under Vinyl_Color, the second of the vinyls' rows.
+        p.set_global("choice1", Value::Int(row(&p, "UpgradeTypesNames", "Vinyls")));
+        let colour = row(&p, "VinylChoiceNames", "Vinyl_Color");
+        assert_eq!(colour, 2);
+        p.set_global("selected2", Value::Int(colour));
+        let named = entry(&p, "ColorVynilsNames", 4);
+        shop.open_on_fitted(&mut p, |_, slot, index| (slot == 0x2B && index == 0).then(|| named.clone()));
+        assert_eq!(p.get_global("selected3").int(), 4);
     }
 
     #[test]
