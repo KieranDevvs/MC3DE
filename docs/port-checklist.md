@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 386 / 425 items checked (91%)**
+**Progress: 387 / 425 items checked (91%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1024,9 +1024,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       2026-12-17: Scion reference matched to rear view 2. Added 4:3 letterboxing, garage-only glow
       adjustment, shoulder paint cycling through test drive and purchase, named component colours and
       vinyl styles. Interim view on entry and garage lighting. Still open: scene geometry and lighting,
-      visual categories and materials,
-      ownership and unlock coverage, suspension, cheat override
-      and transition timing. Confirm additional vehicle palettes, cameras and prices against PCSX2.
+      cheat override, transition timing and the row a list opens on (the movie's first; FUN_0032A710 takes the fitted
+      one). Confirm additional vehicle palettes, cameras and prices against PCSX2.
       2026-12-20: the airbag and hydraulics previews (FUN_00330E90 / FUN_00330F98) and every menu's view (FUN_0032D4B8)
       are ported (customisation.md "Suspension previews", "Menu views"); seen live on the Impala '64, not compared with
       the PS2 game. The wheelie bar, chop top, one-shot kit, mud flap, brush guard, grille, louvre, side exhaust, hood
@@ -5566,7 +5565,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       the movie's charge plus `readytoduplicate` (FUN_00333D28) with the rating FUN_0032F578 (`garage::rating`),
       rename / `DeleteProfile` (FUN_004BB6A0), selling at 80 %; reward cars FUN_003DD9B8 → FUN_0032EE98 (`add`);
       classes from `vehicle.lst` (`hud::vehicle_classes`). Moved on: the dealer and garage screens to X-15 / U-04)
-- [ ] C-03 Body parts, rims (incl. spinners), tyres, paint (colours, metallic, pearl), vinyls, decals, neon,
+- [x] C-03 Body parts, rims (incl. spinners), tyres, paint (colours, metallic, pearl), vinyls, decals, neon,
       window tint, license plate, interior, hydraulics, audio systems (DUB)
       (2026-12-17: Visual Shop front and rear bumpers, side skirts and spoilers, GU-167.)
       GU-167 Standard and Chrome named decal colours, preview and install (customisation.md).
@@ -5598,6 +5597,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       GU-167 custom window lettering, eight letters and thirteen fonts (customisation.md).
       GU-167 the bikes' rider and muffler material menus (customisation.md "Bike menus") and vinyls ("A bike's Detail
       Shop").
+      Closed 2026-12-20: tests resolve every row the Visual, Paint and Detail Shops can reach on the 93 vehicles to its
+      part, rim, tyre, colour, vinyl or plate. Purchases from many of the menus, not all, were made live on four vehicles.
+      "Interior" and "audio systems" are not in the game: no row of the 372 shop movies and no string of the executable
+      names them. The shops' presentation and the comparison with the PS2 game stay open under GU-167.
       C-03 / C-05: untagged tyre meshes now draw solid rubber in the native scene loader (car-definition.md).
 - [x] C-04 Performance upgrades and tuning (2026-12-08: buying and recording parts, prices and Auto Upgrade are X-14's
       `garage`; their physics V-10's `carsim::upgrade`; the carcfg's wheel settings (camber, ride height, tyres) were

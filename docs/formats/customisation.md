@@ -1195,7 +1195,8 @@ preview. The shared purchase path alone writes ownership and money.
 Hidden 350Z check with a copied career save: preview Creed (87), back out,
 then select again and buy. Balance stayed at $21,181 until confirmation
 and fell to $20,701. Each change reloads the garage scene, so seamless
-switching and checks across bikes and spinner-equipped models remain.
+switching remains. Checked live 2026-12-20: a Ninja's `whl_rm_pm_eldrdo` ($140) and the Davin Revolution 4.2 with its
+insert on a Viper (through the save; the career still locks it).
 
 ### Tyre designs
 
