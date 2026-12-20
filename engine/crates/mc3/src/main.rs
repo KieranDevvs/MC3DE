@@ -177,6 +177,8 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowId};
 
 const PHYSICS_DT: f32 = 1.0 / 60.0;
+/// The library props' first place in the city's draw order (`Renderer::set_view_order`), above the PVS lists' 3,400.
+const PROP_RANK: u32 = 0x10000;
 
 /// The frame step in a race (FUN_00433440 in the mode the app's vt+0x1C FUN_001A7288 sets for the game states, app
 /// state 7 → FUN_001A71C8; DAT_00618E30 = 0, so no fixed step): the real frame time DAT_00618E54 clamped to
@@ -5728,6 +5730,7 @@ impl Game {
         let env = self.env_subject(view_index).filter(|_| !split).map(|p| self.env_map(Some(p), view, eye));
         let env_occ = env.and_then(|e| self.occluders.as_ref().map(|o| occlusion::OccluderView::build(o, e.eye, e.view_proj))).unwrap_or_default();
         let env = env.map(|e| cityvis::EnvView { planes: occlusion::frustum_planes(e.view_proj), eye: e.eye, forward: e.forward, occluders: &env_occ });
+        let mut ranks: Option<Vec<u32>> = None;
         let mut mask = match &mut self.city_vis {
             Some(v) if view_index < cityvis::VIEWS => {
                 // FUN_002575F0 at the session start (FUN_001A3AA8): the PVS reset, once the players are known.
@@ -5738,6 +5741,7 @@ impl Game {
                 v.advance(view_index, self.frame_dt);
                 let reflected = env.is_some().then(|| v.env_mask(view_index, &self.city.instances));
                 renderer.set_env_mask(city, reflected.as_deref());
+                ranks = Some(v.ranks(view_index, &self.city.instances));
                 Some(v.mask(view_index, &self.city.instances))
             }
             _ => None,
@@ -5759,15 +5763,19 @@ impl Game {
             let drawn = pg.meshes(&v);
             let m = mask.get_or_insert_with(|| vec![true; self.city.instances.len()]);
             let mut fades = vec![1.0; m.len()];
-            for ((on, fade), k) in m.iter_mut().zip(&mut fades).zip(parts.iter()) {
-                if let Some(&b) = k.and_then(|k| drawn.get(k)) {
+            let r = ranks.get_or_insert_with(|| vec![u32::MAX; self.city.instances.len()]);
+            for (((on, fade), rank), k) in m.iter_mut().zip(&mut fades).zip(r).zip(parts.iter()) {
+                if let Some(&(b, at)) = k.and_then(|k| drawn.get(k)) {
                     *on &= b != 0;
                     *fade = propglow::mesh_strength(b);
+                    // Slot 4 is after the city's slots 2 and 3.
+                    *rank = PROP_RANK + at;
                 }
             }
             renderer.set_view_fades(queue, city, view_index, &fades);
         }
         renderer.set_view_mask(city, view_index, mask.as_deref());
+        renderer.set_view_order(city, view_index, ranks.as_deref());
     }
 
     /// The city occluders (`city/<city>/<city>.occlude`, F-37).

@@ -320,6 +320,28 @@ impl CityVis {
             })
             .collect()
     }
+
+    /// The order the view draws `instances` in, as ranks: each pass walks the visible placements (renderer slot 2,
+    /// FUN_00256A60) then the instances (slot 3, FUN_0024BAA8) in list order; `u32::MAX` for anything else.
+    pub fn ranks(&self, view: usize, instances: &[mc3_assets::Instance]) -> Vec<u32> {
+        let (vi, vp) = self.visible(view);
+        let (mut rank_i, mut rank_p) = (vec![u32::MAX; self.pvs.instances.len()], vec![u32::MAX; self.pvs.placements.len()]);
+        for (r, &p) in vp.iter().enumerate() {
+            rank_p[p as usize] = r as u32;
+        }
+        for (r, &i) in vi.iter().enumerate() {
+            rank_i[i as usize] = (vp.len() + r) as u32;
+        }
+        let of = |ranks: &[u32], i: u32| ranks.get(i as usize).copied().unwrap_or(u32::MAX);
+        instances
+            .iter()
+            .map(|inst| match inst.pvs {
+                Some((0, i)) => of(&rank_i, i as u32),
+                Some((_, i)) => of(&rank_p, i as u32),
+                None => u32::MAX,
+            })
+            .collect()
+    }
 }
 
 /// The library prop each of `instances` draws (`…#prop<class>.<index>[~<part>]@…`, the tooling's library render
@@ -520,6 +542,16 @@ mod tests {
             vis.follow_frame(0, 20.0);
         }
         assert_eq!(vis.radius(0), 670.0);
+    }
+
+    #[test]
+    fn objects_rank_in_list_order_placements_first() {
+        let mut vis = CityVis::new(grid());
+        vis.views[0].instances = vec![5, 2];
+        vis.views[0].placements = vec![0];
+        let part = |pvs| mc3_assets::Instance { pvs, ..Default::default() };
+        let parts = [part(Some((0, 2))), part(Some((1, 0))), part(Some((0, 5))), part(Some((0, 3))), part(None)];
+        assert_eq!(vis.ranks(0, &parts), [2, 0, 1, u32::MAX, u32::MAX]);
     }
 
     #[test]

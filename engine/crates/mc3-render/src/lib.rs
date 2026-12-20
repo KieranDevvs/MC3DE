@@ -217,6 +217,28 @@ fn draw_order(sweep: Option<u8>) -> u16 {
     sweep.map_or(0, |s| s as u16 + 1)
 }
 
+/// `batches` (in their model's draw order) split by object: `key` gives a buffer slot's (rank, scene instance), None
+/// when it is not drawn. By rank, then instance, then batch; rank `u32::MAX` by batch, slots together.
+fn object_order(batches: &[(usize, std::ops::Range<u32>)], key: impl Fn(u32) -> Option<(u32, u32)>) -> Vec<(usize, std::ops::Range<u32>)> {
+    let mut items: Vec<((u32, u32), usize, u32)> = Vec::new();
+    for (at, (_, slots)) in batches.iter().enumerate() {
+        items.extend(slots.clone().filter_map(|slot| {
+            let (rank, instance) = key(slot)?;
+            Some(((rank, if rank == u32::MAX { 0 } else { instance }), at, slot))
+        }));
+    }
+    items.sort_unstable();
+    let mut out: Vec<(usize, std::ops::Range<u32>)> = Vec::with_capacity(items.len());
+    for ((rank, _), at, slot) in items {
+        let batch = batches[at].0;
+        match out.last_mut() {
+            Some((b, r)) if rank == u32::MAX && *b == batch && r.end == slot => r.end += 1,
+            _ => out.push((batch, slot..slot + 1)),
+        }
+    }
+    out
+}
+
 /// The glass sweeps (5, 6) draw in pass 0x400 (FUN_002FD818 → FUN_002FD4A8 → FUN_003033E8), the rest in pass 0x100.
 fn glass_sweep(sweep: Option<u8>) -> bool {
     sweep.is_some_and(|s| 5 <= s)
@@ -335,6 +357,8 @@ struct GpuModel {
     /// Per view (the index in `render_views`): which buffer slots are drawn (R-06: the city's visibility lists); None
     /// or a missing view = every slot.
     masks: Vec<Option<Vec<bool>>>,
+    /// Per view, the drawn (batch, buffer slots) in the game's object order (`set_view_order`); None = batch order.
+    orders: Vec<Option<Vec<(usize, std::ops::Range<u32>)>>>,
     /// Per buffer slot, each view's prop fade (`set_view_fades`); empty = 1 everywhere.
     fades: Vec<[f32; FADE_VIEWS]>,
     /// Which buffer slots the car environment map draws (`set_env_mask`); None = nothing.
@@ -597,6 +621,7 @@ impl ModelBuilder {
             pass_0x10: Vec::new(),
             car,
             masks: Vec::new(),
+            orders: Vec::new(),
             fades: Vec::new(),
             env_mask: None,
         })
@@ -2194,6 +2219,25 @@ impl Renderer {
         m.masks[view] = mask.map(|k| m.order.iter().map(|&i| k.get(i).copied().unwrap_or(true)).collect());
     }
 
+    /// The order view `view` draws `model`'s objects in: a rank per scene instance, lower first (the city's visible
+    /// lists and the collected props; instances of one rank draw in scene order, `u32::MAX` last in batch order).
+    /// Each object draws all its materials before the next object, as the game does, which decides what blends over
+    /// what within a pass. Call after `set_view_mask`: masked instances are left out. None: by batch.
+    pub fn set_view_order(&mut self, model: ModelId, view: usize, ranks: Option<&[u32]>) {
+        let m = &mut self.models[model.0];
+        if m.orders.len() <= view {
+            m.orders.resize(view + 1, None);
+        }
+        m.orders[view] = ranks.map(|ranks| {
+            let mask = m.masks.get(view).and_then(|m| m.as_deref());
+            let batches: Vec<_> = m.ordered.iter().map(|&b| (b, m.batches[b].instances.clone())).collect();
+            object_order(&batches, |slot| {
+                let i = m.order[slot as usize];
+                mask.is_none_or(|k| k[slot as usize]).then(|| (ranks.get(i).copied().unwrap_or(u32::MAX), i as u32))
+            })
+        });
+    }
+
     /// The instances (indexed like the scene's) the car environment map draws, FUN_00563C58's queue; None: none.
     pub fn set_env_mask(&mut self, model: ModelId, mask: Option<&[bool]>) {
         let m = &mut self.models[model.0];
@@ -2641,8 +2685,16 @@ impl Renderer {
                     let mask = model.masks.get(view).and_then(|m| m.as_deref());
                     let on = |slot: u32| mask.is_none_or(|m| m[slot as usize]);
                     let mut bound = false;
-                    for &bi in &model.ordered {
-                        let batch = &model.batches[bi];
+                    let by_batch: Vec<(usize, std::ops::Range<u32>)>;
+                    let items = match model.orders.get(view) {
+                        Some(Some(o)) => o,
+                        _ => {
+                            by_batch = model.ordered.iter().map(|&b| (b, model.batches[b].instances.clone())).collect();
+                            &by_batch
+                        }
+                    };
+                    for (bi, slots) in items {
+                        let batch = &model.batches[*bi];
                         if matches!(draws, Draws::CarBody | Draws::CarGlass) && glass_sweep(batch.sweep) != (*draws == Draws::CarGlass) {
                             continue;
                         }
@@ -2653,7 +2705,7 @@ impl Renderer {
                         if *step != Pass::Sky && !box_in_frustum(&planes, batch.bounds.get()) {
                             continue;
                         }
-                        if mask.is_some() && !(batch.instances.start..batch.instances.end).any(on) {
+                        if mask.is_some() && !slots.clone().any(on) {
                             continue;
                         }
                         if !bound {
@@ -2673,7 +2725,7 @@ impl Renderer {
                             }
                             if thumb.is_none() && mask.is_none() {
                                 pass.set_bind_group(1, &model.material_groups[prim.material], &[]);
-                                pass.draw_indexed(0..prim.index_count, 0, batch.instances.clone());
+                                pass.draw_indexed(0..prim.index_count, 0, slots.clone());
                                 continue;
                             }
                             // GU-111: per object, the draw level from its sphere picks each texture's thumbnail; runs
@@ -2685,15 +2737,15 @@ impl Renderer {
                                 });
                                 (thumb.levels[0] < level) as usize | ((thumb.levels[1] < level) as usize) << 1
                             };
-                            let mut start = batch.instances.start;
-                            while start < batch.instances.end {
+                            let mut start = slots.start;
+                            while start < slots.end {
                                 if !on(start) {
                                     start += 1;
                                     continue;
                                 }
                                 let s = state(start);
                                 let mut end = start + 1;
-                                while end < batch.instances.end && on(end) && state(end) == s {
+                                while end < slots.end && on(end) && state(end) == s {
                                     end += 1;
                                 }
                                 let group = thumb.filter(|_| s != 0).and_then(|t| t.groups[s - 1].as_ref());
@@ -3593,5 +3645,18 @@ mod draw_level_tests {
         assert_eq!(draw_level(5.9), 1);
         assert_eq!(draw_level(6.0), 2);
         assert_eq!(draw_level(1.0), 0);
+    }
+
+    #[test]
+    fn objects_draw_whole_in_rank_order() {
+        // Two batches of two slots: the trunk (slots 0, 1) and the leaves (2, 3) of two trees; the sky (4, 5).
+        let batches = [(7, 0..2), (8, 2..4), (9, 4..6)];
+        let instance = [10, 11, 20, 21, 30, 31];
+        let order = |rank: [u32; 6]| super::object_order(&batches, |s| Some((rank[s as usize], instance[s as usize])));
+        let sky = u32::MAX;
+        assert_eq!(order([1, 0, 1, 0, sky, sky]), [(7, 1..2), (8, 3..4), (7, 0..1), (8, 2..3), (9, 4..6)]);
+        // Unranked: by batch, as without an order. Undrawn slots are left out.
+        assert_eq!(order([sky; 6]), batches);
+        assert_eq!(super::object_order(&batches, |s| (s != 4 && s != 0).then_some((sky, 0))), [(7, 1..2), (8, 2..4), (9, 5..6)]);
     }
 }

@@ -502,12 +502,13 @@ impl PropGlows {
     }
 
     /// The props the mesh passes draw for this view (R-06), by index into the library's props: those collected
-    /// (FUN_0038C520(manager, 1)) whose mesh fade (`mesh_fade`) is above 0; its byte, 0 = not drawn.
-    pub fn meshes(&self, v: &View) -> Vec<u8> {
-        let mut on = vec![0; self.lib.props.len()];
-        for (k, _) in self.collected(v) {
+    /// (FUN_0038C520(manager, 1)) whose mesh fade (`mesh_fade`) is above 0; its byte, 0 = not drawn, and
+    /// its place in the draw (the passes walk the collected props last to first).
+    pub fn meshes(&self, v: &View) -> Vec<(u8, u32)> {
+        let mut on = vec![(0, 0); self.lib.props.len()];
+        for (at, (k, _)) in self.collected(v).into_iter().rev().enumerate() {
             let p = &self.lib.props[k];
-            on[k] = mesh_fade(p, v.view.transform_point3(p.world_centre()).z, v.split);
+            on[k] = (mesh_fade(p, v.view.transform_point3(p.world_centre()).z, v.split), at as u32);
         }
         on
     }

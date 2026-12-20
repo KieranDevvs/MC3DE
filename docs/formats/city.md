@@ -169,9 +169,16 @@ FUN_0025A550(pvs, view, camera):
   shows. Pass 0x20 blends (Cd − Cs)·As + Cs, where the inverted alpha makes 0 opaque. Ported 2026-12-20:
   `propglow::mesh_strength`, `Renderer::set_view_fades`.
 
+- **Draw order** (traced 2026-12-20). In each pass FUN_00256A60 walks the view's placement list (slot 2), then
+  FUN_0024BAA8 its instance list (slot 3), both first to last (the placements last to first in pass 0x20, where
+  neither FUN_00256FB8 nor FUN_0024C330 draws anything), then FUN_0038C520 the collected props (slot 4) last to first.
+  Each object draws its mesh for the pass with all its materials before the next object (in pass 8 the +0x14 mesh,
+  then the +0x20 one). So the PVS's index order, not distance, decides which of two overlapping trees blends over the
+  other. Ported 2026-12-20: `CityVis::ranks`, `PropGlows::meshes`, `Renderer::set_view_order`.
+
 Ported: `mc3_assets::pvs` reads the object and grid, `mc3::cityvis` runs FUN_0025A550 per view (two; the views'
 draw masks go to the renderer, `Renderer::set_view_mask`), the exporter tags each city part with its object
-(`extras.mc3.pvs`: kind 0 instance / 1 placement, index). Interims: GU-124.
+(`extras.mc3.pvs`: kind 0 instance / 1 placement, index). GU-124.
 
 ## Placed instances (shared buildings, roads, trees)
 

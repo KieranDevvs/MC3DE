@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 379 / 422 items checked (90%)**
+**Progress: 380 / 422 items checked (90%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1726,7 +1726,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       - Fly mode is the port's own and has no collision world: nothing is emitted there.
       - Detroit's flakes are as small as the trace gives them (half-size 0.25 · 0.031 m, program 21).
 - [ ] GU-128 Frame-buffer glow interims (R-15; opened 2026-12-13): the chain FUN_001CD4E8 is drawn as glow.md "Pass
-      chain" traces it (`mc3_render::fbglow`, fbglow.wgsl; one view only), with these interim choices:
+      chain" traces it (`mc3_render::fbglow`, fbglow.wgsl; one view only), with these choices, closed 2026-12-20 with the last two traced (the changed images not compared with the PS2 game):
       - Frame alpha (the source weight with `m_useFbAlpha`, 19 of 39 files): the port writes each draw's own As where
         the GS writes As (blending never touches it; the clear writes 0, the sky hat and single-texture city / prop
         draws their texel × vertex alpha, `city_window` its base texture's alpha, `city_road` its grain's, the decal
@@ -1782,7 +1782,7 @@ values below are interim placeholders that keep the engine runnable; each must b
         the next frame's, FUN_00253F48 having drawn and emptied the list in pass 4).
 - [ ] GU-127 Rim chrome interims (R-13; opened 2026-12-13): the rims' chrome classes are drawn as vu1.md
       "`light_texgen_dc`" traces them (program 17's texgen, the class draw's lift and colour, the carcfg's
-      `RimChromecolor` through FUN_002FC880 / FUN_002F7D10), with these interim choices:
+      `RimChromecolor` through FUN_002FC880 / FUN_002F7D10), with these choices, closed 2026-12-20 with the last two traced (the changed images not compared with the PS2 game):
       - `more_chrome_wheel`'s spin-blur pick (FUN_003BD4E8: the `_m_b1` / `_m_b2` texture above π / 8 / π / 2 of
         `rimSpeed`) is not modelled: pass 1's mask is always the `_m` texture (GU-112).
       - Drawn since 2026-12-13: `more_chrome_wheel` over `__specular__` (144 instances: pass 2 lays the 64 × 64 copy,
@@ -1836,7 +1836,7 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-126 Car environment map interims (`mc3_render::envmap`, `Renderer::draw_env_map`, R-11; opened 2026-12-13):
       the map is ported as vu1.md "The environment map" traces it (the camera from the view's car back at the eye,
       the intensity alpha, the sky hat's second mesh, the backdrop) and carpaint's pass 3 and the cloak's env pass
-      sample it, with these interim choices:
+      sample it, with these choices, closed 2026-12-20 with the last two traced (the changed images not compared with the PS2 game):
       - (Resolved 2026-12-20: pass 8's city objects are drawn (FUN_00563C58): the building slot +0x14 of the view's
         second visibility lists, within 100 m, at most 0x80 objects, with their textures' thumbnails, into a depth target
         the sky is tested against; only with one local player. Needs cities exported since then: the parts carry
@@ -1885,7 +1885,7 @@ values below are interim placeholders that keep the engine runnable; each must b
         to 255 / 128, the blend overshooting) is clamped to 1 by the texture decode, as everywhere in the port.
 - [ ] GU-125 `.type` material state interims (`mc3_assets::gs`, R-08; opened 2026-12-13): the traffic and train
       materials draw with their templates' first-pass states over their renderer's (models.md "Material render
-      states"), with these interim choices:
+      states"), with these choices, closed 2026-12-20 with the last two traced (the changed images not compared with the PS2 game):
       - Base colour: the traffic begin sets basecolor 0x00FFFFFF (alpha 0) and only `ambient_body`'s draw leaves
         0x80FFFFFF behind, so on the PS2 the materials the first traffic car draws before its body (wheels set their
         own; `ambient_shadow` does not) have As = 0 that frame. The port draws every car with base alpha 0x80, as all
@@ -1913,9 +1913,9 @@ values below are interim placeholders that keep the engine runnable; each must b
         R-11's.
       - Order: the markers' passes draw after the city blend slot with the race's other draws, the studs with the
         pickups (`Pass::Unfogged`); their slots in the frame are not modelled.
-- [ ] GU-124 City visibility interims (`cityvis.rs`, `PropGlows::meshes`, R-06; opened 2026-12-13): the PVS, its
+- [x] GU-124 City visibility interims (`cityvis.rs`, `PropGlows::meshes`, R-06; opened 2026-12-13): the PVS, its
       fallback and the props' mesh collection are ported (city.md "Visibility", glow.md "Prop light glows"), with
-      these interim choices:
+      these choices, closed 2026-12-20 with the last two traced (the changed images not compared with the PS2 game):
       - (Resolved 2026-12-20: the fallback radius's frame time. The race's 40 ms frames measure a hair above or below
         the slow threshold of 40, about half each, so without a cell list the radius shrinks from 1100 to 650 in
         1.5 s; the port had kept it. Seen on PCSX2 in the title's idle replay with the PVS switched off in memory;
@@ -1931,10 +1931,11 @@ values below are interim placeholders that keep the engine runnable; each must b
         alpha per view: `Pass::Prop` multiplies by it, `Pass::PropDefault` takes the inverted one, so the last quarter
         of the fade dissolves the prop. This also corrected pass 0x20's state, see GU-29. Verified by the unit test
         `mesh_strength` and the goldens; not compared with a running PS2 game. The race props, their own models, are
-        not masked or faded. A neutral-tint card material inside a mixed `Prop` mesh would fade where the game's
-        `basecolor` replaces the alpha.)
-      - Draw order: the port draws by batch (pass, mesh), not in the lists' order (matters only for blended passes,
-        R-08).
+        not masked or faded. The cards inside mixed meshes keep their own alpha as in the game: all 54 such types
+        of the disc's prop libraries tint them, and all draw in pass 0x40.)
+      - (Resolved 2026-12-20: the draw order. Each pass walks the visible placements, then the instances, then the
+        props last to first, every object whole; the port drew mesh by mesh. `Renderer::set_view_order`, unit tested;
+        before / after images differ only where palm fronds and foliage overlap. City.md "Visibility".)
 - [x] GU-123 Loading-screen interims (`loadscreen.rs`, `Loading`, `App::begin_loading` / `draw_loading`, E-05;
       opened 2026-12-13, closed 2026-12-20; loading.md "Stream", "Pass rate", "Ported"):
       - Clip volume: the Music level is read once when the clip is made and the voice is in no group after that.
