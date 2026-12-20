@@ -743,6 +743,14 @@ spoiler that draws nothing. The export lists such entries (`extras.mc3.emptyPart
 resolves every row the shops can reach on all 93 vehicles; the GT750, H3T and Super Hemi lists that name other cars' parts
 cannot be reached, as their first menu holds only Wheels.
 
+### The row a list opens on (traced 2026-12-20, not ported)
+
+FUN_0032A710, called by FUN_003312D0 (0x331648) and active on the frames a menu changed (DAT_006179B7 / B8 / B9), sets the
+new list's `selected<n>` to the fitted part's row + 1: the first row whose name equals FUN_004AF280's for the slot (a
+scoop, slot 0xE, compares without its last two characters), or 1 when none does. Depth `n`: `selected4` for slots 0x17,
+0x13, 0xE, 0xF, 0x14, 6 and 2 (a bike's slot 0x14: `selected2`) and for the wheel dimension menus 0x25..0x27;
+`selected5` slot 1; `selected6` slot 3; `selected2` slots 4, 0x21, 0x28, 0x29, 0x2A, 0x2E, 0x33; else `selected3`.
+
 ### Bike menus: riders and muffler material (2026-12-20)
 
 A bike movie's first list is Rider, Wheels and, on aprilia_mille_04, ducati_ss1000_04, kwz_cop_98, monster_sr4_04 and
