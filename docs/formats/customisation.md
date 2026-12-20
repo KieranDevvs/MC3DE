@@ -929,7 +929,11 @@ The movies' status arrays are samples. Entering a visual list writes every row: 
 `<class>` is FUN_00324D38's name for the vehicle class: `Culture`, `SUV_Truck`, `High_End_Culture`, `Luxury_Sedan`,
 `Classic_Muscle`, `Chopper`, `Sport_Bike`, `Specialty`. `<part>`: `frontbumper`, `rearbumper`, `skirt`, `spoiler`,
 `hood`, `taillight`, `frontgrill` (louvers too), `exhaust`. A name the career data does not register counts as won
-(FUN_004D4260). With no rim rule won every test is missed and the whole list opens. DAT_00619B22 opens all rows.
+(FUN_004D4260). With no rim rule won every test is missed and the whole list opens. DAT_00619B22 opens all rows,
+but nothing sets it (2026-12-20): its byte is 0 in the executable's data segment (0x1A0000, file size 0x4D7074), the
+only references are the seven reads (FUN_00328CC8, FUN_00329870, FUN_003299C8, FUN_0032A098, FUN_0032E710,
+FUN_00335620 and 0x32900C), and no byte, halfword or wider store reaches 0x619B22; the cheat handler FUN_0034A4B0
+writes DAT_00619B1C / 1D beside it, not it. So in the retail game the override is always off, and the port has none.
 
 Port: `garage_movie/unlocks.rs`. Without a career every row is open.
 

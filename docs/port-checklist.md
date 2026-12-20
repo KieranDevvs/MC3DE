@@ -1071,9 +1071,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       2026-12-17: Scion reference matched to rear view 2. Added 4:3 letterboxing, garage-only glow
       adjustment, shoulder paint cycling through test drive and purchase, named component colours and
       vinyl styles. Interim view on entry and garage lighting. Still open: scene geometry and lighting,
-      cheat override and transition timing. (2026-12-20: the row every list opens on, FUN_0032A710,
+      and transition timing (2026-12-20: the row-opening cheat override DAT_00619B22 is never set in the retail
+      game, so it has nothing to port, customisation.md "Which rows are open"; the row every list opens on, FUN_0032A710,
       is ported for the Visual, Paint and Detail Shops and the wheel dimensions; customisation.md "The row a list
-      opens on".) Confirm additional vehicle palettes, cameras and prices against PCSX2.
+      opens on"). Confirm additional vehicle palettes, cameras and prices against PCSX2.
       2026-12-20: the airbag and hydraulics previews (FUN_00330E90 / FUN_00330F98) and every menu's view (FUN_0032D4B8)
       are ported (customisation.md "Suspension previews", "Menu views"); seen live on the Impala '64, not compared with
       the PS2 game. The wheelie bar, chop top, one-shot kit, mud flap, brush guard, grille, louvre, side exhaust, hood
