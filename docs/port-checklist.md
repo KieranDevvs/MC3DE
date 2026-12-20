@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 391 / 425 items checked (92%)**
+**Progress: 392 / 425 items checked (92%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -5822,13 +5822,17 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 
 ## 15. Saves and options (`S`)
 
-- [ ] S-01 Save format for career/garage/options (new PC format, versioned)
+- [x] S-01 Save format for career/garage/options (new PC format, versioned)
       GU-67 Autocross personal best restored at race start, retry and profile reload. Beachcross results
       now keep the profile name and rank against timed rivals. See pc-save.md and race.md.
       2026-12-20: each profile keeps its own options (`options`: controls, camera, HUD, audio, subtitles, hotkeys,
       language), loaded and reset as FUN_001B07C0 / FUN_00577980 do and carried by the PS2 import and export
       (pc-save.md "Options").
-      Remaining garage configuration fields and career change tracking are still open.
+      Closed 2026-12-20: every writer of the two changed flags (career +0x20, DAT_006F2CBC) and every caller of the
+      save request FUN_001B0068 is accounted for (pc-save.md "Save points"). Ported from that audit: a garage car
+      picked in a car select becomes the current slot (FUN_00347F10), the in-race tuner's grip stays with its slot
+      (FUN_00353218), and loads keep the profile's unsaved changes. Checked live across two sessions. The garage
+      configuration fields the car uses all round-trip. The card error boxes have no PC cause.
       (started 2026-12-08: `saves/<profile>.json` in the per-user folder, version 1, docs/formats/pc-save.md,
       `save.rs`: profile name, garage slots (car, profile name), current slot, money and the career stream's typed
       fields; `--profile NAME` loads it (or writes a new one) and MenuCareer / the arcade car select read its
@@ -5847,7 +5851,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       profile name since the engine's files are named by profile, frontend.md "Save game select");
       2026-12-16: optional per-slot performance saved at garage exit and on reward creation. Two copies of
       the same model round-tripped through PS2 folders and loaded with distinct physics (pc-save.md).
-      Open: visual config and remaining career change tracking)
+      (The visual config and change tracking left open there are closed above.))
       (from G-12: `rimbuk` / `kubmir` step the profile's money +0xAC0, `Cheat::Money`)
 - [x] S-02 Optional import of a PS2 memory-card save (`.ps2`/`.max`/`.psu`) into the PC format
       (2026-12-08: `mc3 --import-ps2-save <BESLES-53717name folder>` reads the card's save folder: the stamp check,

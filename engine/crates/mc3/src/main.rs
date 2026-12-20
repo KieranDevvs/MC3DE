@@ -399,9 +399,6 @@ struct Args {
     /// `--race PATH`: a `.rac` race (path, or a name searched under `tune/race`): the player starts at its
     /// `PlayerPosDir` and its intro cutscene plays (X-12, partial).
     race: Option<String>,
-    /// The player's car config bytes +0xD3 / +0xD4 / +0xD5 kept by MenuIGTune's `Exit_IGTune` (FUN_00353218 copies
-    /// the config to the garage slot), so the next load keeps them; none is the reset's 100, 100, 100.
-    grip: Option<[i8; 3]>,
     /// `--tuner` (with --pause and --shot): the in-race tuner MenuIGTune (screen 0x3A) over the pause.
     tuner: bool,
     /// `--vehicle-select` (with --pause and --shot): MenuVehicle (screen 0x0B, the pause's Change Vehicle) over it.
@@ -681,7 +678,6 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
         race: None,
         laps: None,
         user_race: None,
-        grip: None,
         tuner: false,
         vehicle_select: false,
         pc_options: false,
@@ -2991,6 +2987,16 @@ impl Game {
         }
     }
 
+    /// FUN_00347F10: a garage car picked in a car select is the profile's current one (DAT_006E08FD), and the options
+    /// are marked changed.
+    fn pick_slot(&mut self, slot: usize) {
+        if let Some(s) = self.save.as_mut().filter(|s| slot < s.garage.len() && s.current as usize != slot) {
+            s.current = slot as u8;
+            self.save_changed = true;
+            log::info!("garage: current slot {slot}");
+        }
+    }
+
     /// FUN_003EE418, race state 10's enter: with one local player (session +0x50) outside a replay, offline
     /// (DAT_00619D5C +0x10 < 0), a save with changes (FUN_001B1670) and a save loaded (the save manager's name
     /// +0x293E0, set when a save is loaded or made) the profile is saved (FUN_001B0068(…, 1, 0, 0, 0, 0)); the
@@ -3319,7 +3325,7 @@ impl Game {
             part_models: Vec::new(),
             traffic_sound: traffic_sound::TrafficSound::new(String::new()),
             hud_on: true,
-            grip: args.grip.unwrap_or([100; 3]),
+            grip: args.body.grip.unwrap_or([100; 3]),
             tuning: false,
             replay_ready: true,
             traffic_hits: Vec::new(),
@@ -4131,7 +4137,7 @@ impl Game {
             };
             let mut car = Car::new(&mut world, &car_scene, Vec3::new(x, ground + args.drop, z), heading, up, game.car_tune.clone())?;
             car.player_setup();
-            if let (Some(g), Some(sim)) = (args.grip, car.sim.as_mut()) {
+            if let (Some(g), Some(sim)) = (args.body.grip, car.sim.as_mut()) {
                 sim.set_grip(g);
             }
             car.zones = car_zones(game.tune_dir.as_deref(), car_path);
@@ -13689,6 +13695,8 @@ fn vehicle_select_items(game: &Game, sel: &mut CarSelect, editor: bool) -> Vec<p
 /// showroom order and the unlocks.
 struct CarSelect {
     cars: Vec<frontend::CarChoice>,
+    /// The garage's current slot DAT_006E08FD, once a garage car was picked here.
+    current: Option<usize>,
     garage: Vec<String>,
     garage_names: Vec<String>,
     /// The slots' configuration records (`garage::Slot::config`).
@@ -13721,6 +13729,7 @@ impl CarSelect {
         };
         CarSelect {
             cars,
+            current: None,
             garage: g.slots.iter().map(|s| s.car.clone()).collect(),
             garage_names: g.slots.iter().map(|s| s.name.clone()).collect(),
             garage_configs: g.slots,
@@ -13735,12 +13744,24 @@ impl CarSelect {
         self.cars.iter().enumerate().map(|(i, &c)| frontend::car_label(i, c, &self.garage_names, &self.vehicles)).collect()
     }
 
-    /// FUN_00348018(front end, 0, dir, −1, 1, player): player `i`'s car stepped (`frontend::CarLists::step`).
-    fn step(&mut self, i: usize, dir: i32) {
+    /// FUN_00348018(front end, 0, dir, −1, 1, player): player `i`'s car stepped (`frontend::CarLists::step`). A garage
+    /// car becomes the profile's current slot DAT_006E08FD and marks the options changed (FUN_00347F10); the garage
+    /// steps start from that slot, which the players share. Gives the new current slot.
+    fn step(&mut self, i: usize, dir: i32) -> Option<usize> {
         let unlocked = |v: usize| self.car_unlocked.get(v).copied().unwrap_or(false);
         let lists = frontend::CarLists { garage: &self.garage, order: &self.order, unlocked: &unlocked };
-        if let Some(c) = self.cars.get(i).and_then(|&c| lists.step(c, dir)) {
-            self.cars[i] = c;
+        let from = match *self.cars.get(i)? {
+            frontend::CarChoice::Garage(k) => frontend::CarChoice::Garage(self.current.unwrap_or(k)),
+            c => c,
+        };
+        let c = lists.step(from, dir)?;
+        self.cars[i] = c;
+        match c {
+            frontend::CarChoice::Garage(k) => {
+                self.current = Some(k);
+                self.current
+            }
+            frontend::CarChoice::Showroom(_) => None,
         }
     }
 
@@ -14757,7 +14778,9 @@ impl Arcade {
             pause::Action::ArcadeRace => self.setup.step_race(&self.world, dir),
             // FUN_0033DF48 offline: 1 .. min(2, the connected pads); one local player here (M-01).
             pause::Action::ArcadePlayers => self.setup.players = 1,
-            pause::Action::ArcadeCar(i) => self.sel.step(i, dir),
+            pause::Action::ArcadeCar(i) => {
+                self.sel.step(i, dir);
+            }
             a => {
                 if let (Some(_), true) = (&self.race_type, frontend::takes_battle_items(self.setup.race_type)) {
                     let opponents = self.custom.map_or(0, |o| o.opponents);
@@ -15829,7 +15852,9 @@ impl App {
     fn vehicle_step(&mut self, i: usize, dir: i32) {
         let editor = self.game.editor.is_some();
         let Some(mut sel) = self.pause.as_mut().and_then(|p| p.vehicles.take()) else { return };
-        sel.step(i, dir);
+        if let Some(k) = sel.step(i, dir) {
+            self.game.pick_slot(k);
+        }
         self.car_choices = Some(sel.cars.clone());
         let items = self.vehicle_items(&mut sel, editor);
         if let Some(p) = &mut self.pause {
@@ -17435,7 +17460,12 @@ impl App {
             // the car's copy and back to the race.
             Some(pause::Action::IgTune(5)) => {
                 log::info!("tuner: exit with {:?}", self.game.grip);
-                self.args.grip = Some(self.game.grip);
+                // FUN_004ADD90 writes the current slot whatever the car is; here only the driven car's own slot takes it.
+                self.args.body.grip = Some(self.game.grip);
+                if let Some(slot) = self.game.save.as_mut().and_then(|s| current_slot_mut(s, &self.args)) {
+                    slot.body.grip = Some(self.game.grip);
+                    self.game.save_changed = true;
+                }
                 self.game.tuning = false;
                 self.close_pause();
             }
@@ -20977,6 +21007,9 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         if dir != 0 {
             a.screen.menu.side(dir);
             a.change(dir, &self.game.strings);
+            if let Some(k) = a.sel.current {
+                self.game.pick_slot(k);
+            }
         }
         a.screen.step(dt, 0);
         if pressed & 0x10 != 0 {
@@ -22231,8 +22264,9 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                         a.reset(&game.stats, game.race_id, self.args.players <= 1);
                     }
                     game.play_time = self.game.play_time;
-                    // The front end's entry keeps the session (its save and options are not reloaded from disk).
-                    if front_end || (self.career_session && self.game.save.is_some() && replay.is_none()) {
+                    // Every load keeps the session's profile with its unsaved changes: the game holds it in memory
+                    // (0x6E0398) and reads the card only in the save select.
+                    if front_end || self.game.save.is_some() {
                         game.save = self.game.save.take();
                         game.save_changed = self.game.save_changed;
                         game.start_saving = self.game.start_saving;
@@ -23816,7 +23850,7 @@ mod installed_tests {
         b.parts[0] = 2;
         b.rating = 76;
         let car = "vp_350z_04".to_string();
-        let mut sel = CarSelect { cars: vec![Garage(0)], garage: vec![car.clone(); 2], garage_names: vec![],
+        let mut sel = CarSelect { cars: vec![Garage(0)], current: None, garage: vec![car.clone(); 2], garage_names: vec![],
             garage_configs: [a, b].into_iter().map(|p| garage::Slot { car: car.clone(), performance: Some(p), ..Default::default() }).collect(),
             vehicles: vec![car], order: vec![0], car_unlocked: vec![true] };
         assert_eq!(sel.performance(), Some(a));

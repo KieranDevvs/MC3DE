@@ -454,6 +454,7 @@ pub fn put_body(options: &mut [u8], slot: usize, body: crate::garage::Body) {
         }
     }
     if let Some(rate) = body.neon_flash_rate { cfg[0x9f] = rate; }
+    if let Some(grip) = body.grip { cfg[0xd3..=0xd5].copy_from_slice(&grip.map(|g| g as u8)); }
     for (i, (field, value)) in COLOR_FIELDS.into_iter().zip(body.colors).enumerate() {
         if let Some(index) = value {
             cfg[field] = index;
@@ -534,6 +535,7 @@ pub fn read_body(options: &[u8], slot: usize) -> crate::garage::Body {
             (cfg[COLOR_FIELDS[i]] == 255).then(|| cfg[base..base + 3].try_into().unwrap())
         }),
         neon_flash_rate: Some(cfg[0x9f]),
+        grip: Some([cfg[0xd3], cfg[0xd4], cfg[0xd5]].map(|g| g as i8)),
         colors: COLOR_FIELDS.map(|field| Some(cfg[field])),
         chrome: CHROME_FIELDS.map(|(field, _)| Some(cfg[field])),
         custom_chrome: CHROME_FIELDS.map(|(field, base)| (cfg[field] == 255).then(|| cfg[base..base + 3].try_into().unwrap())),
@@ -602,13 +604,16 @@ fn component_wheels_preserve_adjacent_fields() {
         custom_colors: std::array::from_fn(|i| Some([10 + i as u8, 61, 80])),
         chrome: [Some(255), Some(3)],
         custom_chrome: [Some([20, 62, 81]), None],
+        grip: Some([95, 100, 40]),
         ..Default::default()
     };
     put_body(&mut options, 0, body);
+    assert_eq!(read_body(&options, 0).grip, body.grip);
     let cfg = &options[0x568..];
     assert_eq!([cfg[0xbb], cfg[0xc1], cfg[0xc7], cfg[0xcd], cfg[0xc4], cfg[0xd0]], [10,11,12,13,14,15]);
     assert_eq!(([cfg[0xa5], cfg[0xa7]], &cfg[0xb7..=0xbb]), ([255, 3], &[254, 20, 62, 81, 10][..]));
-    assert_eq!([cfg[0xbe], cfg[0xca], cfg[0xd3]], [254; 3]);
+    assert_eq!([cfg[0xbe], cfg[0xca]], [254; 2]);
+    assert_eq!(cfg[0xd3..=0xd6], [95, 100, 40, 254]);
     assert_eq!(read_body(&options, 0).custom_colors, body.custom_colors);
     assert_eq!((read_body(&options, 0).chrome, read_body(&options, 0).custom_chrome), (body.chrome, body.custom_chrome));
 }
@@ -622,6 +627,7 @@ fn body_fields_round_trip_and_preserve_neighbours() {
         colors: [1, 2, 3, 4, 5, 6].map(Some),
         chrome: [Some(7), Some(8)],
         neon_flash_rate: Some(3),
+        grip: Some([100, 95, 60]),
         plate: Some(7),
         plate_letters: Some(*b"TEST123"),
         logos: Some(std::array::from_fn(|i| i as i16)),

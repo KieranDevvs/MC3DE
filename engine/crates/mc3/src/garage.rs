@@ -599,6 +599,10 @@ pub struct Body {
     pub custom_chrome: [Option<[u8; 3]>; 2],
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub neon_flash_rate: Option<u8>,
+    /// The in-race tuner's bytes +0xD3..+0xD5 (rear grip, front grip, aero damping; `CarSim::set_grip`), 100 each
+    /// when not tuned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grip: Option<[i8; 3]>,
 }
 
 fn unset<T>(values: &[Option<T>; 2]) -> bool {

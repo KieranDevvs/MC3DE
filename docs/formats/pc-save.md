@@ -33,7 +33,7 @@ Example:
 Who reads it: the save game select (frontend.md "Save game select": the folder's first five files in name order,
 the newest by file time selected; choosing one loads it for the session), MenuCareer (the garage count and current slot's name, frontend.md "Career menu") and MenuArcade's car
 select (the garage slots before the showroom; a slot's car model is loaded for the race). A new save is made by the save game select's
-name keyboard (frontend.md "Keyboard"). Visual overrides remain open.
+name keyboard (frontend.md "Keyboard"). Visual overrides are each slot's `body` (below).
 
 ## Options
 
@@ -167,7 +167,10 @@ saves (FUN_001B0068, the request `SaveCareerData` 0x65) come from:
   with saving off the exit at once). Ported (`App::garage_save_point`: the profile's save, with the career's
   stream in a career session. The matching slot takes the installed levels, change word and rating.
   For legacy slots the engine reads the preset on exit if available).
-- A front-end save prompt (FUN_003375C0's yes) and the save select's manual save (`CM_ManualSave`, FUN_005771D0).
+- The save select's manual save (`CM_ManualSave`, 0x577130 in FUN_005770D8), and the garage's card error box: its Retry
+  (0x3380A0 in the garage's update FUN_003375C0) asks for the save again, its Continue clears +0x293E0 and leaves
+  (FUN_00332220), its Exit is FUN_00332660. The error box has no PC cause. These are all the callers of FUN_001B0068
+  besides the save manager's own (0x1AF44C).
 
 Ported (2026-12-08, `Game::race_save_point` / `store_save`): race state 10's save with one local player, a save
 loaded and changes; the nickname marks changes and writes at once (a PC choice: no save point is reachable in the
@@ -175,9 +178,8 @@ engine without the career). The statistics go into the save with every write. Th
 (set by the first race report, FUN_003DDBB8, and by the career's own changes), which the writer FUN_001B0140 clears;
 at the race-end save point of a career session the career's stream (FUN_004BFB10, `ghTP` taking the play time) and the
 slot bytes (overall percentage, `CurrentCareerCity`) go into the save (`App::career_save`), and the first Continue
-loads the stream back (FUN_004BF990). The statistics are one table: the career's calls run on the game's. Open:
-the save prompt, the save
-message. The manual save is ported (frontend.md "Save game select": the save list).
+loads the stream back (FUN_004BF990). The statistics are one table: the career's calls run on the game's. The
+save message is below. The manual save is ported (frontend.md "Save game select": the save list).
 
 **The save message (MenuSaveMessage, screen 0x15; traced 2026-12-08).** Constructor FUN_0035F780 (vtable 0x62A848, on
 MenuSimple, list `MemCardList` front end +0xF8); activation FUN_0035F870 (heading `SavingScreen`, the movie's
@@ -194,6 +196,28 @@ garage (FUN_003181E8, from FUN_00318360) and the garage's slot save FUN_0031A978
 lasts as long as the card write. **Port (decision 2026-12-08):** the engine writes the JSON save within the save
 point's frame and the next poll would report success, so state 0 would last one frame and is not drawn; the card
 error states have no PC cause (a failed file write is logged).
+
+**What marks a change (audited 2026-12-20).** Every writer of the two flags FUN_001B1670 reads:
+
+- The career's +0x20 (DAT_00619E00): the race report (FUN_003DDC70), a prize (FUN_004CED58), a retired task
+  (FUN_004D3050), the refreshed fillers (FUN_004C3438), a picked race (FUN_004C0010), the return to the cruise
+  (FUN_004BFD60) and a won tournament (FUN_004A7B60), all ported; FUN_001B0140 clears it. FUN_00332660 and
+  FUN_0033C370 also set it, only from the card error screens.
+- The options' DAT_006F2CBC: the option setters (FUN_004BBFE8; the port writes the options on leaving a screen), the
+  garage's functions (`save_changed` there), the career's car step, and the two ported 2026-12-20:
+  - **The car select** (FUN_00348018 → FUN_00347F10): a garage car picked in MenuArcade or the pause's vehicle select
+    becomes the profile's current slot DAT_006E08FD (`Game::pick_slot`). Garage steps start from that slot, shared by
+    the players; a showroom pick leaves it alone.
+  - **The in-race tuner's exit** (FUN_00353218): the config goes to the current garage slot, so its bytes +0xD3 (rear
+    grip), +0xD4 (front) and +0xD5 (aero damping) stay with the slot: `body.grip` `[rear, front, damping]`, absent for
+    100 each, carried by the PS2 import and export. FUN_004ADD90 writes the slot whatever car is driven; the port
+    writes it only when the driven car is the slot's (a deliberate difference: a showroom car would replace the
+    player's).
+
+Every load inside a session keeps the profile held in memory with its unsaved changes (the game's options block
+0x6E0398); only the save select reads the file. Checked live (hidden, 2026-12-20, two-slot profile): slot 1 picked in
+MenuArcade, its front grip tuned to 95, back to the menus (still slot 1) and through the garage's save; a new session
+started on slot 1 and its tuner opened with (100, 95, 100).
 
 ## PS2 export
 
