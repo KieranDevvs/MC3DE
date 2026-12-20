@@ -1088,8 +1088,8 @@ city, so the mirrored room's full alpha reached the glow. Drawn in their own pas
 mirror into phase 4's reflection target, the floor in the opaque phase), the halos are gone and the glow is on in
 the garage as in the game. Interim (GU-167): the floor now shows mostly the clear colour, with the reflection only
 where floor texels pass the test and write their alpha; that follows the traced states but is not compared with a
-PCSX2 picture of a garage floor, and the car renderer's phase-4 work (the car mirrored into the target) is not
-drawn. The car's own rig there is traced (`lightrig::garage_rig`). The door opening, floor, background geometry, paint brightness and
+PCSX2 picture of a garage floor. The car itself is not mirrored into the target: the car renderer's pass 4
+(FUN_002FD818 → FUN_00310BE8, glow.md "Cars") adds only its lights' reflections, which the port draws. The car's own rig there is traced (`lightrig::garage_rig`). The door opening, floor, background geometry, paint brightness and
 taillights differ from the saved picture. The Scion badge and Change Color
 prompt now appear. The handling readout now matches 25.7 (flash.md, showroom number formatting).
 
