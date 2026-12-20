@@ -8,6 +8,7 @@ it. A release needs its section here. Progress is tracked item by item in `docs/
 
 - Leaving a race for the menus, starting a race and playing a movie wipe the last picture to black as on the PS2,
   instead of cutting to black.
+- The career's Rewards page shows the view the PS2 code leaves behind it after a race with a starter: the city's origin.
 - A tournament's standings replace its race results on the open screen instead of closing and reopening it.
 - Quit Game closes the game at once. It could stay open until the mouse moved.
 - The camera behind the menus moves as on the PS2: its flights last as long, every options screen has its own view, and

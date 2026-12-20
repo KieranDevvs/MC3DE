@@ -54,6 +54,13 @@ pub struct CameraView {
     pub fov: f32,
 }
 
+impl CameraView {
+    /// The manager's camera before any scene writes it (FUN_0031EC58): identity rows at the origin, FOV +0x88 = 65.
+    pub fn root() -> CameraView {
+        CameraView { position: Vec3::ZERO, rows: [Vec3::X, Vec3::Y, Vec3::Z], fov: 65.0 / CAMERA_FOV_SCALE }
+    }
+}
+
 /// FUN_0026C550: camera FOV +0x88 = the cutscene fov × this.
 pub const CAMERA_FOV_SCALE: f32 = 0.734867;
 /// The cutscene manager's camera (FUN_0031EC58 root values): near +0x8C, far +0x90.
@@ -366,6 +373,14 @@ impl Cutscene {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The hand-over's camera without a played scene (FUN_0031EC58): at the origin, looking along −z, 65° vertical.
+    #[test]
+    fn the_managers_camera_starts_as_the_root_camera() {
+        let v = CameraView::root();
+        assert_eq!((v.position, -v.rows[2], v.rows[1]), (Vec3::ZERO, -Vec3::Z, Vec3::Y));
+        assert!((v.fov * CAMERA_FOV_SCALE - 65.0).abs() < 1e-4);
+    }
 
     #[test]
     fn rider_templates_draw_their_first_pass_opaque() {

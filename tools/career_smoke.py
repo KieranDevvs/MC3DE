@@ -84,16 +84,32 @@ def menu(state):
     return (state["menu"] or {}).get("items", [])
 
 
+def press_until(send, label, sequence, check, tries=15):
+    """`sequence` again until `check` holds: the boot sequence and the menus' transitions drop presses."""
+    for _ in range(tries):
+        state = json.loads(send("state"))
+        if check(state):
+            print(label, flush=True)
+            return state
+        inputs(send, sequence)
+    raise TimeoutError(f"{label}: {state}")
+
+
+def open_career(send):
+    wait_for(send, "main menu", lambda s: "CM_Career" in menu(s))
+    press_until(send, "career", "cross 2", lambda s: menu(s) and "CM_Career" not in menu(s))
+
+
 def run(folder):
     (folder / "saves").mkdir()
     profile = folder / "saves/Test.json"
     profile.write_text(json.dumps(dict(version=1, profile="Test", garage=[], current=0,
         money=0, career=[], percent=0, city=0, nickname="Test", stats=[], cars=[])))
     with game(folder) as send:
-        inputs(send, "4 cross 2")
+        open_career(send)
         wait_for(send, "empty career", lambda s: "BuyACar" in menu(s))
-        inputs(send, "cross 3 start 4 start")
-        wait_for(send, "showroom", lambda s: s["screen"].startswith("garage:"))
+        press_until(send, "leaving the menu", "cross 2", lambda s: "BuyACar" not in menu(s))
+        press_until(send, "showroom", "start 3", lambda s: s["screen"].startswith("garage:"))
         inputs(send, "2 cross cross up cross 5")
         wait_for(send, "garage", lambda s: s["screen"] == "garage:Garage")
         inputs(send, "start 4 start")
@@ -146,7 +162,7 @@ def run(folder):
         raise ValueError(f"expected balance {expected}, got {save['money']}")
     print(f"prize {awards[0]}, balance {expected}", flush=True)
     with game(folder) as send:
-        inputs(send, "4 cross 2")
+        open_career(send)
         state = wait_for(send, "reloaded career", lambda s: "ContinueCareer" in menu(s) and "SD_Garage" in menu(s))
         inputs(send, "down " * menu(state).index("SD_Garage") + "cross")
         wait_for(send, "direct garage entry", lambda s: s["screen"] == "garage:Garage")

@@ -2626,6 +2626,11 @@ struct Game {
     /// (FUN_003DF2B8, race state 9) has started it.
     finish_cam: Option<race::PreRaceCamera>,
     finish_cam_on: bool,
+    /// The cutscene manager (DAT_00615BC8, made by the race parse at 0x3D56FC for a starter's race with an intro,
+    /// offline): its camera's last view (the constructor's until a scene writes it), and whether the outro's
+    /// hand-over FUN_003DF6D8(race, 0) has cut the players' cameras to it.
+    manager_view: Option<cutscene::CameraView>,
+    outro_hand_over: bool,
     /// `CameraTransition` and the switch back to the player's camera (FUN_00517490(2.0, view, 3)): the pre-race
     /// view it blends from and the time left (None before the switch).
     pre_race_transition: u8,
@@ -3302,6 +3307,8 @@ impl Game {
             fe_panel: None,
             finish_cam: None,
             finish_cam_on: false,
+            manager_view: None,
+            outro_hand_over: false,
             pre_race_transition: 0,
             pre_race_blend: None,
             marker_style: markers::Style::default(),
@@ -3539,6 +3546,7 @@ impl Game {
             let racers = mc3_assets::race::racer_count(race, |c| classes.get(c).copied());
             match race.intro.as_ref().and_then(|n| n.pick(racers)) {
                 Some((name, pos, dir)) => {
+                    game.manager_view = Some(cutscene::CameraView::root());
                     let dir_path = tune_root.parent().unwrap_or(&tune_root).join("cutscene").join(name.to_ascii_lowercase());
                     match cutscene::Cutscene::load(&dir_path, false) {
                         Ok(mut cs) => {
@@ -6748,13 +6756,6 @@ impl Game {
     /// refill; then 60 world steps (FUN_004F2630), each followed by the vehicles' frame updates (FUN_002C3338), settle them
     /// within the frame (the port's step with its contact hooks alone, GU-98). Not ported (GU-98): the held powerup
     /// re-applied (FUN_002DB538 with vehicle +0x44 +0x3C).
-    /// FUN_003DF7B0, the race outro (with the cutscene manager DAT_00615BC8 and a `FinishingCutScene` picked): the
-    /// cutscene is placed at +0x6F4 / +0x700 and played (it fails to load in the shipped data, which has no outro
-    /// `cast.ian`), then the world is reset for it: the traffic cleared (FUN_0021DC60, `CityTraffic::clear`) and
-    /// the cops with `NonCompetitorAI` idle (FUN_00402170 → FUN_004111B0(…, 0)), and the props reset
-    /// (FUN_003920C8, `reset_props`), and the peds (FUN_0045E7C8 / FUN_0045EB20, `reset_peds`). Not ported: the
-    /// racers' cutscene hand-over FUN_003DF6D8(race, 0) (every local player's camera cut to the cutscene manager's
-    /// camera +4, GU-149). DAT_006237B0's FUN_0038D330 is `clear_prop_collection`.
     /// Race vt+0xE0 FUN_003DF2B8 (race state 9, offline with one local player): with a finishing camera (+0x73C),
     /// FUN_003DF3C0 makes it every local player's camera (FUN_00518878) and FUN_003F0ED0 starts it (time 0), then the
     /// same resets as the outro: the props (FUN_003920C8, `reset_props`), the traffic (FUN_0021DC60),
@@ -6807,8 +6808,20 @@ impl Game {
         }
     }
 
+    /// FUN_003DF7B0, the race outro (with the cutscene manager DAT_00615BC8 and a `FinishingCutScene` picked): the
+    /// cutscene is placed at +0x6F4 / +0x700 and played (it fails to load in the shipped data, which has no outro
+    /// `cast.ian`), then the world is reset for it: the traffic cleared (FUN_0021DC60, `CityTraffic::clear`) and
+    /// the cops with `NonCompetitorAI` idle (FUN_00402170 → FUN_004111B0(…, 0)), and the props reset
+    /// (FUN_003920C8, `reset_props`), and the peds (FUN_0045E7C8 / FUN_0045EB20, `reset_peds`). The racers' hand-over
+    /// FUN_003DF6D8(race, 0) cuts every local player's camera to the cutscene manager's camera +4 (`outro_hand_over`).
+    /// Without a manager none of it runs: the race then has its finishing camera, whose resets are the same.
+    /// DAT_006237B0's FUN_0038D330 is `clear_prop_collection`.
     fn race_outro(&mut self) {
         let Some((dir, pos, heading)) = self.outro.clone() else { return };
+        if self.manager_view.is_none() {
+            return;
+        }
+        self.outro_hand_over = true;
         match cutscene::Cutscene::load(&dir, false) {
             Ok(mut cs) => {
                 cs.place(pos, heading);
@@ -7278,6 +7291,9 @@ impl Game {
         // The cutscene scene (FUN_003122B0) with the game's step DAT_00618E20 (the frame time capped at 1/60 s).
         if let Some(cs) = &mut self.cutscene {
             cs.update(dt);
+            if let (Some(kept), Some(v)) = (&mut self.manager_view, cs.view) {
+                *kept = v;
+            }
             for m in cs.messages.drain(..) {
                 log::info!("cutscene {}: {m}", cs.name);
             }
@@ -11797,8 +11813,11 @@ impl Game {
         if let Some((p, rows)) = self.pre_race_view {
             return (camera::perspective_rh(race::PRE_RACE_FOV.to_radians(), aspect, cutscene::CAMERA_NEAR, cutscene::CAMERA_FAR), camera::look_to_rh(p, -rows[2], rows[1]), p);
         }
-        // The cutscene manager's camera (FUN_0026C550): looks along its −z row with its y row up.
-        if let Some(v) = self.cutscene.as_ref().and_then(|c| c.view) {
+        // The cutscene manager's camera (FUN_0026C550): looks along its −z row with its y row up. The outro's
+        // hand-over leaves it the view while state 9 is held (the career's rewards): the players' update re-cuts only
+        // in state 10, to the cinematic camera's view 12 (FUN_00517808; with a finishing camera, every frame from 9).
+        let handed = self.manager_view.filter(|_| self.outro_hand_over && self.race.as_ref().is_some_and(|(_, c)| c.state == 9));
+        if let Some(v) = self.cutscene.as_ref().and_then(|c| c.view).or(handed) {
             let fov = (v.fov * cutscene::CAMERA_FOV_SCALE).to_radians();
             return (camera::perspective_rh(fov, aspect, cutscene::CAMERA_NEAR, cutscene::CAMERA_FAR), camera::look_to_rh(v.position, -v.rows[2], v.rows[1]), v.position);
         }

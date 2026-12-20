@@ -2261,7 +2261,7 @@ Ported (`Race::finish_spot`, `Game::place_on_finishing_grid`): the placement wit
 settle, and the finish mode (the car reset FUN_002DC140 clears +0x15C and +0x17C; FUN_002DD890(car, 4) sets +0x17C =
 −1 when the steering input +0x6C < 0, else 1); the powerup is GU-98. The outro FUN_003DF7B0 (race +0x70C, the `FinishingCutScene`
 picked for the racer count) plays nothing in the shipped data: no `*_eor_*` cutscene has a `cast.ian`, the only
-path FUN_0026CC48 loads (cutscenes.md). The outro's resets still run whenever an entry was picked: the traffic is
+path path FUN_0026CC48 loads (cutscenes.md). With the cutscene manager (below) and an entry picked its resets still run: the traffic is
 cleared (FUN_0021DC60: every car in use despawned, the spawner walk FUN_00219658 back to cursor and pass 0, the
 areas' pools re-picked by FUN_002195D8) and FUN_00402170 resets cops whose record +9 is clear (`NonCompetitorAI`)
 with FUN_004111B0(…, 0), state 1; also the props (FUN_003920C8), FUN_0038D330 and the peds. Traced 2026-12-14: the
@@ -2280,10 +2280,9 @@ walk) read (glow.md; `PropGlows::clear_collected`). The racers'
 hand-over FUN_003DF6D8(race, 0), run only with the cutscene manager (FUN_0026CC38 = DAT_00615BC8, present whether or
 not the scene loaded), sets every local player's camera +0x1C to the manager's camera (+4) and cuts to it
 (FUN_005188F0 → FUN_0031F088; car model +0x13C = 1 unless +0x48); FUN_003DF6D8(race, 1) (from FUN_003DF450) does the
-same through +0x18 (FUN_005188A8). It runs after race vt+0xE0 (FUN_003EE668), so in a race with a
-`FinishingCutScene` the cut follows the finishing camera's. Ported (`Game::race_outro`, `CityTraffic::clear`,
+same through +0x18 (FUN_005188A8). It runs after race vt+0xE0 (FUN_003EE668). Ported (`Game::race_outro`, `CityTraffic::clear`,
 `CopAi::reset_idle`, `Props::reset_all`, `PropGlows::clear_collected` and `Peds::reset` (peds.md "The race-end
-reset") from the outro and the finishing camera) except the hand-over (GU-149). The hand-over's camera
+reset") from the outro and the finishing camera; the hand-over `Game::outro_hand_over`). The hand-over's camera
 (traced 2026-12-14): the manager (FUN_0026CB98, made by the `.rac` parser at 0x3D56FC when the session has a starter
 (+0x20) and the race an intro (+0x6CC), offline, and freed with the race at 0x3D2C78) builds it with FUN_0026D0D0 →
 FUN_0031EC58: rows +0x10..+0x3C identity with the position 0, `BlendTime` +0x80 1.2, `BlendGoal` +0x84 1, `CameraFOV` +0x88 65, `CameraNear` +0x8C 0.5, `CameraFar`
@@ -2293,8 +2292,26 @@ FUN_0026D0B8 clears +0x18 / +0x19 / +0x1A and FUN_0026CFE8 sets +0x18 only after
 `cast.ian` the camera keeps the constructor's (or the `racestart_13l_puffy` intro's last frame, the same manager).
 FUN_003DF6D8 first runs FUN_0026CEA8 (+0x1A / +0x1C cleared, the scene's FUN_00312158: the actors reset, the events
 undone and their start run, time 0). The intro's FUN_003DF4D8 does the same through +0x18, but the intro state then
-sees FUN_003DF5A8 = 0 (manager inactive) and goes on to the pre-race camera; for the outro nothing found in states
-9..11 re-cuts the view, and the player's camera update reading +0x1C is not traced (GU-149).
+sees FUN_003DF5A8 = 0 (manager inactive) and goes on to the pre-race camera.
+
+**Which camera shows after the hand-over (traced 2026-12-20, GU-149).** The whole outro FUN_003DF7B0 needs the manager
+(0x3DF7C8), which exists only for a starter's race with an intro; with an outro picked too the race builds no finishing
+camera (0x3D5704), so the two never meet: without a manager the finishing camera runs the same resets. State 9 is
+entered from the state object's update FUN_003ECB40 (vt+0x10, App_UpdateInput), before the players' update
+FUN_0051A100 of the same frame, whose FUN_00511FC0 → FUN_00515C80 → FUN_00517808 decides:
+- state ≥ 9 with player camera +0x20 (the finishing camera): a cut to it every frame, so it stays the view;
+- state 10 / 11 without one: view 12 (Over) unless +0x2A0 is 12 already, a cut to the cinematic camera. The results'
+  Accept sets state 8 from a pad event (FUN_00346920, after the players' update), so state 8 is over before the
+  players see it and +0x2A0 is still 11: the cut happens before anything is drawn from the manager's camera;
+- state 9 itself (held only while the career's rewards screen is up): neither branch; only the racing triggers
+  (views 0..9) could cut away, so the manager's camera stays the view: the world origin, looking along −z, FOV 65 (or the
+  `racestart_13l_puffy` intro's last frame). FUN_003456B0, the screen's activation FUN_0035E568 and the state's
+  update (FUN_003ED608 → FUN_003DF270 / FUN_003DF5A8) do not touch the view.
+So the first career race (`sd_drag_easy_firstrace_race01`) shows the city's origin at ground level, half under the
+ground, behind its Rewards page. It looks like an oversight (the scenes it was made for lack their `cast.ian`), and it
+is what the executable does; not compared with the running PS2 game (no pad input through PINE). Ported
+(`Game::camera_matrices`); the racing triggers in this state are not (they need speed, the player's input, an air
+ride left on or clear air under a car just placed on the finishing grid).
 
 **The career's post-race rewards (FUN_003DD9B8).** The race set-up FUN_003DEAB8 (outside the replay) clears race
 +0x0D..+0x0F and calls FUN_004CECD0 on the prize object (root +0x14): FUN_004D7860 refreshes its reward states
@@ -2319,9 +2336,8 @@ it to every local player's camera (FUN_00518878), FUN_003F0ED0 starts it, and th
 FUN_003920C8, FUN_0038D330, traffic FUN_0021DC60, peds FUN_0045E7C8, cops FUN_00402170); states 9, 10 and 11 (11 not
 for the session types 1 / 3) run FUN_003ED608: vt+0xDC FUN_003DF270 advances it (FUN_003F17A8) and, once it is done
 or absent, the outro's update FUN_003DF8E8. Ported 2026-12-14 (`Game::finish_cam` / `finishing_camera`, the
-pre-race camera's player; checked on `atl_blitz_easy_thereandback_race01`: `EOR_04_8` for 8 racers). Not ported: the
-outro FUN_003DF7B0 (only checkpoint races
-have a `FinishingCutScene`; checkpoint races reach state 9 through the results screen's Accept), front-end screen 4 (unreachable for
+pre-race camera's player; checked on `atl_blitz_easy_thereandback_race01`: `EOR_04_8` for 8 racers). Races with a
+`FinishingCutScene` reach state 9 through the results screen's Accept. Not ported: front-end screen 4 (unreachable for
 the types that get here), the speech events (A-07), the front end's vt+0xD8 and the save message. The rewards are
 not seen live (no follow race reachable from the test profile).
 

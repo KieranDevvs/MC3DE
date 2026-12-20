@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 376 / 422 items checked (89%)**
+**Progress: 377 / 422 items checked (89%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1278,26 +1278,22 @@ values below are interim placeholders that keep the engine runnable; each must b
       San Diego career with the first tournaments open: each tournament announced once, the prompt in, held and
       out, the map's Tournament entries, the start label, and the flash → `Prepare_For_Tournament` → the
       Tournaments tutorial. Not compared with the running PS2 game (no pad input through PINE).
-- [ ] GU-149 The race end's resets (G-04, `Props::reset_all`, `Peds::reset`, `PropGlows::clear_collected`,
+- [x] GU-149 The race end's resets (G-04, `Props::reset_all`, `Peds::reset`, `PropGlows::clear_collected`,
       `Windows::reset`, `Game::race_outro` / `finishing_camera`; opened 2026-12-14; race.md "The finishing grid").
       Ported: the props' reset FUN_003920C8 at the outro and the finishing camera; 2026-12-14: the peds' reset
       FUN_0045E7C8 (peds.md "The race-end reset": every pedestrian freed, the spawner restarted; the placed
       instances root +0x68 / +0x6C and root +0x7C are 0 / −1 in every pack, so FUN_0045EC18 re-places none and
       FUN_0045EB20 empties an empty list), FUN_0038D330's tables (the prop manager's four views' collection lists
       and counts, read by FUN_0038CE88 / FUN_0038CEF0) and the breakable windows (class 9's vt+0x50 is FUN_00388318,
-      whose +0x2F = 0 the window draw reads). Interim: the racers' hand-over FUN_003DF6D8(race, 0) cuts every local
-      player's camera to the cutscene manager's camera (+4) after the finishing camera, also when the outro's scene
-      did not load (no `cast.ian` on the disc). Traced 2026-12-14 (race.md "The finishing grid"): that camera is
-      FUN_0026D0D0's root camera, made with the manager by the `.rac` parser (0x3D56FC, a session starter and an
-      intro cutscene), identity rows at the origin, FOV +0x88 = 65, near 0.5, far 600 (FUN_0031EC58); only the scene
-      callback FUN_0026C550 writes it, while the manager is active (+0x18), which FUN_0026CFE8 sets only after a
-      load; so without `cast.ian` it keeps the constructor's (or the `racestart_13l_puffy` intro's last frame). Nothing
-      found re-cuts the view in states 9..11, but whether the player's camera update (FUN_00515xxx) replaces +0x1C's
-      camera is not traced, so the port keeps the finishing camera (live check pending on a race with a
-      `FinishingCutScene`, e.g. `atl_blitz_easy_thereandback_race01`: a view from the world origin, or the finishing
-      camera). Live check pending:
-      a race end that clears the pedestrians round the finishing grid (the spawner refills them from the next
-      update) and a window broken during the race whole again at the finishing camera.
+      whose +0x2F = 0 the window draw reads).
+      Closed 2026-12-20 (race.md "Which camera shows after the hand-over"): the racers' hand-over FUN_003DF6D8(race, 0)
+      cuts to the cutscene manager's camera, and the players' update re-cuts in the same frame, to the finishing
+      camera (every frame from state 9) or in state 10 to the cinematic camera's view 12; only while the career's
+      rewards hold state 9 does the manager's camera stay the view (the world origin, FOV 65). Ported
+      (`Game::outro_hand_over`, `manager_view`), with the outro and its resets only with a manager (0x3DF7C8). The racing
+      camera triggers in that state are not ported (race.md). Verified live on the career's first race (tools/career_smoke.py's
+      steps): results, the origin view behind Rewards, the orbit behind Race Over; at the race end 24 pedestrians → 0
+      and three windows marked broken → whole. Not compared with the running PS2 game (no pad input through PINE).
 - [x] GU-148 The career cruise's start from `CruiseStartData` (G-04, `cruise::crumb_step` / `start_from`, `App::cruise_crumb`;
       opened 2026-12-14; race.md "Cruise start"). Interims: the crumb's +0x40..+0x4C before the first frame is taken
       as nothing to test (the controller's constructor value is not traced; a zero vector gives the same no-op); the
@@ -5300,7 +5296,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       the intros do without a `cast.ian`; the traffic cleared, FUN_0021DC60, and the `NonCompetitorAI` cops idled,
       FUN_00402170; the props' reset FUN_003920C8 is ported, `Props::reset_all`, with the breakable windows; the
       prop collection's clear FUN_0038D330 and the peds' FUN_0045E7C8 / FUN_0045EB20 are ported, `Peds::reset`,
-      peds.md "The race-end reset"; the racers' hand-over FUN_003DF6D8 is traced and open in GU-149). Open: (the pause's Look For Other Races, event 4, Go to Garage, event
+      peds.md "The race-end reset"; the racers' hand-over FUN_003DF6D8, GU-149, closed). Open: (the pause's Look For Other Races, event 4, Go to Garage, event
       6, and Instant Replay's FUN_00357F08, event 3 with the replay itself on X-22, are ported, live; the root's
       teardown FUN_001A9780 runs at every load that replaces the game), the
       session's nitro level +0x44 is ported (FUN_004CDB58, read by the racers' creation FUN_003D2CF0 as the AI
@@ -5369,7 +5365,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (closed 2026-12-14: every part the item names is ported: the career flow and its states (X-13), the cruise's
       offers, markers, activations, one-shot races and hookman cars, the tournaments in the cruise and their races,
       the race end's states, menus, rewards and resets, and the free-roam start; what is left is interim with live
-      checks pending (GU-104, GU-148..GU-152, GU-154; GU-149's camera hand-over) or waits on the career map (U-04:
+      checks pending (GU-104, GU-148..GU-152, GU-154) or waits on the career map (U-04:
       full location records and named starts. Rival continuation and cancellation verified 2026-12-18))
 - [x] G-05 Money, rewards (`.rewards`), car unlocks (group A-D), R* logo collectables, 100% tracking (closed
       2026-12-08: the prize and rewards below; the car unlocks are the unlocker's `VP` / `VP_ARCADE` rewards
