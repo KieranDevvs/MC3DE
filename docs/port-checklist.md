@@ -1940,6 +1940,12 @@ values below are interim placeholders that keep the engine runnable; each must b
         about (47, 40, 36)) but does fit the flat grey × 110 / 128 = (30, 29, 28), and its flatness fits a solid
         texture. Next: which of the hat's submeshes covers the top of this view on the PS2 (draw order / UVs / the
         first-mesh-only rule) against the port, and whether the 110 / 255 holds for that layer.
+        Ruled out at once: the five share one 214-vertex buffer and split its triangles: the clouds are four azimuth
+        quarters (40 triangles each, elevation 2..42°, centres −123°, −33°, 57°, 132°) and the grey is the cap (18
+        triangles, 51..75°), outside this view. So PCSX2 shows the clouds there too, at about 0.53..0.57 × their mean
+        and with their detail gone (std near 0 where the texture's is 10..21), as a far coarser mip level or a
+        blurred sample would give; the port shows them at 0.43 (110 / 255) with full detail. Next: the hat's mip
+        levels / LOD (TEX1 L, K, MXL) and the texture's CLUT on the PS2 against the export.
       - Frame alpha (the source weight with `m_useFbAlpha`, 19 of 39 files): the port writes each draw's own As where
         the GS writes As (blending never touches it; the clear writes 0, the sky hat and single-texture city / prop
         draws their texel × vertex alpha, `city_window` its base texture's alpha, `city_road` its grain's, the decal
