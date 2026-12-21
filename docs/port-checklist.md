@@ -2828,6 +2828,15 @@ values below are interim placeholders that keep the engine runnable; each must b
       (0x62FCA8, 0x62FE00, 0x62FFB8, 0x630100, 0x630238), so its rig is whatever the frame's last rig upload before the
       race draw was (not necessarily the player car's). Next: find the slot's caller in the frame and the last
       FUN_002AE2F8 before it.
+      Followed 2026-12-21: the slot is vt+0x118 in all five vtables (bases 0x62FB90.., 8-byte header), called from the
+      view draw FUN_005116C0 at 0x511BF4 (glow.md's draw order), right after the body chunks (0x511BB8 FUN_001BF960),
+      FUN_0052EE80 (0x511BC0) and the breakable windows (0x511BCC FUN_001C2FC0). FUN_002AE2F8 has no direct `jal` (it
+      runs through the hook DAT_00615D08) and copies the uploaded 0x80-byte rig to 0x6BE4F8; FUN_002AE1D0 (46 direct
+      callers) re-uploads the saved colours with another ambient. Sampled live from the icon state (PINE, 88 786 reads
+      of 0x6BE4F8 over 4 s): every rig had colour 0 black or near (≤ 0.05), colour 1 (0.5, 0.5, 0.5) and colour 2
+      from 0.01 to 0.23 grey, ambient about 0.03; which one is current at 0x511BF4 cannot be told from sampling. Still
+      to do: the last FUN_002AE2F8 / FUN_002AE1D0 before 0x511BF4 (the three draws above when they have something to
+      draw, else the end of the city draw), or PCSX2's VU1 mem 28..31 read at the icon draw.
 - [x] GU-95 The career's dynamic difficulty at the race set-up (`difficulty::career_preset`, G-04; opened
       2026-12-08): the checkpoint mediator's vt+0x34 FUN_003F6D60 sets the current race record's difficulty
       (+0x10 / +0x14 ratio through FUN_003F65B8, once, +0x07) and FUN_003F68F8 writes the throttle scale +0x3C
