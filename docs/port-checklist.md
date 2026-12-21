@@ -1905,7 +1905,12 @@ values below are interim placeholders that keep the engine runnable; each must b
         vertex byte / 255 without `ftoi0`'s dropped step (127 of 128 for a white vertex), as the base renderer's other car
         templates; when the view has not drawn the map, the three fall back to their pass-1 texture. `more_chrome_wheel` pass 1's vertex
         alpha is taken as 0x80, as masked_chrome's.
-      - `more_chrome_wheel_hi_lod_aa`'s anti-aliasing toggle (FUN_002AD160(1, 1, 0, 0)) is not modelled.
+      - `more_chrome_wheel_hi_lod_aa`'s anti-aliasing toggle (FUN_002AD160(1, 1, 0, 0)) is not modelled. Traced
+        2026-12-21: FUN_002AD160 stores TME << 4 | AA1 << 7 | FST << 8 | CTXT << 9 in DAT_00615E20 (here 0x90) and
+        marks state 0x800 dirty; the state flush FUN_002AD1D8 writes GS register 0x1B (PRMODE) = that | IIP << 3 |
+        FGE << 5 | ABE << 6 from the block. So the 7 `_aa` instances (5 unflagged, 2 flagged) draw with GS AA1 edge
+        coverage on, then FUN_003BDFF0 turns it off (FUN_002AD160(1, 0, 0, 0)). The port draws them without
+        edge anti-aliasing (no per-draw equivalent; PC-only MSAA, if enabled, covers every draw).
       - The rims take their car's rig, as every car's materials do (each opponent its own since 2026-12-20).
       - Resolved 2026-12-21: the instances' own colour arguments. The constructor FUN_003BDA28 (class 0x19; 0x1A / 0x1B
         alike) sets flag +0x40 = 1 and parses arguments [1..4] into +0x30..+0x3C when the template has five or more,
