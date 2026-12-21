@@ -1964,8 +1964,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       `fx_hlight_glow` 0x2003A025_DD309D05 (TBP 0x1D05, 128 × 128) and `fx_glowstar` 0x2003AA25_99305D55 (TBP 0x1D55,
       64 × 64) are both PSMT8, TCC 1, TFX 0 (modulate), CLUT CSM1 loaded (CLD 1), so the bind is ruled out too. San
       Diego's conditions differ only in their alphas (midnight clear star 1.0 × (1, 1, 1, 0.53), foggy (…, 0.63)),
-      which the live read already matched; what remains is the blend of the sprite passes (FUN_0052ECB8(2, 0x80)) and
-      the alpha it uses.
+      which the live read already matched. The blend is the same too: FUN_0052ECB8(2, 0x80) at 0x252610 writes ALPHA
+      0x48 (Cs · As + Cd) for every sprite pass, which the port's `icon` pipeline (`fs_additive`, SrcAlpha / One)
+      matches, and the port clamps texture × vertex colour to 1 before blending (`fogged`), as the GS modulate clamps
+      at 255. No difference between pass 1 and pass 3 is left in the static path; a live GS read of the flare's draw
+      (its RGBAQ and the sprite's XYZ2 corners) would settle it.
 - [ ] GU-128 Frame-buffer glow interims (R-15; opened 2026-12-13): the chain FUN_001CD4E8 is drawn as glow.md "Pass
       chain" traces it (`mc3_render::fbglow`, fbglow.wgsl; one view only), with these choices, closed 2026-12-20 with the last two traced (the changed images not compared with the PS2 game):
       - A PCSX2 comparison (tried 2026-12-21 with GU-94's night state `rival_icons.p2s`, sd_midnight_clear): PCSX2's
