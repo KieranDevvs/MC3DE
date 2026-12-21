@@ -491,6 +491,33 @@ fn fs_base_color(in: VertexOut) -> @location(0) vec4<f32> {
 // VU program 1's byte factor I (`loi` 0x3B807FED at 0x25D), a hair under 1 / 255: a 255 byte gives 0.99998.
 const VU_BYTE: f32 = 0.0039214999;
 
+fn train_diffuse(in: VertexOut, s: vec3<f32>, q: vec4<f32>) -> vec4<f32> {
+    let t = gs_sample(base_tex, in.uv0, in.depth);
+    let tb = floor(t * vec4<f32>(255.0, 255.0, 255.0, 128.0) + 0.5);
+    let cv3 = floor(vec4<f32>(s, 1.0) * q * vec4<f32>(vec3<f32>(128.0), 128.0));
+    return min(floor(tb * cv3 / 128.0), vec4<f32>(255.0));
+}
+
+// GU-128: train.shadert. A failed diffuse writes depth only. Both earlier failures write
+// RGB only, and the white first pass reaches at most 63 (GREATER 63).
+@fragment
+fn fs_train_alpha(in: VertexOut) -> @location(0) vec4<f32> {
+    let q = floor(min(in.color * 255.0 + 0.5, vec4<f32>(255.0))) * VU_BYTE;
+    let a3 = train_diffuse(in, vec3<f32>(1.0), q).a;
+    if (a3 > 2.0) {
+        return vec4<f32>(0.0, 0.0, 0.0, a3 / 128.0);
+    }
+    if (camera.time.z > 0.5) {
+        let e = textureSampleLevel(env_tex, env_sampler, 0.5 * (0.4 * in.clip_xy + in.clip_n.xy) + 0.5, 0.0);
+        let f = clamp((in.clip_n.z + 1.0) * 1.5, 0.5, 1.0);
+        let a2 = floor(floor(e.a * 128.0 + 0.5) * floor(64.0 * f) / 128.0);
+        if (a2 > 63.0) {
+            return vec4<f32>(0.0, 0.0, 0.0, a2 / 128.0);
+        }
+    }
+    discard;
+}
+
 @fragment
 fn fs_train(in: VertexOut) -> @location(0) vec4<f32> {
     // train.shadert (PS2), drawn by the segment draw FUN_00213DD0 with state 1 = `dir` and program 1 (FUN_002A4DE0(0,
@@ -505,10 +532,7 @@ fn fs_train(in: VertexOut) -> @location(0) vec4<f32> {
     let q = floor(min(in.color * 255.0 + 0.5, vec4<f32>(255.0))) * VU_BYTE;
     // Pass 3: the diffuse (%0), basecolor 255 → mem 42 = (128, 128); ps2blend 0 0 As Cs (= Cs), alpharef 5
     // GREATER (AREF 2), failalpha depthonly.
-    let t = gs_sample(base_tex, in.uv0, in.depth);
-    let tb = floor(t * vec4<f32>(255.0, 255.0, 255.0, 128.0) + 0.5);
-    let cv3 = floor(vec4<f32>(s, 1.0) * q * vec4<f32>(vec3<f32>(128.0), 128.0));
-    let c3 = min(floor(tb * cv3 / 128.0), vec4<f32>(255.0));
+    let c3 = train_diffuse(in, s, q);
     if (c3.a > 2.0) {
         return fogged(in, vec4<f32>(c3.rgb / 255.0, 1.0));
     }

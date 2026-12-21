@@ -1210,6 +1210,7 @@ struct Pipelines {
     card_pass: wgpu::RenderPipeline,
     /// `train.shadert` (GU-22): base pass, then the diffuse with alpharef 5 / failalpha depthonly.
     train_pass: wgpu::RenderPipeline,
+    train_alpha: wgpu::RenderPipeline,
     /// The city blend pass (0x40) uses its own reference, DAT_00615B3C.
     city_blend_pass: wgpu::RenderPipeline,
     city_blend_fail: wgpu::RenderPipeline,
@@ -1428,6 +1429,23 @@ struct DynLayer {
     view: Option<usize>,
 }
 
+/// Immediate-mode fog setters between the particle draw and the holders (GU-162).
+#[derive(Default, Clone, Copy)]
+pub struct BoltState {
+    pub snow: [bool; 4],
+    pub explosion: bool,
+    pub sparks: bool,
+    pub pickup: bool,
+}
+
+impl BoltState {
+    fn fog(self, view: usize, trail_point: bool, sun: bool) -> bool {
+        // FUN_001D9558 sets bit 3. Each subsequent setter clears it.
+        !(self.snow.get(view).copied().unwrap_or(false) || self.explosion || self.sparks
+            || trail_point || sun || self.pickup)
+    }
+}
+
 // Pass 8 slot 11 is separate from the four legacy layer stages.
 const DEBRIS_STAGE: u8 = 4;
 
@@ -1504,6 +1522,7 @@ pub struct Renderer {
     dynamic: Vec<DynLayer>,
     /// The view draw's effects after the pickups, in order (`set_effects`).
     effects: Vec<Effect>,
+    bolt_state: BoltState,
     traffic: Vec<(ModelId, usize)>,
     debris: Option<DynLayerId>,
     env: EnvTarget,
@@ -2231,7 +2250,8 @@ impl Renderer {
             aa1_edge: ["fs_aa1_edge", "fs_aa1_edge_source"].map(|entry| [None, Some(wgpu::Face::Back)].map(|cull| make_edge("aa1-edge", entry, cull))),
             card_pass: make("card-pass", "fs_translucent", Some(normal), false),
             // train.shadert: pass 3 writes Cs where its alpha passes, else pass 1 blends normally (both write depth).
-            train_pass: make("train-pass", "fs_train", Some(normal), true),
+            train_pass: make_full("train-pass", "vs_main", "fs_train", Some(normal), true, None, wgpu::ColorWrites::COLOR),
+            train_alpha: make_full("train-alpha", "vs_main", "fs_train_alpha", None, false, None, wgpu::ColorWrites::ALPHA),
             city_blend_pass: make("city-blend-pass", "fs_city_blend_pass", Some(normal), true),
             // AFAIL RGB only: a failing texel keeps the frame alpha.
             city_blend_fail: make_full("city-blend-fail", "vs_main", "fs_city_blend_fail", Some(normal), false, None, wgpu::ColorWrites::COLOR),
@@ -2264,11 +2284,11 @@ impl Renderer {
             type_cutout_depth: make_full("type-cutout-depth", "vs_main", "fs_type_cutout_fail", None, true, Some(wgpu::Face::Back), wgpu::ColorWrites::empty()),
             // The debris draws with the VU fog bit clear (GU-26): pass 4 ends with FUN_00253F48 setting it off
             // and no pass-8 object before slot 0xB sets it, so these layers are unfogged.
-            dynamic: make_with("dynamic", "vs_unfogged", "fs_blend_pass", Some(normal), true),
+            dynamic: make_full("dynamic", "vs_unfogged", "fs_blend_pass", Some(normal), true, None, wgpu::ColorWrites::COLOR),
             unfogged: make_with("unfogged", "vs_unfogged", "fs_translucent", Some(normal), true),
             cloak: make_with("cloak", "vs_cloak", "fs_cloak", Some(normal), true),
             cloak_no_z: make_with("cloak-no-z", "vs_cloak", "fs_cloak", Some(normal), false),
-            dynamic_fail: make_with("dynamic-fail", "vs_unfogged", "fs_alpha_fail", Some(normal), false),
+            dynamic_fail: make_full("dynamic-fail", "vs_unfogged", "fs_alpha_fail", Some(normal), false, None, wgpu::ColorWrites::COLOR),
             sprite_blend: make("sprite-blend", "fs_translucent", Some(normal), false),
             sprite_unfogged: make_with("sprite-unfogged", "vs_unfogged", "fs_translucent", Some(normal), false),
             sprite_additive: make("sprite-additive", "fs_additive", Some(additive), false),
@@ -2576,7 +2596,7 @@ impl Renderer {
             trail_draw: None,
             sos_movers: None,
             pipelines, camera_buffer, camera_group, overlay_buffer, overlay_group, clear_buffer, clear_group, stealth_group, material_layout, sampler, ps2_mips: false, object_rigs: [[[0.0; 4]; 8]; OBJECT_RIGS], white, models: Vec::new(), color_format, samples,
-            render_scale: 1.0, fixed_size: None, gpu_timer: None, drawn: std::cell::Cell::new(0), fxaa: false, post_pipeline, post_layout, post_sampler, grab_pipeline, grab_layout, dynamic: Vec::new(), effects: Vec::new(), traffic: Vec::new(), debris: None, env,
+            render_scale: 1.0, fixed_size: None, gpu_timer: None, drawn: std::cell::Cell::new(0), fxaa: false, post_pipeline, post_layout, post_sampler, grab_pipeline, grab_layout, dynamic: Vec::new(), effects: Vec::new(), bolt_state: BoltState::default(), traffic: Vec::new(), debris: None, env,
             reflect,
         }
     }
@@ -2652,7 +2672,8 @@ impl Renderer {
     /// Shield's bubble and its rings or Ice's cube), then the Disruptor's overlay (0x511EC0: its quads, its own view
     /// copy and the sphere). A listed layer is drawn only here; a listed [`DistortSite::Effect`] model takes its own
     /// copy of the frame so far.
-    pub fn set_effects(&mut self, effects: Vec<Effect>) {
+    pub fn set_effects(&mut self, effects: Vec<Effect>, state: BoltState) {
+        self.bolt_state = state;
         self.effects = effects;
     }
 
@@ -3499,7 +3520,7 @@ impl Renderer {
         let planes = frustum_planes(&frame.view_proj);
         let mut drawn = 0;
         // Stage 0: before the frame-buffer glow; 1: after it, before the sun; 2: after the sun; 3: phase 4's target.
-        let draw_layer = |pass: &mut wgpu::RenderPass<'_>, layer: &DynLayer| {
+        let draw_layer = |pass: &mut wgpu::RenderPass<'_>, layer: &DynLayer, fog: bool| {
             {
                 let (Some(v), Some(i)) = (&layer.vertices, &layer.indices) else { return };
                 if layer.index_count == 0 {
@@ -3521,7 +3542,7 @@ impl Renderer {
                         pass.draw_indexed(0..layer.index_count, 0, 0..1);
                     }
                     DynKind::Additive => {
-                        pass.set_pipeline(&p.sprite_additive);
+                        pass.set_pipeline(if fog { &p.sprite_additive } else { &p.icon });
                         pass.draw_indexed(0..layer.index_count, 0, 0..1);
                     }
                     DynKind::AdditiveAlways | DynKind::AdditiveUnfogged => {
@@ -3545,7 +3566,7 @@ impl Renderer {
             for (k, layer) in self.dynamic.iter().enumerate() {
                 let site = layer_stage(DynLayerId(k), self.debris, layer.stage());
                 if site == stage && layer.view.is_none_or(|v| v == view) && !self.effects.contains(&Effect::Layer(DynLayerId(k))) {
-                    draw_layer(pass, layer);
+                    draw_layer(pass, layer, true);
                 }
             }
         };
@@ -3664,7 +3685,11 @@ impl Renderer {
                             if batch.rgb_only { p.rgb_only(pipeline) } else { pipeline }
                         });
                         // GU-128: the GS's per-pass destination alpha after a folded material's colour.
-                        let alpha = batch.frame_alpha.then(|| &p.frame_alpha[batch.cull as usize]);
+                        let alpha = if batch.pass == Pass::Train {
+                            Some(&p.train_alpha)
+                        } else {
+                            batch.frame_alpha.then(|| &p.frame_alpha[batch.cull as usize])
+                        };
                         // GU-126 / GU-127: the AA1 classes' coverage edge draw after their colour (the GS draws each
                         // triangle's edge pixels with it; the port draws the batch's edges after its interiors).
                         let edge = prim.edges.as_ref().filter(|_| batch.aa1).map(|e| (&p.aa1_edge[(batch.pass == Pass::TypeSource) as usize][batch.cull as usize], Some(e)));
@@ -4089,11 +4114,12 @@ impl Renderer {
         // the 256 × 256 texture (FUN_002F4550 / FUN_0052AFB0: RGB only, its alpha the paint render's 0x80) and resumes.
         let copies = self.effects.iter().filter(|e| effect_model(e).is_some()).count();
         let mut copied = 0;
+        let bolt_fog = self.bolt_state.fog(view, trail.is_some_and(|t| !t.samples.is_empty()), sun.is_some());
         for e in &self.effects {
             match *e {
                 Effect::Layer(id) => {
                     if let Some(layer) = self.dynamic.get(id.0).filter(|l| l.view.is_none_or(|v| v == view)) {
-                        draw_layer(&mut pass, layer);
+                        draw_layer(&mut pass, layer, bolt_fog);
                     }
                 }
                 Effect::Distort(_) => {
@@ -4709,6 +4735,21 @@ fn uniform_entry(binding: u32, visibility: wgpu::ShaderStages) -> wgpu::BindGrou
 #[cfg(test)]
 mod effect_tests {
     use super::*;
+
+    #[test]
+    fn bolts_inherit_the_last_fog_setter_in_each_view() {
+        let base = BoltState::default();
+        assert!(base.fog(0, false, false));
+        assert!(!base.fog(0, true, false));
+        assert!(!base.fog(0, false, true));
+        for state in [BoltState { explosion: true, ..base }, BoltState { sparks: true, ..base },
+                      BoltState { pickup: true, ..base }] {
+            assert!(!state.fog(0, false, false));
+        }
+        let rain = BoltState { snow: [false, true, false, false], ..base };
+        assert!(rain.fog(0, false, false));
+        assert!(!rain.fog(1, false, false));
+    }
 
     #[test]
     fn debris_draws_once_apart_from_the_pre_marker_layers() {

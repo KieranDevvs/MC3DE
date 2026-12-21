@@ -11589,6 +11589,7 @@ impl Game {
             let camera = view.inverse().w_axis.truncate();
             column_reflections.extend(self.editor_markers(renderer, device, queue, camera, &road_view));
         }
+        let mut pickup_drawn = false;
         // The pickups (manager vt FUN_00551970 → FUN_00552258 → FUN_00553A20): blocks within ±4 of the camera's with one
         // local player (±2 in split screen; the city manager's +0x1C → +0x34 byte, which would force 2, is 0 in every
         // shipped city pack).
@@ -11610,6 +11611,7 @@ impl Game {
             for (i, grounded) in shown {
                 let r = &pk.list[i];
                 let Some(t) = self.pickup_tunes.get(r.kind as usize) else { continue };
+                pickup_drawn = true;
                 let d = pickups::draw(t, r.position, grounded, camera, right, up);
                 if let Some(v) = tris.get_mut(0) {
                     v.extend(d.glow);
@@ -12584,7 +12586,14 @@ impl Game {
             self.disruptor_layer,
             self.shield_models.as_ref().and_then(|(_, ids)| ids.last()).copied(),
         );
-        renderer.set_effects(effects);
+        // FUN_005116C0: falling snow enters the draw even with no visible flakes.
+        // Explosion +0x48 and the spark list count gate their setters before culling.
+        renderer.set_effects(effects, mc3_render::BoltState {
+            snow: std::array::from_fn(|i| i < self.snow.len() && self.rain.get(i).is_some_and(|r| !r.under_cover)),
+            explosion: self.explosions.objects.iter().any(Option::is_some),
+            sparks: !self.spark_list.is_empty(),
+            pickup: pickup_drawn,
+        });
         let trim = |world: &World, car: &Car| mc3_assets::trim_lift(car_ground_hit(world, car).map_or(1.0, |(_, _, t)| t), self.garage);
         if let Some(world) = &self.world {
             for (k, OpponentCar { car: o, model, local, cop, .. }) in self.opponents.iter().enumerate() {

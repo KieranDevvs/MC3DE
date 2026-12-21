@@ -251,7 +251,12 @@ flag, detonate, paint and tag races.
     FUN_0052ECB8(2, 0x80), FUN_0052EE80(0), FUN_0052EC98(2), FUN_0052E8A0(0), FUN_0052EF40(1, 1), FUN_0052EEC0(1),
     FUN_0052EC30(1), restored after; no fog setter, so the immediate-mode fog bit FUN_0052EE00 is the last setter's in
     the view draw: on from the particle library FUN_001D9558 at 0x511C74, off again after it by the snow, the
-    explosions' flare, live sparks, a drawn light-trail point, the sun or a drawn pickup; GU-162): each record with age a < length l, f = a / l, from the direction d (car
+    live explosion draw, live sparks, an accepted light-trail point, the sun or a drawn pickup; GU-162).
+    `BoltState` starts fogged per view (0x1D961C). Snow's gate at 0x511CA4..CC0 suffices even without
+    flakes (0x568E48). The explosion switch precedes the sprites (0x1C2D40), sparks require a live count
+    (0x1D5C78) and subpixel trail moves skip the switch (0x1D1294..A4). The sun must pass its colour
+    checks (0x250038), and a pickup must actually draw (FUN_00553A20). The bolt uses the unfogged
+    additive pipeline if any switch ran. For the ring draw, each record with age a < length l, f = a / l, from the direction d (car
     frame): a hit's ring (+0xE0 = 0) draws a lightning bolt FUN_001D2CD8(f, 1, d, d', L, colours (0.25, 0.25, 1, 1)
     → (0.25, 0.25, 1, 0), depth 4, a rand, 2 branches; bend (0, 2, 0), jitter (1, 1, 1), bytes 0 / 0) to a random unit
     d' (draws 2r − 1, r, 2r − 1, normalised; the seed a fourth draw & 0x7FFF); a deflection's throws

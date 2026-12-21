@@ -1313,13 +1313,13 @@ values below are interim placeholders that keep the engine runnable; each must b
       that VRAM). With a = 1 the two copy passes (same texture, STQ and colour) give the copy itself, so the fold
       1 − (1 − a)² is exact (bar the GS's 8-bit rounding). (4) The rings' bolts draw at the bubble's point: each
       holder has its own shot and rings layers in the effect list (shot bolts, cube or bubble, rings' bolts), the
-      shared rand drawn in that order (shot, then rings). Still interim: the bolts' fog. FUN_002F50B8 sets none, so the
+      shared rand drawn in that order (shot, then rings). Bolt fog now follows the view. FUN_002F50B8 sets none, so the
       immediate-mode fog bit (FUN_0052EE00, DAT_00715CA4 bit 3) is the last setter's in the view draw: the particle
       library FUN_001D9558 (0x511C74) sets it on unconditionally (0x1D961C); after it these set it off when they run:
       the snow's draw (0x568E48), the explosions' FUN_001C2700 (on, then off), the sparks FUN_001D5B08 (only with live
       sparks, 0x1D5C78), the light trails' FUN_001D0EA0 per queued point, the sun (0x250038, after its colour tests),
-      each drawn pickup's FUN_00553A20. The port keeps the bolts on fogged layers; port that rule (their conditions in
-      the port) to close it. Also an inference: the AI racers' holder order (the list DAT_00618B68, entries 0x470
+      each drawn pickup's FUN_00553A20. BoltState selects the additive pipeline per view.
+      Still an inference: the AI racers' holder order (the list DAT_00618B68, entries 0x470
       bytes, holder +0x24) is taken as the port's racer order. Ice's cube (FUN_002F2E80, `mc3_render::Distort` with
       `model_uv_pass`): the rig's lit colour (one direction, clamped at 1, ×2
       for modulate2x) is applied to the copy and `fx_icecube` passes in world space. Settled 2026-12-20:
@@ -2374,9 +2374,8 @@ values below are interim placeholders that keep the engine runnable; each must b
         Interims left: the alpha draw of `car_window` / the emissive lights is taken only under an always-passing
         pass (a folded pass under another test, e.g. `TypeBlend`, keeps the folded alpha);
         the water's depth is the colour draw's (pass 1 writes z where its As ≠ 0); the blended `opaque` parts (Pass
-        Default) still write 1; the riders' folds and the own-texture `Shiny` (pumpkin head), AFAIL FB_ONLY's alpha write
-        (`lit_textured`, the debris), and the trains, pedestrians and particles beyond the above write the port's
-        alpha; with the view's map not drawn the folded passes keep pass 1's (the port leaves pass 2 out); the PS2's
+        Default) still write 1; the riders' folds and the own-texture `Shiny` (pumpkin head), pedestrians and particles beyond the above write the port's
+        alpha; debris preserves alpha and trains write the last passing As (glow.md). With the view's map not drawn the folded passes keep pass 1's (the port leaves pass 2 out); the PS2's
         alpha above 0x80 is clamped at 0x80 (the frame is 8-bit unorm with 1.0 = 0x80).
       - A scene that is not 512 × 448 (any but the PS2 look) is copied as the PS2 frame would be: each PS2 pixel is
         the mean of the scene pixels it covers, and the composite maps the scene's pixel centres onto the PS2 frame's.

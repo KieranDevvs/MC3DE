@@ -240,9 +240,16 @@ does not apply to alpha. Mask 0xF = RGBA (the defaults table), 7 = RGB only (alp
     follows FRAME 0x80040, FBMSK 0). The port, rendering the Jetta in detroit_midnight_clear with the dynamic layers
     off (they draw over the car with their own alpha, below), reads 13 on the lower body and 48 on the badge.
 
+  Debris sets GREATER 5 and FB_ONLY (0x1CFCBC..CC), but calls FUN_0052EF40(1, 0) at 0x1CFD00.
+  FBMSK 0xFF000000 masks alpha for both outcomes. Both dynamic pipelines therefore write RGB only.
+  The PS2 `train.shadert` uses RGBA throughout. The white first pass tops out at 63 and fails GREATER
+  63 with RGB_ONLY. The reflection replaces alpha only above 63. Diffuse replaces either result above
+  2 and otherwise writes depth only. `fs_train_alpha` tests in reverse and discards if neither passes,
+  leaving the previous destination intact. The colour blend factor is independent of this value.
+
   Not modelled yet: the folded passes of `car_window` / the emissive lights under an alpha test other than always,
   the blended `opaque` parts (their blend pass writes 1), the riders' folds, AFAIL FB_ONLY's alpha write on the
-  `.type` passes, and the trains, pedestrians and particles (their materials' masks).
+  `.type` passes, and pedestrians and particles (their materials' masks).
 
 ## Phase 4: the reflection target and its alpha sprite (traced 2026-12-13)
 
