@@ -1976,10 +1976,15 @@ values below are interim placeholders that keep the engine runnable; each must b
         same and PCSX2's brighter, redder body is in the shading (lights, reflection, paint map), not the choice.
         The same dump has the player's rig on the render object (city.md "car rig"): slot 0 direction +0x2AC (0.765,
         −0.206, 0.611), colour +0x2B8 (0.167, 0.166, 0.175); slot 2 (midnight: FUN_002FADA8's strongest headlight)
-        direction +0x2E4 (−0.98, 0, 0.199), colour +0x2F0 0.82 grey, i.e. a car about 5 m away shining almost straight
-        at it (s = 0.906). The port has that term (`lightrig::headlight`), but its traffic is not the PS2's (the two
+        direction +0x2E4 (−0.98, 0, 0.199), colour +0x2F0 0.82 grey (s = 0.906). The source is found in the dump: a car
+        at (−675.34, 0.02, −253.87), 4.68 m ahead of the player, nose to nose (its z row (0.967, 0, −0.253), heading
+        104.7°; dot with the direction 0.998), giving (1 − 4.68 / 50) × 0.998 = 0.905; the white car ahead in
+        PCSX2's frame. The five listed racers are 370..500 m away. The port has that term (`lightrig::headlight`), but its traffic is not the PS2's (the two
         frames show different cars ahead), so a body-colour match needs the same nearby cars; the car is not a clean
-        check of the shading until then.
+        check of the shading until then. Tried 2026-12-21: `tp-racer 0` to that pose (and 0.8 m further back) with
+        the player `tp`'d to its rest pose; the AI racer drives into the player both times (smoke, a crumpled body),
+        so the shot is not usable. Needs a parked car (a still traffic car or a racer held in place), which the
+        control channel does not offer yet.
       - Frame alpha (the source weight with `m_useFbAlpha`, 19 of 39 files): the port writes each draw's own As where
         the GS writes As (blending never touches it; the clear writes 0, the sky hat and single-texture city / prop
         draws their texel × vertex alpha, `city_window` its base texture's alpha, `city_road` its grain's, the decal
