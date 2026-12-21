@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 405 / 431 items checked (94%)**
+**Progress: 406 / 431 items checked (94%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1008,10 +1008,13 @@ values below are interim placeholders that keep the engine runnable; each must b
       1 on a miss). Ported per car and frame (`mc3_assets::trim_lift`, `Renderer::set_trim_lift`), from this frame's probe
       where the game reads the previous one's. Verified by unit test and the values logged on the road and in the
       garage; not compared with the PS2 game.
-- [ ] GU-177 The pause menu's controller in split-screen (M-01; opened 2026-12-21). FUN_003EA310 records the pausing
-      player in the pause object's +0x220 and lets only that player's start resume (ported, `toggle_pause_by`); which
-      pad's events move the pause list's cursor and confirm (the front end's menu event source) is not traced. Interim:
-      player 1's keyboard and first pad drive the menus whoever paused (multiplayer.md "Gaps" 7).
+- [x] GU-177 The pause menu's controller in split-screen (M-01; opened and resolved 2026-12-21). The menus' pad
+      reader hudKeyboardInput (FUN_004208C8, update FUN_00420EE8 → FUN_00421550) ors the buttons of every port its
+      mask +0x48 enables, 0x33331 by default (DAT_00618CE8; FUN_0034E8D0 restores it). Only MenuDisconnect's
+      activation FUN_0034E578 narrows it to the controller of the player in front end +0x220 (0x70 · 16^port, −1 →
+      all). So any pad moves the pause menus; the start that resumes is still the pausing player's (FUN_003EA310).
+      Port: `update_pause` ors pads 2..4 in (their start to `toggle_pause_by`), the title menus read
+      `Input::menu_pad_buttons`. Verified by build, tests and golden; no second physical pad was driven here.
 - [x] GU-176 The capture-the-flag / tag flag icon in split-screen (M-01; opened and resolved 2026-12-21: the
       `ctf_flag` model now has one masked set per view, its carriers from that view's eye and viewer, the column flags
       in every set; verified by a two-player capture-the-flag run). FUN_003E4810 /
@@ -6162,8 +6165,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       with two players (FUN_001A7288 / FUN_001A7000, `max_step`); player 2 races its own car from its arcade row
       (FUN_004B6BD8's copy, `local_car`; GU-175 resolved); autocross keeps each local player's splits and delta
       (FUN_003F26C8, `Autocross::others`); each view draws its own world icons (FUN_003DB3E8 per view); any local player's start pauses and only that player's resumes (FUN_003EA310, +0x220;
-      the menus' pad is GU-177). Open (multiplayer.md "Gaps"): the
-      extra players' pads' own maps and press actions, the pause menus' pad (GU-177), two-player replays (2026-12-07: each has its own camFX, the player update's
+      every pad moves the menus, GU-177). Open (multiplayer.md "Gaps"): the
+      extra players' pads' own maps and press actions, two-player replays (2026-12-07: each has its own camFX, the player update's
       DrivingRumble from its speed, its slipstream fire's Shake, applied to its camera or its transition view; no player activates a special ability in
       split-screen — 0x513BE8 takes the IN_ZONE press only when DAT_00619B10 +0x50 is 1 — and the look-back and
       ability time warpers are disabled with several players (FUN_0051C150's enabled flag), as now ported;

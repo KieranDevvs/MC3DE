@@ -168,6 +168,12 @@ impl Input {
         self.pad_state().map_or(0, |p| p.buttons)
     }
 
+    /// The front-end menus' reader (hudKeyboardInput, FUN_00421550): the buttons of every port its mask +0x48 takes,
+    /// all four by default (0x33331): the first four gamepads' words or-ed.
+    pub fn menu_pad_buttons(&mut self) -> u32 {
+        (0..4).filter_map(|n| self.pad_state_of(n)).fold(0, |a, p| a | p.buttons)
+    }
+
     /// The connected gamepads (gilrs order: player n + 1 on pad n).
     pub fn pad_count(&self) -> usize {
         self.gilrs.as_ref().map_or(0, |g| g.gamepads().count())

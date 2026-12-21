@@ -18372,6 +18372,24 @@ impl App {
         let pad = self.input.pad_buttons();
         let mut pressed = (pad ^ self.menu_prev_pad) & pad;
         self.menu_prev_pad = pad;
+        // The menus' readers (hudKeyboardInput, FUN_00421550) take every port in their mask +0x48, 0x33331 by
+        // default (FUN_0034E8D0 restores it; only MenuDisconnect's activation FUN_0034E578 narrows it to the player
+        // of front end +0x220): pads 2..4 move the pause menus too. Their start is the race manager's (FUN_003EA310):
+        // a local player's resumes the pause it opened; the menus ignore the start event.
+        let locals = self.game.local_controls.len();
+        self.local_prev_pad.resize(3, 0);
+        for n in 1..4 {
+            let b = self.input.pad_state_of(n).map_or(0, |p| p.buttons);
+            let new = (b ^ self.local_prev_pad[n - 1]) & b;
+            self.local_prev_pad[n - 1] = b;
+            if new & 0x800 != 0 && n <= locals {
+                self.toggle_pause_by(n);
+                if self.pause.is_none() {
+                    return;
+                }
+            }
+            pressed |= new & !0x800;
+        }
         // The pause camera: the right stick turns it, the menu hidden.
         {
             let running = self.race_runs_behind();
@@ -19717,8 +19735,8 @@ impl App {
         let pressed = (pad ^ self.menu_prev_pad) & pad;
         self.menu_prev_pad = pad;
         // Players 2..'s start (FUN_003EA310 loops over every local player's pad).
-        let locals = self.game.local_controls.len();
-        self.local_prev_pad.resize(locals, 0);
+        let locals = self.game.local_controls.len().min(3);
+        self.local_prev_pad.resize(3, 0);
         for i in 0..locals {
             let b = self.input.pad_state_of(i + 1).map_or(0, |p| p.buttons);
             let start = (b ^ self.local_prev_pad[i]) & b & 0x800 != 0;
@@ -22781,8 +22799,9 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
     }
 
     fn update_title(&mut self) {
-        // The pad word, with the keyboard's menu keys through the PC map (Input::menu_keys).
-        let pad = self.input.pad_buttons() | self.input.menu_keys(&self.keys);
+        // The pad word, with the keyboard's menu keys through the PC map (Input::menu_keys): every port's, as the
+        // menus' reader takes them (FUN_00421550, mask 0x33331).
+        let pad = self.input.menu_pad_buttons() | self.input.menu_keys(&self.keys);
         let (cursor, buttons) = self.menu_cursor();
         let wheel = self.take_wheel();
         let Some(t) = &mut self.title else { return };

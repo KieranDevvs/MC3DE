@@ -159,7 +159,12 @@ Screen 0x11 is no menu object: FUN_00339D58 shows the front end's keyboard (FUN_
   (8) / L1 (4) (FUN_00421318); by default they are circle / square. Each menu has its own reader (+0x50) and moves
   slots the same way: MenuArcade (FUN_0033C918) slot 8 → select, so its −0x3FFFF416 help is on select; MenuSimple
   (FUN_0037FD78) and MenuCtrlConfig (FUN_00381B48) slot 8 → circle; MenuSaveGameSelect (FUN_0037E188) slot 9 →
-  square; MenuPause (FUN_00357820) and FUN_003778A8 slot 0 → cross.
+  square; MenuPause (FUN_00357820) and FUN_003778A8 slot 0 → cross. The ports: FUN_00421550 ors the buttons of the
+  four pads (state 4, DAT_006BB574 stride 0x1C0) that the reader's mask +0x48 enables (per pad 0x70 · 16^port for
+  slots 0..3, 0x10 · 16^port for 4..7, 0x40 · 16^port for 8..11), default 0x33331 (DAT_00618CE8): any pad drives
+  the menus. FUN_00341DA8 gives the keyboard's reader 0x770 (pads 0 and 1); MenuDisconnect's activation FUN_0034E578
+  narrows its reader to front end +0x220's controller (−1: all), its deactivation FUN_0034E8D0 restores 0x33331.
+  Port: `Input::menu_pad_buttons` (the title menus) and the pause (`update_pause`, M-01).
 - **Keys** (FUN_005829C0(rows, columns, buffer, text, flags); the front end's: 10 columns, buffer 0x78, flags 0x66;
   a key, FUN_00582920: +0 width in cells, +1 height, +2 kind, +8 / +0xC the unshifted / shifted label): flag 1 the
   digits `%d`, else 2 the digits with their shifted characters (`0!` `1?` `2@` `3.` `4_` `5:` `6-` `7(` `8)` `9,`),
