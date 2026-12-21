@@ -1898,9 +1898,13 @@ values below are interim placeholders that keep the engine runnable; each must b
       - Not drawn into it: the garage props (FUN_00563C58 in game state 5: the 0x1D groups of FUN_003925D0, passes 2
         and 0x20; traced 2026-12-21: after the city lists, for each group g < 0x1D and each of its FUN_00392600(g)
         entries k, the object FUN_003925D0(mgr, g, k) (the list at mgr +4, +0x84 + 4g) gets (+0x10 vtable)+0x18 with
-        pass 2, then with 0x20, under the states set for the city objects; that object's class and slot +0x18 are not
-        identified yet: the prop renderer's table 0x62CCD8.. (begin FUN_0038BE98, draw FUN_0038C520, destructor
-        0x38BE10) is held at +0x18 / +0x24, not +0x10) and the glows (FUN_005641E8 → FUN_00254130, mcGlow's flag-0x40 list). The map's depth is 32-bit
+        pass 2, then with 0x20, under the states set for the city objects; the entries are the prop
+        library's placed instances (DAT_00617F68 root +4, the group lists at +0x84; class vtables such as 0x62D4C0 /
+        0x62D3E0), whose slot +0x18 is FUN_0038EC00 → FUN_00396DA8(type, prop, pass, +8 & 0x3F): the type's mesh in
+        its lod-flag pass only (2 `ground`, 0x20 unflagged). FUN_00396DA8 sets no GS state and the prop renderer's
+        begin FUN_0038BE98 / fade FUN_0038C520 do not run, so the props draw under FUN_00563C58's states: base colour
+        0x00FFFFFF, ALPHA 0x0A (Cs) with ABE off, ATST always, z GEQUAL with z write, every placed prop (no frustum
+        test): the garage floor (`ground`, texture alpha 3..26) is drawn solid into the map. Not ported yet) and the glows (FUN_005641E8 → FUN_00254130, mcGlow's flag-0x40 list). The map's depth is 32-bit
         float, the game's 16-bit.
       - (Resolved 2026-12-21: the backdrop repeats, as the port samples it. FUN_00562F68 binds it through the texture
         object (+0x34 → the current-texture slot, vtable +0x2C at 0x5636B4), whose CLAMP_1 FUN_0052BDD0 builds from
