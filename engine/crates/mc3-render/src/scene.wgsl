@@ -15,7 +15,8 @@ struct Camera {
     color_filter: vec4<f32>,     // mcColorFilter RGB 0..1, alpha = GS As/128 (0 = off)
     time: vec4<f32>,             // x = game clock in seconds (DAT_0070E524), y = the PS2 look's mips, z = the view drew
                                  // the environment map (in the map's own pass: z = backdrop scroll, w = intensity)
-    view: vec4<f32>,             // x = the rider reflection scale's field-of-view factor (rider::fov_factor)
+    view: vec4<f32>,             // x = the rider reflection scale's field-of-view factor (rider::fov_factor),
+                                 // zw = the view's size in pixels (the AA1 edge draw, vs_aa1_edge)
     car_rig: array<vec4<f32>, 8>, // the car light rig: 0..2 directions, 3..5 colours, 6 ambient, 7.x = set
     car_dent: array<vec4<f32>, 64>, // 16 cars' 16 damage zone scales (VU mem 792..807 .w), four vec4 per car
     object_rigs: array<vec4<f32>, 512>, // 64 objects' own rigs in car_rig's rows (instance rig k > 0: entry k − 1)
@@ -85,6 +86,9 @@ struct VertexOut {
     @location(10) fresnel: f32,
     // The instance's rig ambient (rgb) and w = 1 when that rig is set (the car rig or the object's own).
     @location(11) rig_ambient: vec4<f32>,
+    // The AA1 edge draw (vs_aa1_edge): the fragment's distance inside each of its triangle's three edges, in pixels
+    // along the edge's minor axis (negative outside), interpolated linearly in screen space. Zero elsewhere.
+    @location(12) @interpolate(linear) edge: vec3<f32>,
 };
 
 // The unfogged part of the colour (specular's reflection pass has fogblend 0); `fogged` adds it after the fog.
@@ -101,6 +105,99 @@ var<private> gs_set: bool;
 @vertex
 fn vs_main(v: VertexIn) -> VertexOut {
     return scene_vertex(v);
+}
+
+// GU-126 / GU-127: the GS's AA1 edge pass for `aa_trim`, `aa_chrome` and `more_chrome_wheel_hi_lod_aa` (their draws
+// set PRMODE AA1 through FUN_002AD160(1, 1, 0, 0)). PCSX2, the agreed reference, rasterises the triangle's interior
+// as usual (alpha 0x80 there, so the ALPHA blend (Cs − Cd)·As + Cd leaves Cs) and then steps along each edge, drawing
+// the pixel the edge crosses on each row (column, for an x-major edge) with alpha = the pixel's covered fraction
+// along the minor axis, blended by the ALPHA register and without z write. This draws the batch's triangles again,
+// each corner pushed a pixel outwards (the triangle's edges from the corner's next and previous positions); the
+// fragment shader keeps only pixels whose centre is outside the triangle and within half a pixel of an edge.
+fn edge_cross(a: vec2<f32>, b: vec2<f32>) -> f32 {
+    return a.x * b.y - a.y * b.x;
+}
+
+// The distance of q inside the edge a → b (σ: the triangle's winding) along the edge's minor axis, in pixels.
+fn edge_distance(a: vec2<f32>, b: vec2<f32>, q: vec2<f32>, sigma: f32) -> f32 {
+    let d = b - a;
+    return sigma * edge_cross(d, q - a) / max(max(abs(d.x), abs(d.y)), 1e-6);
+}
+
+@vertex
+fn vs_aa1_edge(v: VertexIn, @location(14) next: vec3<f32>, @location(15) prev: vec3<f32>, @builtin(vertex_index) index: u32) -> VertexOut {
+    var out = scene_vertex(v);
+    let model = mat4x4<f32>(v.m0, v.m1, v.m2, v.m3);
+    let k = index % 3u;
+    // The corners in triangle order (this vertex is corner k). Only carpaint morphs, so the other two need no dent.
+    var c: array<vec4<f32>, 3>;
+    c[k] = out.clip;
+    c[(k + 1u) % 3u] = camera.view_proj * model * vec4<f32>(next, 1.0);
+    c[(k + 2u) % 3u] = camera.view_proj * model * vec4<f32>(prev, 1.0);
+    let size = camera.view.zw;
+    // Pixels, y down (the frame's rows).
+    let to_px = vec2<f32>(0.5, -0.5) * size;
+    var s: array<vec2<f32>, 3>;
+    for (var i = 0u; i < 3u; i++) {
+        s[i] = c[i].xy / max(c[i].w, 1e-6) * to_px;
+    }
+    let area = edge_cross(s[1] - s[0], s[2] - s[0]);
+    // A triangle through the eye plane or without area has no edge pass here (clipped away).
+    if (min(min(c[0].w, c[1].w), c[2].w) < 1e-3 || abs(area) < 1e-4 || size.x < 1.0) {
+        out.clip = vec4<f32>(0.0, 0.0, -1.0, 1.0);
+        return out;
+    }
+    let sigma = sign(area);
+    // The two edges at this corner, their inward normals, and the corner pushed a pixel out of both (the miter,
+    // clamped for sharp corners).
+    let p = s[k];
+    let d_in = p - s[(k + 2u) % 3u];
+    let d_out = s[(k + 1u) % 3u] - p;
+    let n1 = sigma * normalize(vec2<f32>(-d_in.y, d_in.x));
+    let n2 = sigma * normalize(vec2<f32>(-d_out.y, d_out.x));
+    var o = -(n1 + n2) / max(1.0 + dot(n1, n2), 1e-3);
+    let len = length(o);
+    if (len > 4.0) {
+        o *= 4.0 / len;
+    }
+    let q = p + o;
+    out.clip = vec4<f32>(out.clip.xy + o / to_px * out.clip.w, out.clip.zw);
+    out.edge = vec3<f32>(edge_distance(s[0], s[1], q, sigma), edge_distance(s[1], s[2], q, sigma), edge_distance(s[2], s[0], q, sigma));
+    return out;
+}
+
+// The AA1 coverage of an edge pixel (0: not an edge pixel). The pixel spans ±0.5 along each edge's minor axis, so its
+// covered fraction behind edge i is clamp(0.5 + distance_i, 0, 1); pixels whose centre is inside every edge are the
+// interior draw's. Near a corner the fractions multiply. In 1/128 steps (the GS's alpha, 0x80 = 1).
+fn aa1_coverage(in: VertexOut) -> f32 {
+    if (min(min(in.edge.x, in.edge.y), in.edge.z) >= 0.0) {
+        return 0.0;
+    }
+    let f = clamp(in.edge + vec3<f32>(0.5), vec3<f32>(0.0), vec3<f32>(1.0));
+    return floor(f.x * f.y * f.z * 128.0) / 128.0;
+}
+
+// The edge pixels of an AA1 class with alpha test ALWAYS (`more_chrome_wheel_hi_lod_aa`): the colour the interior
+// draws, with its alpha replaced by the coverage (normal blend, colour only: `colorwrite rgb`).
+@fragment
+fn fs_aa1_edge(in: VertexOut) -> @location(0) vec4<f32> {
+    let cov = aa1_coverage(in);
+    if (cov <= 0.0) {
+        discard;
+    }
+    return vec4<f32>(fogged(in, shade(in)).rgb, cov);
+}
+
+// As `fs_aa1_edge` under the defaults' NOTEQUAL 0 (`aa_trim`, `aa_chrome`, Pass::TypeSource): the test runs on the
+// fragment's own alpha before the coverage replaces it.
+@fragment
+fn fs_aa1_edge_source(in: VertexOut) -> @location(0) vec4<f32> {
+    let cov = aa1_coverage(in);
+    let c = shade(in);
+    if (cov <= 0.0 || c.a <= 0.0) {
+        discard;
+    }
+    return vec4<f32>(fogged(in, c).rgb, cov);
 }
 
 // City props (FUN_0038C520): the mesh fade is the base colour's alpha, which a material with a `basecolor` of its own

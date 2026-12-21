@@ -144,6 +144,48 @@ write Cs. The exporter writes each single-pass template's first-pass stream as t
   groups: a model's batches of every pass of the group in primitive order, each with its own pipeline), not in a
   separate pass after them.
 
+### AA1 edge anti-aliasing (traced 2026-12-21, GU-126 / GU-127)
+
+Three car classes draw with the GS's AA1 primitive mode: `aa_trim` (class 0x28, draw setup FUN_003BB620), `aa_chrome`
+(0x29, FUN_003BBB88) and `more_chrome_wheel_hi_lod_aa` (0x1A, FUN_003BDFF0). The first two test the byte DAT_00618980
+(1 in the executable's data; no code writes it), the third calls unconditionally. Each calls FUN_002AD160(1, 1, 0, 0)
+before its draw and FUN_002AD160(1, 0, 0, 0) after it.
+
+- FUN_002AD160(a, b, c, d) stores a << 4 | b << 7 | c << 8 | d << 9 at DAT_00615E20 and marks state 0x800 dirty. The
+  state flush FUN_002AD1D8 (0x2AD450..0x2AD5B0) ORs in IIP << 3, FGE << 5 and ABE << 6 from the state block and
+  uploads the PRMODE (register 0x1B) A+D pair to VU1 memory twice (`UNPACK` to 0x2D, and to 0x2F with CTXT ORed in),
+  which the microprograms' packets send. So (1, 1, 0, 0) is TME | AA1.
+- PRMODE applies because PRMODECONT is 0: the libgraph set-up at 0x546080 writes AC = 1, but the renderer's defaults
+  FUN_0052F678 send register 0x1A = 0 (FUN_0052F238(0x1A, 0) at 0x52F80C), and no other caller of FUN_0052F238 writes
+  0x1A.
+- `aa_trim` and `aa_chrome` also call FUN_0052FA68(DAT_00618984) before the draw and restore the earlier value after.
+  FUN_0052FA68 keeps its argument at 0x70E604 and through FUN_00531540 adds 16 × it to the viewport's depth offset
+  (VU1 mem 9.z, FUN_005315A8), a depth bias. DAT_00618984 is 0.0 in the data, so the draw runs with no bias.
+- Their states (the templates' "required for anti-aliasing" block): `alphablend off`, `depthwrite on`,
+  `depthfunc closerequal`, `colorwrite rgb` and ALPHA (Cs − Cd)·As + Cd (`ps2blend Cs Cd As Cd 1` or `blendset normal`).
+  `aa_trim` / `aa_chrome` keep the defaults' NOTEQUAL 0 test and the rims' class has `alphafunc always`. FBA_1 is never
+  set.
+- PCSX2, the agreed reference (from its software renderer's source, GSRendererSW / GSRasterizer / GSDrawScanline,
+  read 2026-12-21; from memory and not checked against a running PCSX2): for an AA1 triangle that is not opaque
+  (GSState `IsOpaque` is false with AA1), the interior is rasterised as usual with alpha 0x80. The ALPHA blend
+  therefore leaves Cs and z is written there. Each edge is then stepped along its major axis, and on each row (or
+  column) the pixel the edge crosses is drawn with alpha = that pixel's covered fraction along the minor axis. The
+  ALPHA blend runs even with ABE 0 and z is not written. The alpha test runs on the fragment's own alpha before the
+  coverage replaces it.
+- Port (PC-side equivalent, `mc3_assets::Material::aa1`, `Batch::aa1`, scene.wgsl `vs_aa1_edge`): after each such
+  batch's colour, an edge draw sends the batch's triangles again. Each corner is pushed about one pixel outwards along
+  its two edges, with the triangle's other corners carried per corner (`GpuEdgeVertex`). The fragment keeps pixels
+  whose centre is outside the triangle and within half a pixel of an edge along the edge's minor axis. Its alpha is
+  the product of clamp(0.5 + distance, 0, 1) over the three edges, in 1/128 steps, blended (Cs − Cd)·α + Cd with
+  colour only, LEQUAL and no z write. Differences from the GS:
+  - The GS draws a triangle's edge pixels with that triangle, so a later triangle's interior can cover an earlier
+    triangle's edges. The port draws all of a batch's edges after its interiors.
+  - The GS also redraws the crossed pixels whose centre is inside the triangle, which leaves the same colour. The port
+    skips them.
+  - Near corners the port multiplies the edges' fractions, where the GS steps each edge separately.
+  - Triangles with a corner behind the eye get no edge draw.
+  - The other corners' positions are not morphed (only carpaint morphs).
+
 ### Car draw sweeps (traced 2026-12-13, R-08)
 
 The model at the car's +0xD8 (car record +0x14 → +0xD8) is the body lodgroup (the on-demand `.type` subclass,

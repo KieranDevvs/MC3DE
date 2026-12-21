@@ -1032,6 +1032,14 @@ impl Material {
         lod
     }
 
+    /// The car classes drawn with the GS's AA1 edge anti-aliasing (GU-126 / GU-127): `aa_trim` (class 0x28, draw
+    /// setup FUN_003BB620) and `aa_chrome` (0x29, FUN_003BBB88), both behind DAT_00618980 (1 in the executable's data,
+    /// no writer), and `more_chrome_wheel_hi_lod_aa` (FUN_003BDFF0, always). Each calls FUN_002AD160(1, 1, 0, 0)
+    /// before its draw (PRMODE TME | AA1, sent by the state flush FUN_002AD1D8) and FUN_002AD160(1, 0, 0, 0) after.
+    pub fn aa1(&self) -> bool {
+        matches!(self.template(), "aa_trim" | "aa_chrome" | "more_chrome_wheel_hi_lod_aa")
+    }
+
     /// `aa_trim`, whose ambient lift follows the car's height ([`trim_lift`]).
     pub fn is_trim(&self) -> bool {
         self.slot.as_deref() == Some("__metalflake__") && self.name.starts_with("colour:aa_trim#")
@@ -1327,6 +1335,23 @@ mod data_tests {
         let mut m = make("logo@masked_chrome", RigPasses::Masked { texgen: [0.8, 0.5, 0.5, 1.0], specular: false, lit: false, overlay: false });
         m.set_body_chrome([1.0, 0.0, 1.0, 0.2], [0.0; 4]);
         assert!(matches!(m.layer, Layer::Rig { scale: [1.0, 0.0, 1.0, 1.0], extra: RigPasses::Masked { texgen: [0.8, 0.5, 0.5, 0.2], .. }, .. }), "{:?}", m.layer);
+    }
+
+    #[test]
+    fn aa1_classes_are_the_three_anti_aliased_templates() {
+        let m = |name: &str| Material { name: name.into(), base: None, base_color: [1.0; 4], layer: Layer::None, uv_scroll: [0.0; 2], tex_matrix: None, slot: None, states: Vec::new(), pass: None, sweep: None, cull: false, rim: false, rim_insert: false, brake: None, rider: None };
+        for name in [
+            "colour:aa_trim#__metalflake__",
+            "colour:aa_chrome#__envmap__",
+            "colour:aa_chrome#__specular__",
+            "colour:more_chrome_wheel_hi_lod_aa#__envmap__",
+            "colour:more_chrome_wheel_hi_lod_aa#__envmap__~own(1,1,1,0.2)",
+        ] {
+            assert!(m(name).aa1(), "{name}");
+        }
+        for name in ["colour:chrome#__envmap__", "colour:more_chrome_wheel_hi_lod#__envmap__", "colour:carpaint#__vinyl__", "aa_trim_like", ""] {
+            assert!(!m(name).aa1(), "{name}");
+        }
     }
 
     #[test]

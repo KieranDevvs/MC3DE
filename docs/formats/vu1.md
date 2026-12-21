@@ -435,7 +435,7 @@ The rim classes (template factory FUN_003B3A10, strcmp → vtable; constructor v
 | Template | Class | Vtable | Draw |
 |---|---|---|---|
 | `more_chrome_wheel_hi_lod` | 0x19 | 0x62EB20 | FUN_003BDC50 |
-| `more_chrome_wheel_hi_lod_aa` | 0x1A | 0x62EAC8 | FUN_003BDFF0: FUN_002AD160(1, 1, 0, 0) around FUN_003BDC50 |
+| `more_chrome_wheel_hi_lod_aa` | 0x1A | 0x62EAC8 | FUN_003BDFF0: FUN_002AD160(1, 1, 0, 0) around FUN_003BDC50 (PRMODE AA1; models.md "AA1 edge anti-aliasing") |
 | `tex_overlay_chrome_wheel_hi_lod` | 0x1B | 0x62EA70 | FUN_003BDC50 |
 | `more_chrome_wheel` | 0x18 | 0x62EA18 | FUN_003BE4D0 |
 | `single_pass_wheel` | 0x1C | 0x62EBD0 | FUN_003BD628 |

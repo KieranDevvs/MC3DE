@@ -2339,12 +2339,24 @@ values below are interim placeholders that keep the engine runnable; each must b
         alpha is taken as 0x80, as masked_chrome's (checked 2026-12-21: pass 1 runs the base renderer, whose alpha is
         the +128 alpha byte / 255, and every `more_chrome_wheel`, `default_shiny_rim` and `_no_alpha` vertex in
         `rim.ppf`'s level-0 meshes holds 255, so the factor is 1 as taken, less `ftoi0`'s step listed below).
-      - `more_chrome_wheel_hi_lod_aa`'s anti-aliasing toggle (FUN_002AD160(1, 1, 0, 0)) is not modelled. Traced
-        2026-12-21: FUN_002AD160 stores TME << 4 | AA1 << 7 | FST << 8 | CTXT << 9 in DAT_00615E20 (here 0x90) and
-        marks state 0x800 dirty; the state flush FUN_002AD1D8 writes GS register 0x1B (PRMODE) = that | IIP << 3 |
-        FGE << 5 | ABE << 6 from the block. So the 7 `_aa` instances (5 unflagged, 2 flagged) draw with GS AA1 edge
-        coverage on, then FUN_003BDFF0 turns it off (FUN_002AD160(1, 0, 0, 0)). The port draws them without
-        edge anti-aliasing (no per-draw equivalent; PC-only MSAA, if enabled, covers every draw).
+      - `more_chrome_wheel_hi_lod_aa`'s anti-aliasing (FUN_002AD160(1, 1, 0, 0)): ported 2026-12-21 as a coverage edge
+        draw (models.md "AA1 edge anti-aliasing", shared with GU-126's `aa_trim` / `aa_chrome`). Traced: FUN_002AD160
+        stores TME << 4 | AA1 << 7 | FST << 8 | CTXT << 9 in DAT_00615E20 (here 0x90) and marks state 0x800 dirty; the
+        state flush FUN_002AD1D8 (0x2AD450..0x2AD5B0) uploads GS register 0x1B (PRMODE) = that | IIP << 3 | FGE << 5 |
+        ABE << 6 to VU1 mem 0x2D / 0x2F (CTXT ORed in), and PRMODE is in force because the defaults FUN_0052F678 send
+        PRMODECONT (0x1A) = 0 (0x52F80C). So the 7 `_aa` instances (5 unflagged, 2 flagged) draw with AA1 on (alpha test
+        ALWAYS, ALPHA (Cs − Cd)·As + Cd, ABE 0, z write, `colorwrite rgb`), and FUN_003BDFF0 then turns it off
+        (FUN_002AD160(1, 0, 0, 0)). The port (`Material::aa1`, `Batch::aa1`, scene.wgsl `vs_aa1_edge` / `fs_aa1_edge`):
+        after the batch's colour, the same triangles are drawn again with each corner pushed about a pixel out. Pixels
+        whose centre is outside the triangle and within half a pixel of an edge (along its minor axis) blend the
+        material's colour by their covered fraction (Cs − Cd)·α + Cd, colour only, LEQUAL, without z write, as PCSX2's
+        software renderer draws AA1 edges (from its source, not checked against a running PCSX2). Verified by the
+        tests `aa1_classes_are_the_three_anti_aliased_templates` and `aa1_edge_corners_carry_their_triangle`. The four
+        car goldens differ from the earlier renders only along the trim and chrome edges (about 500 pixels each, at
+        most 44 / 255), all within tolerance. No golden shows the rims' `_aa` class. Interim: the edge draw runs after
+        the batch's interiors, where the GS draws each triangle's edges with that triangle. The coverage near a corner
+        is the product of the edges' fractions, where the GS steps each edge separately. A triangle crossing the eye
+        plane gets no edge draw. The image has not been compared with PCSX2.
       - The rims take their car's rig, as every car's materials do (each opponent its own since 2026-12-20).
       - Resolved 2026-12-21: the instances' own colour arguments. The constructor FUN_003BDA28 (class 0x19; 0x1A / 0x1B
         alike) sets flag +0x40 = 1 and parses arguments [1..4] into +0x30..+0x3C when the template has five or more,
@@ -2443,8 +2455,14 @@ values below are interim placeholders that keep the engine runnable; each must b
         pack, test `Chrome_slots_carry_their_texgen`), so the body and exhaust chrome take the car's colours and lift
         (`Material::set_body_chrome`; the pack's green exhaust default is never seen). Trim lift: GU-171 (closed). `headlights_on` (0 in the packs) has no runtime writer (traced 2026-12-13, vu1.md "The point-light
         branch is never selected"), so `chrome headlight` stays at lift 0 as in the game.
-      - `aa_chrome`'s draw also switches an anti-aliasing state when DAT_00618980 (FUN_002AD160(1, 1, 0, 0),
-        FUN_0052FA68(DAT_00618984)); not modelled.
+      - `aa_chrome`'s and `aa_trim`'s anti-aliasing: ported 2026-12-21 as GU-127's coverage edge draw (models.md "AA1
+        edge anti-aliasing"; `Material::aa1`, `Batch::aa1`, scene.wgsl `vs_aa1_edge` / `fs_aa1_edge_source`, which keeps
+        the NOTEQUAL 0 test on the fragment's own alpha). Both draw setups (FUN_003BB620 at 0x3BB658, FUN_003BBB88 at
+        0x3BBBE0) test the byte DAT_00618980. It is 1 in the executable's data and nothing writes it, so AA1 is always on
+        for them. FUN_0052FA68(DAT_00618984) sets the viewport's depth offset (0x70E604 → FUN_00531540: VU1 mem 9.z +=
+        16 × it). DAT_00618984 is 0.0, so no bias, and the earlier value comes back after. Verified as GU-127's entry
+        (unit tests; the car goldens change only along the trim and chrome edges, within tolerance). Its interims are
+        listed there.
         Traced 2026-12-21: FUN_002AD160(a, b, c, d) stores a<<4 | b<<7 | c<<8 | d<<9 in DAT_00615E20, which the state
         flush FUN_002AD1D8 (0x2AD468) ors with IIP<<3, FGE<<5 and ABE<<6: the GS PRMODE bits TME, AA1, FST and CTXT. So
         (1, 1, 0, 0) is texturing with AA1 (GS edge anti-aliasing) on; (1, 0, 0, 0) after the draw turns it off.
@@ -2458,7 +2476,6 @@ values below are interim placeholders that keep the engine runnable; each must b
         `IsOpaque` returns false for AA1; `IsCoverageAlpha` for triangles; GSDrawScanline.cpp `CDrawScanline`'s `sel.aa1` and AlphaBlend blocks: with
         `aa1` and ABE 0 the alpha is replaced by the coverage, 0x80 inside, and the ALPHA-register blend still runs):
         on PCSX2 these draws are opaque inside and blend their edge pixels into the frame by coverage, without z there.
-        To port: a coverage edge pass for these three classes (PCSX2's coverage is its edge interpolation, `scan.p`).
       - The rims' chrome (`more_chrome_wheel_hi_lod`, program 17): traced and drawn since 2026-12-13 (vu1.md
         "`light_texgen_dc`"); its interims are GU-127.
       - `car_window`'s second pass (vu1.md "`specular2_dc`", drawn since 2026-12-13): its vertex alpha ⌊255 · F⌋ is

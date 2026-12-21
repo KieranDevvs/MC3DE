@@ -191,11 +191,44 @@ impl Distort {
 /// City GS alpha test reference: AREF 0x37 of 0x80 (TEST_1 set by the city draw, FUN_0024ABC0).
 pub const CITY_ALPHA_REF: f32 = 55.0 / 128.0;
 
+/// A triangle corner of an AA1 edge draw (GU-126 / GU-127, [`aa1_edge_vertices`]): the vertex and the model-space
+/// positions of the triangle's next and previous corners, from which `vs_aa1_edge` finds the triangle's screen edges.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct GpuEdgeVertex {
+    vertex: GpuVertex,
+    next: [f32; 3],
+    prev: [f32; 3],
+}
+
+/// The corners of `indices`' triangles for the AA1 edge draw (non-indexed, three per triangle, in index order so a
+/// corner's place in its triangle is its vertex index mod 3).
+fn aa1_edge_vertices(vertices: &[GpuVertex], indices: &[u32]) -> Vec<GpuEdgeVertex> {
+    let mut out = Vec::with_capacity(indices.len() / 3 * 3);
+    for tri in indices.chunks_exact(3) {
+        let Some(corners) = tri.iter().map(|&i| vertices.get(i as usize).copied()).collect::<Option<Vec<_>>>() else { continue };
+        for k in 0..3 {
+            out.push(GpuEdgeVertex { vertex: corners[k], next: corners[(k + 1) % 3].position, prev: corners[(k + 2) % 3].position });
+        }
+    }
+    out
+}
+
+/// The AA1 edge draw's corners of a primitive (GU-126 / GU-127) and the indices they were built from (rebuilt by
+/// [`Renderer::update_vertices`]).
+struct EdgeMesh {
+    vertices: wgpu::Buffer,
+    count: u32,
+    indices: Vec<u32>,
+}
+
 struct GpuPrimitive {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
     index_count: u32,
     material: usize,
+    /// Materials drawn with the GS's AA1 (`mc3_assets::Material::aa1`): the corners of the edge draw.
+    edges: Option<EdgeMesh>,
     /// Model-space bounding box (min, max) of the vertices (updated by [`Renderer::update_vertices`]).
     bounds: std::cell::Cell<(Vec3, Vec3)>,
 }
@@ -215,6 +248,9 @@ struct Batch {
     /// [`frame_alpha`]): its colour is drawn rgb-only and an alpha-only draw (`Pipelines::frame_alpha`, scene.wgsl
     /// `fs_frame_alpha`) writes the GS's per-pass destination alpha after it.
     frame_alpha: bool,
+    /// GU-126 / GU-127: the material draws with PRMODE AA1 (`mc3_assets::Material::aa1`); after its colour, the
+    /// coverage edge draw (`Pipelines::aa1_edge`, scene.wgsl `vs_aa1_edge`) blends the triangles' edge pixels.
+    aa1: bool,
     instances: std::ops::Range<u32>,
     /// World bounding box of the batch's instances (min, max), for frustum culling (R-06); updated by
     /// `set_instances`.
@@ -672,7 +708,21 @@ impl ModelBuilder {
                         dent: if morph && 0.5 < v.dent[3] { [v.dent[0] - 127.5, v.dent[1] - 127.5, v.dent[2] - 127.5, v.dent[3]] } else { [0.0; 4] },
                     })
                     .collect();
+                let aa1 = scene.materials.get(p.material).is_some_and(|m| m.aa1());
+                let edges = aa1.then(|| {
+                    let corners = aa1_edge_vertices(&vertices, &p.indices);
+                    EdgeMesh {
+                        vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                            label: Some("aa1 edge corners"),
+                            contents: if corners.is_empty() { &[0u8; std::mem::size_of::<GpuEdgeVertex>()] } else { bytemuck::cast_slice(&corners) },
+                            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                        }),
+                        count: corners.len() as u32,
+                        indices: p.indices.clone(),
+                    }
+                });
                 primitives.push(GpuPrimitive {
+                    edges,
                     vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                         label: Some("mesh vertices"),
                         contents: bytemuck::cast_slice(&vertices),
@@ -713,7 +763,8 @@ impl ModelBuilder {
                 };
                 let material = scene.materials.get(primitives[primitive].material);
                 let (cull, sweep) = material.map_or((false, None), |m| (m.cull, m.sweep));
-                batches.push(Batch { primitive, pass, cull, sweep, rgb_only: false, frame_alpha: false, instances: i as u32..j as u32, bounds: std::cell::Cell::new(bounds) });
+                let aa1 = material.is_some_and(|m| m.aa1()) && primitives[primitive].edges.is_some();
+                batches.push(Batch { primitive, pass, cull, sweep, rgb_only: false, frame_alpha: false, aa1, instances: i as u32..j as u32, bounds: std::cell::Cell::new(bounds) });
             }
             i = j;
         }
@@ -916,6 +967,10 @@ struct Pipelines {
     water_alpha: wgpu::RenderPipeline,
     /// The alpha-only draw of `Batch::frame_alpha` batches: open and with back faces culled.
     frame_alpha: [wgpu::RenderPipeline; 2],
+    /// The AA1 coverage edge draw of `Batch::aa1` batches (GU-126 / GU-127, scene.wgsl `vs_aa1_edge`): by the
+    /// material's alpha test (0 ALWAYS, `fs_aa1_edge`; 1 As = 0 dropped, `fs_aa1_edge_source`), then open / back
+    /// faces culled. (Cs − Cd)·coverage + Cd, colour only, no depth write, LEQUAL.
+    aa1_edge: [[wgpu::RenderPipeline; 2]; 2],
     /// Flare cards (`city_flarebg.shadert`: blendset normal, alphafunc less 0 + failalpha rgbaonly = colour, no depth).
     card_pass: wgpu::RenderPipeline,
     /// `train.shadert` (GU-22): base pass, then the diffuse with alpharef 5 / failalpha depthonly.
@@ -1780,6 +1835,47 @@ impl Renderer {
             multiview_mask: None,
             cache: None,
         });
+        // GU-126 / GU-127: the AA1 edge draw reads its own corners (`GpuEdgeVertex`: the vertex, then the triangle's
+        // next and previous corner positions at locations 14 / 15), non-indexed.
+        const EDGE_ATTRS: [wgpu::VertexAttribute; 8] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4, 3 => Float32x2, 4 => Float32x2, 10 => Float32x4, 14 => Float32x3, 15 => Float32x3];
+        let make_edge = |label: &str, entry: &str, cull: Option<wgpu::Face>| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(label),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_aa1_edge"),
+                compilation_options: Default::default(),
+                buffers: &[
+                    Some(wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<GpuEdgeVertex>() as u64,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &EDGE_ATTRS,
+                    }),
+                    Some(wgpu::VertexBufferLayout {
+                        array_stride: INSTANCE_STRIDE,
+                        step_mode: wgpu::VertexStepMode::Instance,
+                        attributes: &INSTANCE_ATTRS,
+                    }),
+                ],
+            },
+            primitive: wgpu::PrimitiveState { cull_mode: cull, front_face: wgpu::FrontFace::Ccw, ..Default::default() },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: wgpu::MultisampleState { count: samples, ..Default::default() },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some(entry),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState { format: color_format, blend: Some(normal), write_mask: wgpu::ColorWrites::COLOR })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
         let make_full = |label: &str, vs: &str, entry: &str, blend: Option<wgpu::BlendState>, depth_write: bool, cull: Option<wgpu::Face>, write_mask: wgpu::ColorWrites| make_depth(label, vs, entry, blend, depth_write, cull, write_mask, wgpu::CompareFunction::LessEqual);
         let make_with = |label: &str, vs: &str, entry: &str, blend: Option<wgpu::BlendState>, depth_write: bool| make_full(label, vs, entry, blend, depth_write, None, wgpu::ColorWrites::ALL);
         let make = |label: &str, entry: &str, blend: Option<wgpu::BlendState>, depth_write: bool| make_with(label, "vs_main", entry, blend, depth_write);
@@ -1860,6 +1956,7 @@ impl Renderer {
             water: make_full("water", "vs_main", "fs_water", Some(normal), true, None, wgpu::ColorWrites::COLOR),
             water_alpha: make_full("water-alpha", "vs_main", "fs_water_alpha", None, false, None, wgpu::ColorWrites::ALPHA),
             frame_alpha: [None, Some(wgpu::Face::Back)].map(|cull| make_full("frame-alpha", "vs_main", "fs_frame_alpha", None, false, cull, wgpu::ColorWrites::ALPHA)),
+            aa1_edge: ["fs_aa1_edge", "fs_aa1_edge_source"].map(|entry| [None, Some(wgpu::Face::Back)].map(|cull| make_edge("aa1-edge", entry, cull))),
             card_pass: make("card-pass", "fs_translucent", Some(normal), false),
             // train.shadert: pass 3 writes Cs where its alpha passes, else pass 1 blends normally (both write depth).
             train_pass: make("train-pass", "fs_train", Some(normal), true),
@@ -2461,6 +2558,12 @@ impl Renderer {
         if !data.is_empty() {
             queue.write_buffer(&p.vertices, 0, bytemuck::cast_slice(&data));
             p.bounds.set(vertex_bounds(vertices));
+            if let Some(e) = &p.edges {
+                let corners = aa1_edge_vertices(&data, &e.indices);
+                if !corners.is_empty() && corners.len() as u32 == e.count {
+                    queue.write_buffer(&e.vertices, 0, bytemuck::cast_slice(&corners));
+                }
+            }
         }
     }
 
@@ -2823,7 +2926,11 @@ impl Renderer {
             // z: 1 when this view drew the environment map (the `__envmap__` passes are drawn).
             // w: the view, which picks the props' fade (`set_view_fades`).
             time: [frame.time, self.ps2_mips as u32 as f32, frame.env_map.is_some() as u32 as f32, view.min(FADE_VIEWS - 1) as f32],
-            view: [rider::fov_factor(frame.fov), 0.0, 0.0, 0.0],
+            // zw: the view's size in pixels (the AA1 edge draw's screen distances, `vs_aa1_edge`).
+            view: {
+                let [w, h] = viewport.map_or([targets.size.0 as f32, targets.size.1 as f32], |v| [v[2], v[3]]);
+                [rider::fov_factor(frame.fov), 0.0, w, h]
+            },
             car_rig: rig_rows(frame.car_rig),
             object_rigs: self.object_rigs,
             car_dent: std::array::from_fn(|r| {
@@ -3064,15 +3171,25 @@ impl Renderer {
                         });
                         // GU-128: the GS's per-pass destination alpha after a folded material's colour.
                         let alpha = batch.frame_alpha.then(|| &p.frame_alpha[batch.cull as usize]);
-                        for pipeline in resolved.chain(alpha) {
+                        // GU-126 / GU-127: the AA1 classes' coverage edge draw after their colour (the GS draws each
+                        // triangle's edge pixels with it; the port draws the batch's edges after its interiors).
+                        let edge = prim.edges.as_ref().filter(|_| batch.aa1).map(|e| (&p.aa1_edge[(batch.pass == Pass::TypeSource) as usize][batch.cull as usize], Some(e)));
+                        for (pipeline, edge) in resolved.chain(alpha).map(|p| (p, None)).chain(edge) {
                             *drawn += 1;
                             if current != Some(pipeline as *const _) {
                                 pass.set_pipeline(pipeline);
                                 current = Some(pipeline as *const _);
                             }
+                            if let Some(e) = edge {
+                                pass.set_vertex_buffer(0, e.vertices.slice(..));
+                            }
+                            let draw = |pass: &mut wgpu::RenderPass<'_>, range: std::ops::Range<u32>| match edge {
+                                Some(e) => pass.draw(0..e.count, range),
+                                None => pass.draw_indexed(0..prim.index_count, 0, range),
+                            };
                             if thumb.is_none() && mask.is_none() {
                                 pass.set_bind_group(1, &model.material_groups[prim.material], &[]);
-                                pass.draw_indexed(0..prim.index_count, 0, slots.clone());
+                                draw(pass, slots.clone());
                                 continue;
                             }
                             // GU-111: per object, the draw level from its sphere picks each texture's thumbnail; runs
@@ -3097,7 +3214,7 @@ impl Renderer {
                                 }
                                 let group = thumb.filter(|_| s != 0).and_then(|t| t.groups[s - 1].as_ref());
                                 pass.set_bind_group(1, group.unwrap_or(&model.material_groups[prim.material]), &[]);
-                                pass.draw_indexed(0..prim.index_count, 0, start..end);
+                                draw(pass, start..end);
                                 start = end;
                             }
                         }
@@ -3765,6 +3882,17 @@ mod mip_tests {
     }
 
     #[test]
+    fn aa1_edge_corners_carry_their_triangle() {
+        let v = |x: f32| super::GpuVertex { position: [x, 0.0, 0.0], normal: [0.0; 3], color: [1.0; 4], uv0: [0.0; 2], uv1: [0.0; 2], dent: [0.0; 4] };
+        let vertices = [v(0.0), v(1.0), v(2.0), v(3.0)];
+        // Two triangles sharing an edge, a trailing partial one and one with an index out of range (both dropped).
+        let corners = super::aa1_edge_vertices(&vertices, &[0, 1, 2, 2, 1, 3, 0, 9, 1, 0]);
+        let got: Vec<([f32; 3], [f32; 3], [f32; 3])> = corners.iter().map(|c| (c.vertex.position, c.next, c.prev)).collect();
+        let p = |x: f32| [x, 0.0, 0.0];
+        assert_eq!(got, [(p(0.0), p(1.0), p(2.0)), (p(1.0), p(2.0), p(0.0)), (p(2.0), p(0.0), p(1.0)), (p(2.0), p(1.0), p(3.0)), (p(1.0), p(3.0), p(2.0)), (p(3.0), p(2.0), p(1.0))]);
+    }
+
+    #[test]
     fn carpaint_leaves_colorwrite_rgb_for_the_rest_of_the_body() {
         let batch = |sweep: u8| super::Batch {
             primitive: 0,
@@ -3773,6 +3901,7 @@ mod mip_tests {
             sweep: Some(sweep),
             rgb_only: false,
             frame_alpha: false,
+            aa1: false,
             instances: 0..1,
             bounds: std::cell::Cell::new((glam::Vec3::ZERO, glam::Vec3::ZERO)),
         };
