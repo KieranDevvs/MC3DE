@@ -1985,7 +1985,8 @@ values below are interim placeholders that keep the engine runnable; each must b
         brake parts take their resolved cull (`Scene::resolve_material_states`, `is_culled_part`; unit test, goldens
         unchanged). The exhaust tips too (FUN_00304278's first loop: copy 0 cull 2, the mirrored copy 1 cull 1, drawn by
         the engine as a winding-reversed copy with back faces culled, which keeps the same faces; `exhaust_tips::place`,
-        its test checks the reversal). Not ported: the rim / caliper skip);
+        its test checks the reversal). The rim / caliper skip was already ported under R-28,
+        `Vehicle::cull_inner_rims`);
         the model +0xD4, drawn first, is the rear exhaust tip (drawn since 2026-12-20, with the same gap). A multi-pass template (no exported states)
         draws culled in the default pass whatever its passes' own `cull` (only `sprocket`, a bike template, sets one).
       - Cars: a material key whose shader instances disagree, or that mixes single- and multi-pass templates, keeps

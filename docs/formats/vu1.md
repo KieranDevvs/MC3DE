@@ -452,7 +452,7 @@ wheel. In the exported cars (vp_350z_04, 2026-12-21) every tyre, rim and brake's
 on both sides (the right side turned, the caliper there mirrored); read so, P is on the wheel's inner side and the
 skip fires when the camera is inboard of it, looking at the wheel from inside the car (the export keeps the game's
 axes: a PCSX2 position and forward row read over PINE give the port the same view unchanged, GU-94 2026-12-21, and
-the wheel frames are built from the game's bone matrices, car-definition.md). The skip is not ported; the cull is
+the wheel frames are built from the game's bone matrices, car-definition.md). The skip is ported (R-28, `Vehicle::cull_inner_rims`); the cull is
 (`mc3_assets::is_culled_part`). The tyre and the
 caliper always ask for level 0. FUN_003033A0 writes a into the rim's, tyre's and caliper's `rimSpeed`.
 The blur pick FUN_003BD4E8 belongs to `more_chrome_wheel`, `single_pass_wheel` and `wheel_floating_poly`. The packs
