@@ -1070,7 +1070,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       Carbon fibre's passes 2 / 3 too (2026-12-21; inference: the instance's only
       texture-matrix record is +0x1C, compiled 0.5, the scale those passes cite; the golden cars carry no carbon, so the
       images are unchanged). Still at the compiled scale: carpaint's pass 3 (its layer has no record in the scan; which
-      matrix it reads is not traced) and `tire` (lod 0.5; the engine draws no tyre texgen pass). Not yet ported: the engine's car texgen
+      matrix it reads is not traced; tried 2026-12-21 with the +0x1C record's factor, as carbon's: the paint's
+      reflection changes enough to fail three garage goldens (up to 1.67 % of pixels), so it stays at 1 until the
+      program-13 pass's matrix is traced or compared in PCSX2) and `tire` (lod 0.5; the engine draws no tyre texgen pass). Not yet ported: the engine's car texgen
       passes (scene.wgsl `texgen.y`, the 0.5 literals of the masked / chrome / rubber / glass paths, carpaint's 1) keep
       the compiled scale.
 - [x] GU-172 Car shaders' undrawn second passes (R-11; opened 2026-12-20, found while closing GU-12). The engine
