@@ -1928,6 +1928,12 @@ values below are interim placeholders that keep the engine runnable; each must b
         0x7000007C = 0 (bit 0x80), and 0x70000064 = DAT_00615D04 (0 if negative, bit 0x2); city.md reads slot 0x68 as
         the fog. Still to show: that slot 0x68 is the same switch as the VU fog bit (draw-state word bit 0x8,
         FUN_0052EE00) the city programs test; if it is not, the sky keeps whatever fog bit the last draw left.
+        Answered: they are separate, and the fog lead is ruled out. Slot 0x70000068 is the GS PRMODE FGE the state
+        replay writes (city.md: FUN_00256268 sets it to 1 for every city pass); FUN_0052EE00 sets bit 0x8 of
+        DAT_00715CA4 (0x52EE1C / 0x52EE38), the flag word program 20 reads for its per-vertex fog value (vu1.md). With
+        FGE 0 the GS does not fog the hat whatever w holds, so PCSX2's grey sky is not the fog. Left: the hat's texel
+        and its texture filtering (PCSX2's flat look could be a coarser mip level; the mean would not change), and
+        what lifts it.
       - Frame alpha (the source weight with `m_useFbAlpha`, 19 of 39 files): the port writes each draw's own As where
         the GS writes As (blending never touches it; the clear writes 0, the sky hat and single-texture city / prop
         draws their texel × vertex alpha, `city_window` its base texture's alpha, `city_road` its grain's, the decal
