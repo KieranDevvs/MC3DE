@@ -1907,7 +1907,10 @@ values below are interim placeholders that keep the engine runnable; each must b
         alpha is taken as 0x80, as masked_chrome's.
       - `more_chrome_wheel_hi_lod_aa`'s anti-aliasing toggle (FUN_002AD160(1, 1, 0, 0)) is not modelled.
       - The rims take their car's rig, as every car's materials do (each opponent its own since 2026-12-20).
-      - The instances' own colour arguments (+0x30..+0x3C, byte +0x40) are not read; the carcfg's colour replaces the
+      - The instances' own colour arguments (+0x30..+0x3C, byte +0x40) are not read (2026-12-21: `rim.ppf` holds
+        773 references to the `more_chrome_wheel` family; the exporter reads a named shader's template name, record
+        +0x28 (`CityMaterials.TemplateName`), but not its argument list, whose offset in the record is not traced,
+        so whether any shipped rim passes five / six arguments is open); the carcfg's colour replaces the
         class default on every rim key. Cars without a carcfg keep the default (1, 1, 1, 0.2).
       - The base renderer (VU program 1, vu1.md "Program 1"; ported 2026-12-13 for `wheel_inner`, `wheel_floating_poly`,
         `single_pass_wheel`): its lit colour takes the +128 alpha byte / 255 into the alpha, which the renderer now
