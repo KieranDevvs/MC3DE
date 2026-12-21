@@ -1032,6 +1032,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       merge: each shown line is the 50 / 50 mix of two adjacent frame lines (DAT_0061C384 / DAT_0061C388 read 512 / 512
       in the dump). Still to show: the fade level and the present hook at the set-up's last call, to be
       sure the merge branch (not EN1 alone) set PMODE.
+      The fade level DAT_00715A2C is a lerp (0x527B1C..0x527B44: DAT_00715A20 + (DAT_00715A24 − DAT_00715A20) ×
+      DAT_00715A1C) and sits in .bss (the one load segment ends at file size 0x4D7074, va 0x677074), so it is 0 until
+      that runs. The set-up's request flag 0x6F487D is set only by FUN_005295EC (0x529634) and cleared by FUN_005290E8;
+      FUN_0052A1A8 then runs the set-up only while DAT_0061C39D ≠ 0 or in the first two frames, and otherwise clears the
+      request and calls FUN_0042A930(0x6F66D0) instead. So PMODE keeps the value of the last early call; which branch
+      that was depends on the boot order of the fade update and FUN_00527E3C (which clears DAT_0061C39D), not yet traced.
 - [x] GU-177 The pause menu's controller in split-screen (M-01; opened and resolved 2026-12-21). The menus' pad
       reader hudKeyboardInput (FUN_004208C8, update FUN_00420EE8 → FUN_00421550) ors the buttons of every port its
       mask +0x48 enables, 0x33331 by default (DAT_00618CE8; FUN_0034E8D0 restores it). Only MenuDisconnect's
