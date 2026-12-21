@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 411 / 432 items checked (95%)**
+**Progress: 411 / 433 items checked (95%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1909,6 +1909,16 @@ values below are interim placeholders that keep the engine runnable; each must b
         is against the same planes, so it drops only what is off screen.
       - Fly mode is the port's own and has no collision world: nothing is emitted there.
       - Detroit's flakes are as small as the trace gives them (half-size 0.25 · 0.031 m, program 21).
+- [ ] GU-179 Point-sprite sizes of the glow passes (opened 2026-12-21, from GU-128): the port draws the soft glow
+      (pass 1) as a camera-facing quad of ± the size in world units and the fixed flare (pass 3, `fx_glowstar`) at a
+      quarter of that, while the code sends both through the same batcher (FUN_0052D098, VU1 program 21, w = +0x344 ×
+      `softGlowScale` / +0x340 × `starScale`, 0x252904..0x2529DC / 0x253830..0x25389C) and vu1.md reads the program's
+      half-size as 0.25 × w. Evidence: against the PS2's own frame (rival_icons state, the freeway lamp 52 m away, whose
+      queued entry was read live: star 3.15, soft 2.10, alphas 0.82), the halo fits the soft glow at ± the size
+      (half-size about 26 px) and the flare at a quarter (radial means within a few levels from 0 to 20 px, e.g. r 4
+      (98, 85, 83) against (98, 84, 89)). Not traced: what makes pass 1 four times larger than pass 3 on screen
+      (its packet's rotation / tile words at mem 112, its UV quad, or another scale); the cone (pass 4) and the far
+      sprites (pass 5) keep ± the size, unchecked.
 - [ ] GU-128 Frame-buffer glow interims (R-15; opened 2026-12-13): the chain FUN_001CD4E8 is drawn as glow.md "Pass
       chain" traces it (`mc3_render::fbglow`, fbglow.wgsl; one view only), with these choices, closed 2026-12-20 with the last two traced (the changed images not compared with the PS2 game):
       - A PCSX2 comparison (tried 2026-12-21 with GU-94's night state `rival_icons.p2s`, sd_midnight_clear): PCSX2's
@@ -2122,6 +2132,10 @@ values below are interim placeholders that keep the engine runnable; each must b
         found in memory). These are the port's inputs exactly, so the PS2 queues the same flare (alpha ≈ 0.46,
         ± 3.15 m) that the port draws; the gap is in how pass 3 reaches the screen (the `fx_glowstar` texels as the
         GS reads the P8 / CLUT, or the sprite's on-screen size), still to find.
+        Settled the same day: the GS-resident `fx_glowstar` (CLUT at block 0x1D51, CSM1 order, alpha 0x80; texels PSMT8
+        at 0x1D55 in the software-renderer GS dump) equals the export pixel for pixel, so the texture is not it; drawn
+        at a quarter of its size, the port's flare matches the PS2 halo across r 0..20 (interim GU-179). The halo now
+        matches; what remains of this entry is the frame-buffer glow comparison itself.
       - The same matched frame shows the player's Jetta from behind: PCSX2's paint reads brighter and redder (boot
         lid (50, 44, 43) vs the port's (35, 32, 32); rear panel (47, 21, 21) vs (29, 15, 15)) with its camera a little
         closer. Not a fair paint check yet: the port loaded the stock `vp_jetta_03`, while the state's car may carry

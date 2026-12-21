@@ -289,7 +289,10 @@ pub fn glowstar(entries: &[Entry], cond: &Condition, right: Vec3, up: Vec3) -> V
     let mut out = Vec::new();
     for e in entries.iter().filter(|e| e.flags & 1 != 0 && e.fixed) {
         let c = e.colors[0] * cond.star_mul * e.intensity;
-        quad(e.position + Vec3::Y * e.star_raise, right, up, e.star * cond.star_scale, gs_sprite(c), &mut out);
+        // Interim (GU-179): drawn at a quarter of ± the size (vu1.md program 21's half-size 0.25 × w), which matches
+        // the PS2 frame's lamp flare (GU-128), while the soft glow (pass 1) matches ± the size; the cause of the
+        // difference between the two passes is not traced.
+        quad(e.position + Vec3::Y * e.star_raise, right, up, e.star * cond.star_scale * 0.25, gs_sprite(c), &mut out);
     }
     out
 }
