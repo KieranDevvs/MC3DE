@@ -1899,7 +1899,9 @@ values below are interim placeholders that keep the engine runnable; each must b
         state" and the three paragraphs after it). Their interims: the folded passes clamp once where the GS clamps after
         each pass; `default_shiny_rim`'s Ad is taken as pass 1's alpha clamped to 1 (texels above 0x80 would add more);
         `sprocket`'s pass 1 is always the first UV set (`sprocketSpeed`, which switches pass 1 to texsrc 1 above π / 8,
-        keeps its registered 0: no writer of the name is found and no bike is driven) and its alpha is the texel × the
+        keeps its registered 0: no writer of the name is found and no bike is driven; checked 2026-12-21: the
+        string `sprocketSpeed` at 0x64B330 has no code reference (no `lui 0x65` + `addiu −0x4CD0` pair, no pointer
+        to it in the executable's data), so nothing in the executable sets it by name) and its alpha is the texel × the
         vertex byte / 255 without `ftoi0`'s dropped step (127 of 128 for a white vertex), as the base renderer's other car
         templates; when the view has not drawn the map, the three fall back to their pass-1 texture. `more_chrome_wheel` pass 1's vertex
         alpha is taken as 0x80, as masked_chrome's.
