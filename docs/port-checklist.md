@@ -2015,6 +2015,12 @@ values below are interim placeholders that keep the engine runnable; each must b
         against the PS2's frame: the car body is about 1.3× the port's, and the road ahead / near are darker on the
         PS2 (0.83× / 0.65×). The frames are 5 s apart in game time and the camera differs a little, so the next step
         is a port shot timed to this state and region checks on fixed surfaces (road texture, kerb).
+        The saved state's player is at the same rest pose ((−679.88, 0.02, −252.95), −77.7°, from its eeMemory.bin), so
+        the parked-racer port shot is the matching set-up. Against the PS2 buffer in the 512 × 448 frame: sky (23, 21,
+        19) both, exact; hotel (29, 28, 25) vs (25, 25, 22). The car and the near road do not line up: the PS2's chase
+        camera sits closer and lower (the car fills more of the frame, the parked car straight ahead) than the port's
+        after `tp`, so those regions compare different surfaces. A fair car / road check needs the PS2's camera pose
+        (readable from the state) and a control command to set the port's camera, not yet written.
       - The same matched frame shows the player's Jetta from behind: PCSX2's paint reads brighter and redder (boot
         lid (50, 44, 43) vs the port's (35, 32, 32); rear panel (47, 21, 21) vs (29, 15, 15)) with its camera a little
         closer. Not a fair paint check yet: the port loaded the stock `vp_jetta_03`, while the state's car may carry
