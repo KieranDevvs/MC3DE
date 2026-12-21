@@ -435,6 +435,10 @@ fn rider_fold(in: VertexOut, uv: vec2<f32>, c1: vec3<f32>, a1: f32, base_a: f32)
         default: {
             let a = clamp(a1, 0.0, 1.0);
             let b = clamp(ap, 0.0, 1.0);
+            // rider_visor_normal: the combined opacity is only the RGB blend factor.
+            // Pass 2 overwrites destination alpha with its own GS-modulated byte.
+            gs_alpha = floor(floor(t2.a * 128.0 + 0.5) * floor(in.fresnel * 128.0) / 128.0) / 128.0;
+            gs_set = true;
             let total = 1.0 - (1.0 - a) * (1.0 - b);
             return vec4<f32>((c1 * a * (1.0 - b) + cp * b) / max(total, 1e-4), total);
         }

@@ -431,18 +431,19 @@ fn rgb_only(ordered: &[usize], batches: &[Batch], material: impl Fn(usize) -> Op
 /// `more_chrome_wheel` and `tex_overlay`, `sprocket`, the brake discs, `car_decal_chrome`) and `default_shiny(_rim)
 /// (_no_alpha)` end with a `colorwrite rgba` pass of their own under an always-passing test (`alphafunc always` or
 /// GEQUAL AREF 0), so the alpha draw is taken whatever the batch's pass and leftover mask (scene.wgsl: the map's alpha
-/// × the program's alpha lane; `bike_brake_rotor` pass 3's As). Not the rider classes (their own fold) or `Shiny`
-/// with its own texture (the pumpkin head's, not traced). Carpaint (program 13, `colorwrite rgba`, `alphafunc always`
+/// × the program's alpha lane; `bike_brake_rotor` pass 3's As). The normal rider visor uses the second
+/// layer's alpha independently of its combined RGB blend. Carpaint (program 13, `colorwrite rgba`, `alphafunc always`
 /// from its list, `gs::CARPAINT_STATES`) when drawn as its three passes (scene.wgsl kind 5): its last pass's As.
 fn frame_alpha(material: &mc3_assets::Material, pass: Pass, rgb_only: bool) -> bool {
     use mc3_assets::RigPasses as R;
     if let Layer::CarPaint { paint, vinyl, .. } = &material.layer {
         return (paint.is_some() || vinyl.is_some()) && !rgb_only;
     }
-    let Layer::Rig { extra, .. } = &material.layer else { return false };
-    if material.rider.is_some() {
-        return false;
+    if let Some(r) = &material.rider {
+        // FUN_003C0350, rider_visor_normal.shadert: both layers overwrite A under ALWAYS.
+        return r.class == 0x35 && r.blend1 & 0xff == 0x44 && r.blend2.is_some_and(|b| b & 0xff == 0x44);
     }
+    let Layer::Rig { extra, .. } = &material.layer else { return false };
     let always = matches!(pass, Pass::TypeBlendAlways | Pass::TypeBlendAlwaysNoZ);
     match extra {
         R::GlassMap | R::Masked { .. } | R::Shiny { .. } => true,
@@ -4432,6 +4433,13 @@ mod mip_tests {
             rim, rim_insert: false, brake: None, rider: None, vu15: None, pre_body: false,
         };
         let masked = |lit| RigPasses::Masked { texgen: [0.0; 4], specular: false, lit, overlay: false };
+        let mut visor = m(RigPasses::None, false);
+        visor.rider = Some(mc3_assets::RiderPasses {
+            class: 0x35, blend1: 0x10044, blend2: Some(0x10044), ..Default::default()
+        });
+        assert!(super::frame_alpha(&visor, Pass::TypeBlendAlways, true));
+        visor.rider.as_mut().unwrap().blend2 = None;
+        assert!(!super::frame_alpha(&visor, Pass::TypeBlendAlways, false));
         let window = m(RigPasses::Window { params: [0.0; 4] }, false);
         assert!(super::frame_alpha(&window, Pass::TypeBlendAlways, false));
         assert!(super::frame_alpha(&m(RigPasses::Emissive, false), Pass::TypeBlendAlwaysNoZ, false));

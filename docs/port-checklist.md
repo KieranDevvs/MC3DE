@@ -2374,7 +2374,8 @@ values below are interim placeholders that keep the engine runnable; each must b
         Interims left: the alpha draw of `car_window` / the emissive lights is taken only under an always-passing
         pass (a folded pass under another test, e.g. `TypeBlend`, keeps the folded alpha);
         the water's depth is the colour draw's (pass 1 writes z where its As ≠ 0); the blended `opaque` parts (Pass
-        Default) still write 1; the riders' folds and particles beyond the above write the port's alpha.
+        Default) still write 1; the normal visor writes pass 2's alpha independently of its combined blend
+        (FUN_003C0350). Other rider folds and particles beyond the above write the port's alpha.
         Debris preserves alpha, trains write the last passing As, ped.shadert clears alpha and the pumpkin head
         takes its own texture's shiny pass (glow.md). With the view's map not drawn the folded passes keep pass 1's (the port leaves pass 2 out); the PS2's
         alpha above 0x80 is clamped at 0x80 (the frame is 8-bit unorm with 1.0 = 0x80).

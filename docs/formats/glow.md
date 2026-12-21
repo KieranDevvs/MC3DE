@@ -229,6 +229,11 @@ does not apply to alpha. Mask 0xF = RGBA (the defaults table), 7 = RGB only (alp
     ⌊mem 42.w · F⌋ / 128, mem 42.w 64 (basecolor alpha 127) or 128, F = clamp(n_c.w + 1, 0.2, 0.8). All take the
     alpha-only draw whatever their pass's test (`envmap::masked_frame_alpha` / `shiny_frame_alpha`, scene.wgsl);
     this includes the pumpkin's `default_shiny`, whose %1 is `fx_rider_vinyl_dot` even without the map.
+  - The normal visor (class 0x35, FUN_003C0350, `rider_visor_normal.shadert`) blends both layers
+    with 0x44. Both write RGBA and the first sets ALWAYS, unchanged by the second. The folded
+    colour still blends by 1 - (1 - a1)(1 - a2), but only the second layer's modulated alpha
+    reaches the glow buffer. Without the environment map the first layer remains. Four normal
+    visor materials occur in the local rider export.
   - The 608 materials in the local pedestrian export all name `ped.shadert`. Its PS2 pass overwrites
     RGBA unconditionally with basecolor alpha zero, so the opaque draw clears alpha even on opaque texels.
   - Carpaint (program 13, `colorwrite rgba`, ALWAYS; GU-126, vu1.md "`carpaint_3pass_dc`"): pass 3's As = (At ·
@@ -250,7 +255,7 @@ does not apply to alpha. Mask 0xF = RGBA (the defaults table), 7 = RGB only (alp
   leaving the previous destination intact. The colour blend factor is independent of this value.
 
   Not modelled yet: the folded passes of `car_window` / the emissive lights under an alpha test other than always,
-  the blended `opaque` parts (their blend pass writes 1), the riders' folds, AFAIL FB_ONLY's alpha write on the
+  the blended `opaque` parts (their blend pass writes 1), other rider folds, AFAIL FB_ONLY's alpha write on the
   `.type` passes, and particles (their materials' masks).
 
 ## Phase 4: the reflection target and its alpha sprite (traced 2026-12-13)
