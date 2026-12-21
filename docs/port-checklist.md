@@ -1897,7 +1897,9 @@ values below are interim placeholders that keep the engine runnable; each must b
         (program 1; `wheel_floating_poly` and `single_pass_wheel` are one pass); since 2026-12-13 also
         `tex_overlay_chrome_wheel_hi_lod`, `default_shiny_rim(_no_alpha)` and the bikes' `sprocket` (vu1.md "Inherited pass
         state" and the three paragraphs after it). Their interims: the folded passes clamp once where the GS clamps after
-        each pass; `default_shiny_rim`'s Ad is taken as pass 1's alpha clamped to 1 (texels above 0x80 would add more);
+        each pass; `default_shiny_rim`'s Ad is taken as pass 1's alpha clamped to 1 (texels above 0x80 would add more; checked
+        2026-12-21: the CLUTs of all 145 `default_shiny_rim` %0 textures in `rim.ppf` peak at exactly 0x80, so the clamp
+        never changes a value);
         `sprocket`'s pass 1 is always the first UV set (`sprocketSpeed`, which switches pass 1 to texsrc 1 above π / 8,
         keeps its registered 0: no writer of the name is found and no bike is driven; checked 2026-12-21: the
         string `sprocketSpeed` at 0x64B330 has no code reference (no `lui 0x65` + `addiu −0x4CD0` pair, no pointer
