@@ -1953,7 +1953,9 @@ values below are interim placeholders that keep the engine runnable; each must b
         Ruled out: in sd_midnight_clear.pck the material at 0xDCD38 (tag 0x7A1EF8) holds its texture object at
         0xDCD50 (tag 0x7A2320): upload word 0xC7, index 0x80 / total 0x84 (× 256 bytes: level 0 and its CLUT only),
         level-1 id 0, so the hat has no mip chain to fall to. PCSX2's flat, lifted sky is still unexplained; left to
-        try: a GS dump of this frame (PCSX2's GS debugger) to read the hat's draw directly.
+        try: a GS dump of this frame (PCSX2's GS debugger) to read the hat's draw directly. Blocked like pad input:
+        PCSX2 2.8.2 has no command-line GS dump (`-help`: no such switch), only the hotkey / menu, which needs window
+        input this setup cannot send (the computer-use grant cannot name the portable PCSX2; PINE has no such call).
       - Frame alpha (the source weight with `m_useFbAlpha`, 19 of 39 files): the port writes each draw's own As where
         the GS writes As (blending never touches it; the clear writes 0, the sky hat and single-texture city / prop
         draws their texel × vertex alpha, `city_window` its base texture's alpha, `city_road` its grain's, the decal
