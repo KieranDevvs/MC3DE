@@ -129,7 +129,13 @@ writer. Recommendation at the end.
    (+0x12E4) stays player 1's and is 0 with two players (the reset reads it only with one local player). Verified by
    the unit test `each_local_player_keeps_its_own_splits` and a two-player autocross render (both HUDs show the lap
    times and target).
-9. **Replay with two players** (traced format, blocked on X-22): packet 31 bytes, both cars' controls.
+9. **Replay with two players** (format traced and ported with X-22: 31-byte packets, every local player's controls
+   written after player 1's, `replay::packet_size`). Open, found 2026-12-21: the two-player replay desyncs. `mc3
+   atlanta_midnight_clear --car vp_350z_04 --players 2 --race <atl_autox_easy_uptown_race01.rac> --replay-check 600
+   --throttle 1 --mute` reports a desync at frame 179 (player 1's y 0.6223892 recorded, 0.62238944 replayed: one ulp)
+   and the stream not at its end; the same run with one player has no desync and ends the stream. Same with or
+   without `--local-car`. Next: find which state player 2's playback does not restore (its pending shift edges,
+   the local controls' engine-only fields, or the order the packets are read against the frames).
 10. Players 3 / 4: unreachable on the disc (FUN_0034C870 asserts, anchor files only for 1 / 2). `--players 3/4`
     stays a debug option; no task.
 
