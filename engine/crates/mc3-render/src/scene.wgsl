@@ -1201,8 +1201,9 @@ fn fs_cloak(in: VertexOut) -> @location(0) vec4<f32> {
     // 1) × mem 42 under modulate2x; the cloak's and the Shield's (colours 0, ambient 0.5) leave the texel.
     let n = normalize(in.normal);
     let lit = 2.0 * min(material.texgen.y + material.texgen.z * max(0.0, -dot(material_light_dir(), n)), 1.0);
-    // Pass 0 and the 768..771 pass: the copy at the distortion coordinates, normal blend, twice. The copy's alpha
-    // (the frame buffer's) is not known: taken as opaque (GU-103).
+    // Pass 0 and the 768..771 pass: the copy at the distortion coordinates, normal blend, twice. The copies write RGB
+    // only (colour mask 7 / FBMSK 0xFF000000), so the texel alpha is the car paint render's 0x80 (FUN_002CE830's
+    // alpha-only sprite, customisation.md): As = 1 and the two passes give the copy itself (1 − (1 − a)² with a = 1).
     let s = textureSample(base_tex, tex_sampler, in.reflect_uv).rgb * material.base_color.rgb * lit;
     let a = clamp(material.base_color.a, 0.0, 1.0);
     let a2 = 1.0 - (1.0 - a) * (1.0 - a);

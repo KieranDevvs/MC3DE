@@ -792,6 +792,12 @@ composited. Cutscene race starters draw the same way with their own `decal.pck` 
   carpaint defaults); its draw setup +0x3C FUN_003C3A60 is carpaint's: per texture the TEX0 / TEX1 / CLAMP /
   MIPTBP1 quads, twelve uploaded to mem 768..779. So the passes differ only in the texture; the blend and tests
   are the shader's for all of them.
+- Its material draw vt+0x28 FUN_003C39C0 calls the setup with a fourth argument 0, which first sets render state 8
+  (basecolor, DAT_70000080) to 0x80FFFFFF, then replays the template's stream (FUN_002B2118 → FUN_002B1F40) and
+  flushes (FUN_002AD1D8). `distort.shadert`'s one pass sets `lighting dir`, `depthfunc closerequal` (2: FUN_002AFFE0's
+  list never 0, always 1, closerequal 2, closer 3), `blendset normal`, `colorwrite rgba` and `alphafunc always`, and
+  no basecolor or depthwrite: so every `distort` draw has base colour 0x80FFFFFF, normal blend and ZTST GEQUAL
+  whatever its caller set, and the caller's depthwrite (traced 2026-12-21, GU-162).
 - The car pack's instance (vehicle model object +0x386C, every car the same layout) has three textures: 0
   `__metalflake__`, 1 an inline texture object of the pack, 2 `__envmap__`. The name resolver FUN_003B5C50 maps
   `__metalflake__` to DAT_00616220, a 256 × 256 32-bit render texture the texture manager creates as `paint`

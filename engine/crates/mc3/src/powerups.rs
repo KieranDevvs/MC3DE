@@ -705,18 +705,17 @@ impl ShieldFx {
     /// centroid through that matrix (FUN_0046BD48), `max_z` the bound's AABB max z (FUN_0025D950 +0x1C), `clock`
     /// DAT_0070E524. The matrix rotY(t) × L at the place, L the car's rows × |max z| · (0.8, 0.7, 1.358) (turning
     /// about the car's y at 1 rad/s); g the glow clamped to [0, 1]; word 0x33 = −0.033 · glow; word 0x35 =
-    /// (0.5 sin 3t + 0.5, 0, 0.113 + 0.2 g, 1); the colour (0.25 + 0.35 g, 0.25 + 0.35 g, 1) with alpha
-    /// ((int)(g · 255) + 1) >> 1.
+    /// (0.5 sin 3t + 0.5, 0, 0.113 + 0.2 g, 1). The draw writes (0.25 + 0.35 g, 0.25 + 0.35 g, 1) with alpha
+    /// ((int)(g · 255) + 1) >> 1 into state 8 (DAT_70000080, 0x2F4EF8), but the material draw `distort`'s
+    /// FUN_003C39C0 → FUN_003C3A60(.., 0) sets it to 0x80FFFFFF before the template's states and the flush, and
+    /// `distort.shadert` sets no basecolor: the colour drawn is 0x80FFFFFF.
     pub fn bubble(&self, instance: Mat4, place: Vec3, max_z: f32, clock: f32) -> ShieldBubble {
         let l = Self::local(instance, max_z);
         let matrix = Mat4::from_translation(place) * l * Mat4::from_rotation_y(clock);
         let g = self.glow.clamp(0.0, 1.0);
         let pulse = Self::PULSE[1] + (Self::PULSE[0] - Self::PULSE[1]) * ((clock * Self::PULSE_RATE).sin() * 0.5 + 0.5);
         let second = [pulse, 0.0, Self::FRESNEL[1] + (Self::FRESNEL[0] - Self::FRESNEL[1]) * g, 1.0];
-        let byte = |v: f32| ((v * 255.0) as i32 & 0xFF) as f32;
-        let rg = byte(g * 0.35 + 0.25) / 255.0;
-        let a = (((g * 255.0) as i32 & 0xFF) + 1) >> 1;
-        ShieldBubble { matrix, normal_scale: Self::NORMAL_SCALE * self.glow, second, color: [rg, rg, byte(1.0) / 255.0, a as f32 / 128.0] }
+        ShieldBubble { matrix, normal_scale: Self::NORMAL_SCALE * self.glow, second, color: [1.0; 4] }
     }
 }
 
@@ -776,9 +775,10 @@ mod tests {
         assert!((b.matrix.x_axis.x - 1.6).abs() < 1e-6 && (b.matrix.y_axis.y - 1.4).abs() < 1e-6 && (b.matrix.z_axis.z - 2.716).abs() < 1e-6);
         assert_eq!(b.matrix.w_axis, glam::Vec4::new(1.0, 0.665, 0.06, 1.0));
         assert!((b.normal_scale + 0.0033).abs() < 1e-6);
-        // g 0.1: word 0x35 (0.5, 0, 0.133, 1); colour bytes 72, 72, 255, alpha (25 + 1) >> 1 = 13.
+        // g 0.1: word 0x35 (0.5, 0, 0.133, 1); the colour the draw writes (bytes 72, 72, 255, 13) is replaced by
+        // FUN_003C3A60's 0x80FFFFFF.
         assert!((b.second[0] - 0.5).abs() < 1e-6 && (b.second[2] - 0.133).abs() < 1e-6);
-        assert_eq!(b.color, [72.0 / 255.0, 72.0 / 255.0, 1.0, 13.0 / 128.0]);
+        assert_eq!(b.color, [1.0; 4]);
         // A deflection: the shooter straight ahead (−z) of a car turned half round: (0, 0.5, −1) normalised, in the
         // car's frame (0, 0.447, 0.894); length 2.5; the glow + 2.
         let car = Mat4::from_rotation_translation(glam::Quat::from_rotation_y(std::f32::consts::PI), Vec3::new(5.0, 0.0, 5.0));

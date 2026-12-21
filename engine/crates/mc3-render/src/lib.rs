@@ -171,7 +171,8 @@ pub struct Distort {
     pub color: [f32; 4],
     /// The third pass samples the model's own texture (the Shield's `fx_shield_tex`) instead of `__envmap__`.
     pub own_texture: bool,
-    /// ZMSK 0 (the cloak) or 1 (the Shield).
+    /// Depth written (state 7, `depthwrite`; `distort.shadert` sets none, so the caller's): 1 for the cloak, the
+    /// Shield's bubble (0x2F4FA4), Ice's cube (0x2F3188) and the Disruptor's sphere (0x1C7A28).
     pub depth_write: bool,
     /// The 772..775 pass samples the model's own texture at its UVs (Ice's `fx_icecube`), else it adds nothing
     /// (`noalpha` / `fx_no_alpha`).
@@ -181,11 +182,59 @@ pub struct Distort {
     pub light_dir: [f32; 3],
     pub light_color: f32,
     pub ambient: f32,
+    /// Where its view copy is taken and the model drawn.
+    pub site: DistortSite,
 }
 
 impl Distort {
     /// The cloak (FUN_002FD818): mem 51 = (−0.045, DAT_00616320), mem 53 = (0.4, 0, 0.2, 1), base colour 0x80FFFFFF.
-    pub const CLOAK: Distort = Distort { normal_scale: -0.045, second: [0.4, 0.0, 0.2, 1.0], color: [1.0; 4], own_texture: false, depth_write: true, model_uv_pass: false, light_dir: [0.0, -1.0, 0.0], light_color: 0.0, ambient: 0.5 };
+    pub const CLOAK: Distort = Distort { normal_scale: -0.045, second: [0.4, 0.0, 0.2, 1.0], color: [1.0; 4], own_texture: false, depth_write: true, model_uv_pass: false, light_dir: [0.0, -1.0, 0.0], light_color: 0.0, ambient: 0.5, site: DistortSite::Cloak };
+}
+
+/// Where a `distort.shadert` model's view copy is taken (abilities.md "Shield's draw", "The Disruptor's overlay").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DistortSite {
+    /// The cloaked car body's (FUN_002FD818's copy in its pass-0x100 draw): one copy after the cars' body step, every
+    /// cloaked model drawn over it.
+    #[default]
+    Cloak,
+    /// A view draw effect (`Renderer::set_effects`): its own copy of the frame so far, taken where the effect list
+    /// puts it, after the pickups (FUN_002F4550 in the Shield's FUN_002F4788 and Ice's FUN_002F2E80 from the holder
+    /// draws at 0x511DC0 / 0x511E24; FUN_0052AFB0 in the Disruptor's FUN_001C70E0 at 0x511EC0).
+    Effect,
+}
+
+/// One draw of the view draw's effect list after the pickups (0x511D68), in its order (`Renderer::set_effects`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Effect {
+    /// A [`DistortSite::Effect`] model: the frame so far copied into the 256 × 256 texture, then the model.
+    Distort(ModelId),
+    /// A dynamic layer drawn here instead of with the other layers.
+    Layer(DynLayerId),
+}
+
+/// One holder's draws FUN_002DBD90 in [`effect_list`]: its shot's bolts (holder +0x78's draw), its effect's models
+/// (+0x80 vt+0x30: Ice's cube, the Shield's bubble) and the Shield rings' bolts drawn after its bubble (FUN_002F50B8).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HolderEffects {
+    pub shot: Option<DynLayerId>,
+    pub models: [Option<ModelId>; 2],
+    pub rings: Option<DynLayerId>,
+}
+
+/// The view draw's effect list (`Renderer::set_effects`): the holders in order (0x511DC0 the session players,
+/// 0x511E24 the AI racers), each its shot's bolts, its models and its rings' bolts; then the Disruptor's overlay
+/// (0x511EC0): its quads' layer and its sphere.
+pub fn effect_list(holders: impl IntoIterator<Item = HolderEffects>, overlay: Option<DynLayerId>, sphere: Option<ModelId>) -> Vec<Effect> {
+    let mut out = Vec::new();
+    for h in holders {
+        out.extend(h.shot.map(Effect::Layer));
+        out.extend(h.models.iter().flatten().map(|&m| Effect::Distort(m)));
+        out.extend(h.rings.map(Effect::Layer));
+    }
+    out.extend(overlay.map(Effect::Layer));
+    out.extend(sphere.map(Effect::Distort));
+    out
 }
 
 /// City GS alpha test reference: AREF 0x37 of 0x80 (TEST_1 set by the city draw, FUN_0024ABC0).
@@ -1298,6 +1347,8 @@ pub struct Renderer {
     grab_pipeline: wgpu::RenderPipeline,
     grab_layout: wgpu::BindGroupLayout,
     dynamic: Vec<DynLayer>,
+    /// The view draw's effects after the pickups, in order (`set_effects`).
+    effects: Vec<Effect>,
     env: EnvTarget,
     reflect: ReflectTarget,
     glow: GlowPipelines,
@@ -1753,6 +1804,9 @@ struct CloakTargets {
     resolve: Option<wgpu::TextureView>,
     /// `fs_grab`'s group: the source and the view rectangle.
     grab_group: wgpu::BindGroup,
+    /// The effects' copies (`Renderer::set_effects`): the same over the scene target, which every pass after the
+    /// cars' resolves into (or is, without MSAA).
+    late_grab_group: wgpu::BindGroup,
     rect: wgpu::Buffer,
 }
 
@@ -2343,7 +2397,7 @@ impl Renderer {
             trail_draw: None,
             sos_movers: None,
             pipelines, camera_buffer, camera_group, overlay_buffer, overlay_group, clear_buffer, clear_group, material_layout, sampler, ps2_mips: false, object_rigs: [[[0.0; 4]; 8]; OBJECT_RIGS], white, models: Vec::new(), color_format, samples,
-            render_scale: 1.0, fixed_size: None, gpu_timer: None, drawn: std::cell::Cell::new(0), fxaa: false, post_pipeline, post_layout, post_sampler, grab_pipeline, grab_layout, dynamic: Vec::new(), env,
+            render_scale: 1.0, fixed_size: None, gpu_timer: None, drawn: std::cell::Cell::new(0), fxaa: false, post_pipeline, post_layout, post_sampler, grab_pipeline, grab_layout, dynamic: Vec::new(), effects: Vec::new(), env,
             reflect,
         }
     }
@@ -2410,6 +2464,16 @@ impl Renderer {
     /// Removes every dynamic layer (e.g. on a city switch).
     pub fn clear_dynamic_layers(&mut self) {
         self.dynamic.clear();
+        self.effects.clear();
+    }
+
+    /// The view draw's effects after the pickups (0x511D68), drawn in this order: the holders' draws FUN_002DBD90
+    /// (0x511DC0 for the session players, 0x511E24 for the AI racers: a shot's bolts, then the effect's draw, the
+    /// Shield's bubble and its rings or Ice's cube), then the Disruptor's overlay (0x511EC0: its quads, its own view
+    /// copy and the sphere). A listed layer is drawn only here; a listed [`DistortSite::Effect`] model takes its own
+    /// copy of the frame so far.
+    pub fn set_effects(&mut self, effects: Vec<Effect>) {
+        self.effects = effects;
     }
 
     /// Adds a dynamic-quad layer with its texture (RGBA8); `alpha_ref` is the alpha-test reference (0..1, PS2
@@ -2904,7 +2968,16 @@ impl Renderer {
                 wgpu::BindGroupEntry { binding: 3, resource: rect.as_entire_binding() },
             ],
         });
-        let cloak = CloakTargets { texture, resolve, grab_group, rect };
+        let late_grab_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("late grab"),
+            layout: &self.grab_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&scene.as_ref().expect("the scene target").0) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.post_sampler) },
+                wgpu::BindGroupEntry { binding: 3, resource: rect.as_entire_binding() },
+            ],
+        });
+        let cloak = CloakTargets { texture, resolve, grab_group, late_grab_group, rect };
         let glow = self.glow.targets(device, &scene.as_ref().expect("the scene target").0, &self.reflect.view, (width, height));
         let sun = self.sun.targets(device, &scene.as_ref().expect("the scene target").0, (width, height));
         let depth = create_depth(device, width, height, self.samples);
@@ -3193,7 +3266,13 @@ impl Renderer {
         let post_steps: Vec<(Draws, Vec<(Pass, Vec<&wgpu::RenderPipeline>)>)> = vec![main(one(Pass::Unfogged, &[&p.unfogged]))];
         // Stealth's cloak: a cloaked car copies the view so far in its pass-0x100 draw (FUN_002FD818's FUN_0052AFB0
         // sprite into `__metalflake__`), so the scene pass ends after the cars' body step and resumes after the copy.
-        let cloaked = self.models.iter().any(|m| m.visible && !m.overlay && m.cloak.is_some());
+        let cloaked = self.models.iter().any(|m| m.visible && !m.overlay && m.cloak.is_some_and(|d| d.site == DistortSite::Cloak));
+        // The effects' own copies (`set_effects`): a listed effect model that draws.
+        let effect_model = |e: &Effect| match *e {
+            Effect::Distort(id) => self.models.get(id.0).filter(|m| m.visible && !m.overlay && m.cloak.is_some_and(|d| d.site == DistortSite::Effect)),
+            Effect::Layer(_) => None,
+        };
+        let late_copy = self.effects.iter().any(|e| effect_model(e).is_some());
         let split = if cloaked { steps.iter().position(|s| s.0 == Draws::CarBody).map_or(steps.len(), |i| i + 1) } else { steps.len() };
         // Phase 4 starts with FUN_00562318 binding the target and ends with FUN_00561F18's sprites over the frame,
         // drawn where the additive slot's step was.
@@ -3328,11 +3407,11 @@ impl Renderer {
             }
         };
         // Stage 0: before the frame-buffer glow; 1: after it, before the sun; 2: after the sun; 3: phase 4's target.
-        let draw_layers = |pass: &mut wgpu::RenderPass<'_>, stage: u8| {
-            for layer in self.dynamic.iter().filter(|l| l.stage() == stage && l.view.is_none_or(|v| v == view)) {
-                let (Some(v), Some(i)) = (&layer.vertices, &layer.indices) else { continue };
+        let draw_layer = |pass: &mut wgpu::RenderPass<'_>, layer: &DynLayer| {
+            {
+                let (Some(v), Some(i)) = (&layer.vertices, &layer.indices) else { return };
                 if layer.index_count == 0 {
-                    continue;
+                    return;
                 }
                 pass.set_bind_group(1, &layer.group, &[]);
                 pass.set_vertex_buffer(0, v.slice(..));
@@ -3369,6 +3448,54 @@ impl Renderer {
                     }
                 }
             }
+        };
+        let draw_layers = |pass: &mut wgpu::RenderPass<'_>, stage: u8| {
+            for (k, layer) in self.dynamic.iter().enumerate() {
+                if layer.stage() == stage && layer.view.is_none_or(|v| v == view) && !self.effects.contains(&Effect::Layer(DynLayerId(k))) {
+                    draw_layer(pass, layer);
+                }
+            }
+        };
+        // A `distort.shadert` model over the 256 × 256 copy (`Pipelines::cloak`).
+        let draw_distort = |pass: &mut wgpu::RenderPass<'_>, model: &GpuModel, d: Distort| -> usize {
+            // Per model: mem 42 (base colour), mem 53 (tint), mem 51.x (texgen.x) and the third pass's texture
+            // (the model's own, flags bit 1, else `__envmap__`).
+            let own = (d.own_texture || d.model_uv_pass).then(|| model.textures.first()).flatten().map(|t| t.create_view(&Default::default()));
+            let params = MaterialParams {
+                base_color: d.color,
+                tint: d.second,
+                scale: [1.0; 2],
+                kind: 0,
+                flags: 1 | (u32::from(own.is_some() && d.own_texture) << 1) | (u32::from(own.is_some() && d.model_uv_pass) << 2),
+                alpha_ref: 0.0,
+                _pad0: 0.0,
+                uv_scroll: [0.0; 2],
+                _pad: [d.light_dir[0], d.light_dir[1], d.light_dir[2], 0.0],
+                texgen: [d.normal_scale, d.ambient, d.light_color, 0.0],
+            };
+            let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("distort-material"), contents: bytemuck::bytes_of(&params), usage: wgpu::BufferUsages::UNIFORM });
+            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("distort"),
+                layout: &self.material_layout,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&targets.cloak.texture) },
+                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(own.as_ref().unwrap_or(&self.white)) },
+                    wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                ],
+            });
+            pass.set_pipeline(if d.depth_write { &p.cloak } else { &p.cloak_no_z });
+            pass.set_bind_group(1, &group, &[]);
+            pass.set_vertex_buffer(1, model.instance_buffer.slice(..));
+            let mut n = 0;
+            for batch in model.batches.iter().filter(|b| box_in_frustum(&planes, b.bounds.get())) {
+                n += 1;
+                let prim = &model.primitives[batch.primitive];
+                pass.set_vertex_buffer(0, prim.vertices.slice(..));
+                pass.set_index_buffer(prim.indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..prim.index_count, 0, batch.instances.clone());
+            }
+            n
         };
         if phase4 {
             // FUN_00562318: the target with the view's camera (its viewport and aspect reset to the target's,
@@ -3420,7 +3547,9 @@ impl Renderer {
             }
             draw_layers(&mut pass, 3);
         }
-        let end_store = if resolve_target.is_some() && overlay.is_none() && last { wgpu::StoreOp::Discard } else { wgpu::StoreOp::Store };
+        let last_store = if resolve_target.is_some() && overlay.is_none() && last { wgpu::StoreOp::Discard } else { wgpu::StoreOp::Store };
+        // With an effect's copy the pass ends after the pickups and a last pass resumes it.
+        let end_store = if late_copy { wgpu::StoreOp::Store } else { last_store };
         // With the sun the pass ends before its chain reads the frame and a last pass resumes it.
         let final_store = if sun.is_some() || trail.is_some() { wgpu::StoreOp::Store } else { end_store };
         // With the glow the scene pass ends before it and a second pass resumes the multisampled buffer.
@@ -3543,12 +3672,15 @@ impl Renderer {
             let store = if cloaked || glow.is_some() { wgpu::StoreOp::Store } else { scene_store };
             steps_with_pass_0x80!(0, split, if cloaked { targets.cloak.resolve.as_ref() } else { resolve_target }, store);
         }
-        if cloaked {
-            drop(pass);
-            // The copy: the view's rectangle (the camera viewport DAT_0070E50C +0x16C..+0x178) over 0..256.
+        if cloaked || late_copy {
+            // The copy: the view's rectangle (the camera viewport DAT_0070E50C +0x16C..+0x178) over 0..256. The
+            // Disruptor's copies the whole frame (0, 0, W, H), the same rectangle with its one local player.
             let (tw, th) = (targets.size.0 as f32, targets.size.1 as f32);
             let rect = viewport.map_or([0.0, 0.0, 1.0, 1.0], |[x, y, w, h]| [x / tw, y / th, w / tw, h / th]);
             queue.write_buffer(&targets.cloak.rect, 0, bytemuck::cast_slice(&rect));
+        }
+        if cloaked {
+            drop(pass);
             {
                 let mut grab = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("cloak copy"),
@@ -3590,43 +3722,8 @@ impl Renderer {
             }
             pass.set_bind_group(0, &self.camera_group, &[]);
             for model in self.models.iter().filter(|m| m.visible && !m.overlay) {
-                let Some(d) = model.cloak else { continue };
-                // Per model: mem 42 (base colour), mem 53 (tint), mem 51.x (texgen.x) and the third pass's texture
-                // (the model's own, flags bit 1, else `__envmap__`).
-                let own = (d.own_texture || d.model_uv_pass).then(|| model.textures.first()).flatten().map(|t| t.create_view(&Default::default()));
-                let params = MaterialParams {
-                    base_color: d.color,
-                    tint: d.second,
-                    scale: [1.0; 2],
-                    kind: 0,
-                    flags: 1 | (u32::from(own.is_some() && d.own_texture) << 1) | (u32::from(own.is_some() && d.model_uv_pass) << 2),
-                    alpha_ref: 0.0,
-                    _pad0: 0.0,
-                    uv_scroll: [0.0; 2],
-                    _pad: [d.light_dir[0], d.light_dir[1], d.light_dir[2], 0.0],
-                    texgen: [d.normal_scale, d.ambient, d.light_color, 0.0],
-                };
-                let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("distort-material"), contents: bytemuck::bytes_of(&params), usage: wgpu::BufferUsages::UNIFORM });
-                let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("distort"),
-                    layout: &self.material_layout,
-                    entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() },
-                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&targets.cloak.texture) },
-                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(own.as_ref().unwrap_or(&self.white)) },
-                        wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                    ],
-                });
-                pass.set_pipeline(if d.depth_write { &p.cloak } else { &p.cloak_no_z });
-                pass.set_bind_group(1, &group, &[]);
-                pass.set_vertex_buffer(1, model.instance_buffer.slice(..));
-                for batch in model.batches.iter().filter(|b| box_in_frustum(&planes, b.bounds.get())) {
-                    drawn += 1;
-                    let prim = &model.primitives[batch.primitive];
-                    pass.set_vertex_buffer(0, prim.vertices.slice(..));
-                    pass.set_index_buffer(prim.indices.slice(..), wgpu::IndexFormat::Uint32);
-                    pass.draw_indexed(0..prim.index_count, 0, batch.instances.clone());
-                }
+                let Some(d) = model.cloak.filter(|d| d.site == DistortSite::Cloak) else { continue };
+                drawn += draw_distort(&mut pass, model, d);
             }
             draw_steps(&mut pass, &steps[split..], &mut drawn);
         }
@@ -3724,6 +3821,66 @@ impl Renderer {
         }
         draw_layers(&mut pass, 2);
         draw_steps(&mut pass, &post_steps, &mut drawn);
+        // The effects after the pickups (`set_effects`): each effect model ends the pass, copies the frame so far into
+        // the 256 × 256 texture (FUN_002F4550 / FUN_0052AFB0: RGB only, its alpha the paint render's 0x80) and resumes.
+        let copies = self.effects.iter().filter(|e| effect_model(e).is_some()).count();
+        let mut copied = 0;
+        for e in &self.effects {
+            match *e {
+                Effect::Layer(id) => {
+                    if let Some(layer) = self.dynamic.get(id.0).filter(|l| l.view.is_none_or(|v| v == view)) {
+                        draw_layer(&mut pass, layer);
+                    }
+                }
+                Effect::Distort(_) => {
+                    let Some(model) = effect_model(e) else { continue };
+                    let Some(d) = model.cloak else { continue };
+                    drop(pass);
+                    {
+                        let mut grab = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                            label: Some("effect copy"),
+                            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                                view: &targets.cloak.texture,
+                                depth_slice: None,
+                                resolve_target: None,
+                                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                            })],
+                            depth_stencil_attachment: None,
+                            timestamp_writes: None,
+                            occlusion_query_set: None,
+                            multiview_mask: None,
+                        });
+                        grab.set_pipeline(&self.grab_pipeline);
+                        grab.set_bind_group(0, &targets.cloak.late_grab_group, &[]);
+                        grab.draw(0..3, 0..1);
+                    }
+                    copied += 1;
+                    pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some("scene (after an effect's copy)"),
+                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                            view: color,
+                            depth_slice: None,
+                            resolve_target,
+                            ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: if copied < copies { wgpu::StoreOp::Store } else { last_store } },
+                        })],
+                        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                            view: depth,
+                            depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }),
+                            stencil_ops: None,
+                        }),
+                        timestamp_writes: None,
+                        occlusion_query_set: None,
+                        multiview_mask: None,
+                    });
+                    if let Some([x, y, w, h]) = viewport {
+                        pass.set_viewport(x, y, w, h, 0.0, 1.0);
+                        pass.set_scissor_rect(x as u32, y as u32, w as u32, h as u32);
+                    }
+                    pass.set_bind_group(0, &self.camera_group, &[]);
+                    drawn += draw_distort(&mut pass, model, d);
+                }
+            }
+        }
         let total = drawn;
         drop(pass);
         if overlay.is_some() {
@@ -4245,6 +4402,24 @@ fn uniform_entry(binding: u32, visibility: wgpu::ShaderStages) -> wgpu::BindGrou
         visibility,
         ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
         count: None,
+    }
+}
+
+#[cfg(test)]
+mod effect_tests {
+    use super::*;
+
+    /// The holders' draws in order (a shot's bolts, the effect's models, the rings' bolts), then the Disruptor's quads
+    /// and sphere; the cloak keeps the shared copy.
+    #[test]
+    fn effect_list_order() {
+        let h0 = HolderEffects { shot: Some(DynLayerId(0)), models: [None, Some(ModelId(5))], rings: Some(DynLayerId(1)) };
+        let h1 = HolderEffects { shot: Some(DynLayerId(2)), models: [Some(ModelId(7)), None], rings: Some(DynLayerId(3)) };
+        let e = effect_list([h0, h1], Some(DynLayerId(9)), Some(ModelId(6)));
+        use Effect::*;
+        assert_eq!(e, vec![Layer(DynLayerId(0)), Distort(ModelId(5)), Layer(DynLayerId(1)), Layer(DynLayerId(2)), Distort(ModelId(7)), Layer(DynLayerId(3)), Layer(DynLayerId(9)), Distort(ModelId(6))]);
+        assert!(effect_list([], None, None).is_empty());
+        assert_eq!(super::Distort::CLOAK.site, DistortSite::Cloak);
     }
 }
 

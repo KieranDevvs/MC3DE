@@ -236,13 +236,22 @@ flag, detonate, paint and tag races.
     VU1 0x35 = (0.5 sin(t · +0x1B0) + 0.5 lerped from +0x1AC to +0x1A8, 0, +0x1A4 + (+0x1A0 − +0x1A4) · g, 1)
     (FUN_003B5FF0; FUN_0041C8B0 is the sine), the GS colour DAT_70000080 = (0.25 + 0.35 g, 0.25 + 0.35 g, 1) with
     alpha ((int)(g · 255) + 1) >> 1, 0x34 = (0, 1, 0, 0) and sixteen (0, 0, 1, 0) at 0x318.. (FUN_002F42E0), 0x33 =
-    +0x198 · glow (FUN_002F4250, −0.033 · glow); depth test on, ZMSK 1 (no depth write); the model DAT_00622FDC
-    vt+0x20(0, matrix, 0, 0, 0, 0). That model is `fx/powerup_shield` / `powerup_shield` (FUN_003B1768, set up at
+    +0x198 · glow (FUN_002F4250, −0.033 · glow); the render states before the model (0x2F4F2C..0x2F4FE8, the
+    scratchpad block, models.md "Material render states"): blend set 0, depthfunc 2, depthwrite 1, cull 0 (the
+    depthwrite 0 at 0x2F4C20 and FUN_002F4550's 0 are the copy's); the model DAT_00622FDC vt+0x20(0, matrix, 0, 0, 0,
+    0). The material draw `distort` vt+0x28 FUN_003C39C0 → FUN_003C3A60(.., 0) sets state 8 to 0x80FFFFFF and replays
+    `distort.shadert`'s stream (FUN_002B2118: `lighting dir`, `depthfunc closerequal` = 2, `blendset normal`,
+    `colorwrite rgba`, `alphafunc always`) before the flush, so the colour above never reaches the GS: the bubble draws
+    with base colour 0x80FFFFFF, normal blend, ZTST GEQUAL and depth written (traced 2026-12-21). FUN_002F4550's copy
+    writes RGB only (state 9 = 7, blend 5 overwrite, depthfunc 1); the texture's alpha is the car paint render's 0x80
+    (FUN_002CE830's alpha-only `none` sprite, customisation.md), so the copy passes are opaque (As = 1). That model is `fx/powerup_shield` / `powerup_shield` (FUN_003B1768, set up at
     0x553738 beside `hud_powerup` and Ice's `fx/powerup_icecube`): `pSphere3.mesh` (radius 1) with
     `distort.shadert 3 __metalflake__ fx_no_alpha fx_shield_tex.tex`, so the cloak's three passes with the shield
     texture in the env-map pass. Then FUN_00526D00(0x61C2B8) and the rings FUN_002F50B8(this, owner, L) (state:
     FUN_0052ECB8(2, 0x80), FUN_0052EE80(0), FUN_0052EC98(2), FUN_0052E8A0(0), FUN_0052EF40(1, 1), FUN_0052EEC0(1),
-    FUN_0052EC30(1), restored after): each record with age a < length l, f = a / l, from the direction d (car
+    FUN_0052EC30(1), restored after; no fog setter, so the immediate-mode fog bit FUN_0052EE00 is the last setter's in
+    the view draw: on from the particle library FUN_001D9558 at 0x511C74, off again after it by the snow, the
+    explosions' flare, live sparks, a drawn light-trail point, the sun or a drawn pickup; GU-162): each record with age a < length l, f = a / l, from the direction d (car
     frame): a hit's ring (+0xE0 = 0) draws a lightning bolt FUN_001D2CD8(f, 1, d, d', L, colours (0.25, 0.25, 1, 1)
     → (0.25, 0.25, 1, 0), depth 4, a rand, 2 branches; bend (0, 2, 0), jitter (1, 1, 1), bytes 0 / 0) to a random unit
     d' (draws 2r − 1, r, 2r − 1, normalised; the seed a fourth draw & 0x7FFF); a deflection's throws
@@ -259,8 +268,9 @@ flag, detonate, paint and tag races.
     +4), so the direction is from the target car to the shooter car; the record written is the next one whatever it
     holds. Ported 2026-12-14 (GU-162): the glow FUN_002F3E80 (`ShieldFx::tick`, as the
     Shield's vt+0x28: one object for every car, the glow decaying by glow · 1.8 · dt), its start, and the bubble
-    (`ShieldFx::bubble`, `mc3_render::Distort` over the cloak's copy; the export `powerup_shield.glb` and the car
-    bound's centroid `Bound.Centroid`); the decompile's rig is three directions (0, 1, 0), colours 0, ambient 0.5
+    (`ShieldFx::bubble`, `mc3_render::Distort`; the export `powerup_shield.glb` and the car bound's centroid
+    `Bound.Centroid`; since 2026-12-21 over its own copy at the holder draw's point after the pickups, with its rings'
+    bolts after it, `Renderer::set_effects`, and base colour 0x80FFFFFF with depth written); the decompile's rig is three directions (0, 1, 0), colours 0, ambient 0.5
     (the cloak's lit colour). The damage object's +0x34 is the response's raw impact (|impulse| less its upward part,
     before the scale; 0x2D43CC) and +0x38.. the pair's first contact point on the car's own side (pair +0x20 / +0x2C,
     0x2D2E18) turned into the car's frame (0x2D4368..). +0x34 is zeroed by FUN_002D4E40, which the owner update
@@ -331,10 +341,16 @@ flag, detonate, paint and tag races.
     in front of the camera: rows x · (+0x14 · f), y · (+0x18 · f), z (unscaled) at c, turned about its y by
     DAT_00614614 (+= dt, kept in [0, 2π); FUN_0023F2D0 turns the x and z rows: x' = x cos a − z sin a, z' = x sin a +
     z cos a), Roar's light rig, VU1 0x33 = +0xC (−0.011), 0x34 / 0x318.. as the Shield, 0x35 =
-    (1, 0, 0, 1), ZMSK 1, colour 0x80FFFFFF, depth test 5, material 0x614618; then FUN_00526D00(0x61C2B8).
-    Ported 2026-12-14: the three quads (`powerups::DisruptorOverlay`, a `DynKind::AdditiveAlways` layer after the
-    pickups'); the sphere 2026-12-14 (`DisruptorOverlay::sphere`, the Shield's model through
-    `mc3_render::Distort` with word 0x33 −0.011 and 0x35 (1, 0, 0, 1), so its third pass adds nothing; GU-162).
+    (1, 0, 0, 1), and the render states (0x1C79D8..0x1C7AB0) depthfunc 1 (ALWAYS), depthwrite 1, basecolor 0x80FFFFFF and
+    blend set 5 (DAT_7000006C: state 3, FUN_002AD1D8's overwrite 0x80_000000A8, not a depth test), material 0x614618;
+    then FUN_00526D00(0x61C2B8). The material draw (FUN_003C3A60, as the Shield's) replaces the blend and the test with
+    the template's `blendset normal` and `depthfunc closerequal`, so the sphere blends normally, tests GEQUAL and writes
+    depth; the copy (FUN_0052EF40(1, 0)) writes RGB only (traced 2026-12-21).
+    Ported 2026-12-14: the three quads (`powerups::DisruptorOverlay`, a `DynKind::AdditiveAlways` layer); the sphere
+    2026-12-14 (`DisruptorOverlay::sphere`, the Shield's model through `mc3_render::Distort` with word 0x33 −0.011 and
+    0x35 (1, 0, 0, 1), so its third pass adds nothing; GU-162). Since 2026-12-21 both are drawn from the effect list
+    (`Renderer::set_effects`) after the holders' draws: the quads, then the sphere's own copy of the frame so far, then
+    the sphere with depth written.
   - **The shot draw** (traced and ported 2026-12-14, `powerups::ShotDraw`): FUN_002F1868(type, owner, backward), from
     the holder draw while a shot runs. The colours are the type's tune object DAT_00711BC0[kind] (the
     `powerup_<name>.mcpowerup` record) `m_lightningColor1` / `2` (+0xA0 / +0xB0; FUN_00553218's defaults (0.85, 0.85,

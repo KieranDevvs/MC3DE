@@ -2435,7 +2435,8 @@ struct Game {
     ice_models: Option<(Scene, Vec<ModelId>)>,
     /// The lightning bolts' texture `fx_lightning` (FUN_001D2538) and their additive layer (the Shield's rings).
     lightning_texture: Option<(u32, u32, Vec<u8>)>,
-    lightning_layer: Option<mc3_render::DynLayerId>,
+    /// Per holder: its shot's bolts and its Shield rings' bolts, each drawn at the holder's point in the effect list.
+    lightning_layers: Vec<[mc3_render::DynLayerId; 2]>,
     /// The shot draw's seeds and counters (FUN_002F1868 / FUN_002F1360).
     shot_draw: powerups::ShotDraw,
     /// Pulse's blast per racer (holder +0x20: the blast pool's slot) and its explosion object (the Pulse type's +0xE4,
@@ -3436,7 +3437,7 @@ impl Game {
             shield_models: None,
             ice_models: None,
             lightning_texture: None,
-            lightning_layer: None,
+            lightning_layers: Vec::new(),
             shot_draw: powerups::ShotDraw::default(),
             pulse_blasts: Vec::new(),
             pulse_explosion: None,
@@ -11090,10 +11091,11 @@ impl Game {
             for l in self.pickup_layers.iter().flatten() {
                 renderer.set_after_sun(*l, true);
             }
-            // The Disruptor's overlay (0x511EC0, after the pickups FUN_001C6A10 at 0x511E6C): ZTST ALWAYS
+            // The Disruptor's overlay (0x511EC0, after the holders' draws; drawn from the effect list, `set_effects`): ZTST ALWAYS
             // (FUN_0052EC98(1)), fog and lighting off, FUN_0052ECB8(2, 0x80) additive.
             // The bolts (FUN_001D2590 under FUN_002F50B8's state: FUN_0052ECB8(2, 0x80) additive, ZMSK 1, depth test).
-            self.lightning_layer = self.lightning_texture.as_ref().map(|(w, h, rgba)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *w, *h, rgba));
+            // (The per-holder bolt layers are added as the holders need them, `lightning_layers`.)
+            self.lightning_layers.clear();
             self.disruptor_layer = self.disruptor_texture.as_ref().map(|(w, h, rgba)| {
                 let l = renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::AdditiveAlways, 0.0, *w, *h, rgba);
                 renderer.set_after_glow(l, true);
@@ -12002,7 +12004,10 @@ impl Game {
             };
             renderer.set_dynamic_quads(device, layer, &quads);
         }
-        // Its sphere (the Shield's model) with one local player, through `distort.shadert` (GU-162).
+        // Its sphere (the Shield's model) with one local player, through `distort.shadert` over its own copy of the frame
+        // taken after the quads (FUN_0052AFB0 at 0x1C78F4, the effect list). The EE's blend set 5 (overwrite) and depth
+        // func 1 (ALWAYS) are replaced by the template's `blendset normal` / `depthfunc closerequal` in the material
+        // draw (FUN_003C3A60 → FUN_002B2118); its depth write 1 (0x1C7A28) stays.
         if let Some(&id) = self.shield_models.as_ref().and_then(|(_, ids)| ids.last()) {
             let on = self.disruptor.on && self.screen_effects() && !self.opponents.iter().any(|o| o.local.is_some());
             renderer.set_visible(id, on);
@@ -12011,7 +12016,7 @@ impl Game {
                 let at = self.disruptor.sphere(view.inverse(), fov, self.step);
                 let m: Vec<glam::Mat4> = scene.instances.iter().map(|i| at * i.transform).collect();
                 renderer.set_instances(queue, id, &m);
-                renderer.set_distort(id, Some(mc3_render::Distort { normal_scale: powerups::DisruptorOverlay::SPHERE_NORMAL_SCALE, second: [1.0, 0.0, 0.0, 1.0], color: [1.0; 4], own_texture: true, depth_write: false, ..mc3_render::Distort::CLOAK }));
+                renderer.set_distort(id, Some(mc3_render::Distort { normal_scale: powerups::DisruptorOverlay::SPHERE_NORMAL_SCALE, second: [1.0, 0.0, 0.0, 1.0], color: [1.0; 4], own_texture: true, site: mc3_render::DistortSite::Effect, ..mc3_render::Distort::CLOAK }));
             }
         }
         // Flag 8's smoke (the roarPtx emitter's FUN_001F5770 sprites).
@@ -12306,12 +12311,60 @@ impl Game {
                 renderer.set_cloak(model, o.car.cloaked);
             }
         }
-        // The Shield's bubble (FUN_002F4788) on each racer car in Shield: rotY(t) × the car's rows scaled by |the
-        // bound's AABB max z| · (0.8, 0.7, 1.358) at the bound's centroid, through `distort.shadert` with
-        // `fx_shield_tex` in the third pass, no depth write.
-        let mut bolts: Vec<bolt::Bolt> = Vec::new();
-        if let (Some((scene, ids)), Some(world)) = (&self.shield_models, &self.world) {
-            for (i, &id) in ids.iter().enumerate().take(ids.len().saturating_sub(1)) {
+        // The holders' draws FUN_002DBD90 in the view draw's order (the session players at 0x511DC0, then the AI racers at
+        // 0x511E24; the port's racer order, player first): per holder its shot's draw (holder +0x78: vt+0x2C or +0x30),
+        // then its effect's (+0x80 vt+0x30: the Shield's bubble and rings, Ice's cube), each shot's and each holder's
+        // rings' bolts on their own layer so that they draw at that point (`Renderer::set_effects`), drawing from the
+        // shared rand in that order.
+        let holders = self.holders.len();
+        if let Some((w, h, rgba)) = &self.lightning_texture {
+            while self.lightning_layers.len() < holders {
+                let mut layer = || renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *w, *h, rgba);
+                self.lightning_layers.push([layer(), layer()]);
+            }
+        }
+        let mut shot_bolts: Vec<Vec<bolt::Bolt>> = vec![Vec::new(); holders];
+        let mut ring_bolts: Vec<Vec<bolt::Bolt>> = vec![Vec::new(); holders];
+        let shield_ids: Vec<ModelId> = self.shield_models.as_ref().map_or_else(Vec::new, |(_, ids)| ids[..ids.len().saturating_sub(1)].to_vec());
+        for &id in shield_ids.iter().skip(holders) {
+            renderer.set_visible(id, false);
+        }
+        if let Some(world) = &self.world {
+            for i in 0..holders {
+                // The shot draw FUN_002F1868 for a racer with a shot (holder +0x78): seeking, or locked on its target
+                // (FUN_002F1360, with the target's sparks unless it is in Shield). The pause test is the game's pause
+                // flag (DAT_00619958 +9).
+                if let (Some(shot), Some(pose)) = (self.holders[i].shot, self.racer_car_ref(i).map(|c| c.pose(world))) {
+                    let tune = self.pickup_tunes.get(shot.kind as usize).cloned().unwrap_or_default();
+                    let range = self.powerup_tunes.get(shot.kind as usize).map_or(0.0, |t| t.shoot_range);
+                    match shot.target.and_then(|t| self.racer_car_ref(t).map(|c| (t, c))) {
+                        None => {
+                            let mut rand = sound::GameRand::shared();
+                            let mut unit = || rand.next() as f32 * 3.0517578e-05;
+                            for b in self.shot_draw.seeking(pose, range, shot.backward, tune.lightning1, tune.lightning2, self.hud_paused, &mut unit) {
+                                shot_bolts[i].extend(bolt::lightning(&b));
+                            }
+                        }
+                        Some((t, target)) => {
+                            let target_pose = target.pose(world);
+                            let velocity = world.physics.bodies.get(target.chassis).map_or(Vec3::ZERO, |b| b.linvel());
+                            let (pair, end, front) = self.shot_draw.locked(shot.held, pose, target_pose, tune.lightning1, tune.lightning2, self.hud_paused);
+                            for b in pair {
+                                shot_bolts[i].extend(bolt::lightning(&b));
+                            }
+                            let count = powerups::ShotDraw::spark_count(front, self.step);
+                            if self.holders.get(t).is_none_or(|h| h.active_kind() != powerups::SHIELD) && 0 < count {
+                                let c = |v: glam::Vec4| v.to_array();
+                                self.sparks.scatter(&mut sound::GameRand::shared(), 1.0, -10000.0, 0.25, count as usize, end, velocity + Vec3::new(0.0, 7.0, 0.0), Vec3::new(7.0, 5.0, 7.0), c(tune.lightning1), c(tune.lightning2), 1.0 / 60.0);
+                            }
+                        }
+                    }
+                }
+                // The Shield's bubble (FUN_002F4788) on a racer car in Shield: rotY(t) × the car's rows scaled by |the
+                // bound's AABB max z| · (0.8, 0.7, 1.358) at the bound's centroid, through `distort.shadert` with
+                // `fx_shield_tex` in the third pass over its own view copy (FUN_002F4550), depth written (state 7 = 1
+                // at 0x2F4FA4), base colour 0x80FFFFFF (FUN_003C3A60).
+                let (Some((scene, _)), Some(&id)) = (&self.shield_models, shield_ids.get(i)) else { continue };
                 let car = self.racer_car_ref(i).filter(|_| self.holders.get(i).is_some_and(|h| h.active_kind() == powerups::SHIELD));
                 renderer.set_visible(id, car.is_some());
                 let Some(car) = car else { continue };
@@ -12320,7 +12373,7 @@ impl Game {
                 let b = self.shield.bubble(pose, place, car.bound_max_z(), self.clock);
                 let m: Vec<glam::Mat4> = scene.instances.iter().map(|i| b.matrix * i.transform).collect();
                 renderer.set_instances(queue, id, &m);
-                renderer.set_distort(id, Some(mc3_render::Distort { normal_scale: b.normal_scale, second: b.second, color: b.color, own_texture: true, depth_write: false, ..mc3_render::Distort::CLOAK }));
+                renderer.set_distort(id, Some(mc3_render::Distort { normal_scale: b.normal_scale, second: b.second, color: b.color, own_texture: true, site: mc3_render::DistortSite::Effect, ..mc3_render::Distort::CLOAK }));
                 // The rings FUN_002F50B8(this, owner, L): every live record of the shared object, drawing from the
                 // shared rand (DAT_006D5558) as the game does.
                 let l = powerups::ShieldFx::local(pose, car.bound_max_z());
@@ -12335,14 +12388,14 @@ impl Game {
                     if !r.deflect {
                         let to = Vec3::new(unit() * 2.0 - 1.0, unit(), unit() * 2.0 - 1.0).normalize_or_zero();
                         let seed = (rand.next() & 0x7FFF) as i32;
-                        bolts.extend(bolt::lightning(&powerups::ShieldFx::hit_bolt(r.dir, to, l, f, seed)));
+                        ring_bolts[i].extend(bolt::lightning(&powerups::ShieldFx::hit_bolt(r.dir, to, l, f, seed)));
                     } else {
                         let to = Vec3::new(unit() * 6.0 - 3.0, unit(), unit() * 6.0 - 3.0).normalize_or_zero();
                         let speed = unit();
                         let (count, from, velocity) = powerups::ShieldFx::deflect_sparks(r.dir, l, pose, f, speed, body_velocity);
                         self.sparks.scatter(&mut sound::GameRand::shared(), 1.0, -100000.0, 0.25, count, from, velocity, Vec3::ONE, [0.2, 0.2, 1.0, 1.0], [0.2, 0.2, 1.0, 0.0], 1.0 / 60.0);
                         let seed = (sound::GameRand::shared().next() & 0x7FFF) as i32;
-                        bolts.extend(bolt::lightning(&powerups::ShieldFx::deflect_bolt(r.dir, to, pose, f, seed)));
+                        ring_bolts[i].extend(bolt::lightning(&powerups::ShieldFx::deflect_bolt(r.dir, to, pose, f, seed)));
                     }
                 }
             }
@@ -12350,7 +12403,7 @@ impl Game {
         // Ice's cube (FUN_002F2E80) on each racer car in Ice: the car's rows × (|max x · 2.2|, |max y| (× the time left
         // / 2.5 below 2.5 s), |max z · 2.2|) at its position, through `distort.shadert` (`fx_icecube` at the model UVs,
         // `__envmap__` third) with word 0x33 = Ice +0xCC (−0.035), 0x35 = (0.5, 0.2, 0.7, 1), its rig (0.707, −0.707,
-        // 0) × 0.25 and ambient 0.25, no depth write. Drawn when the sphere of the bound's |max| × 1.2 at the
+        // 0) × 0.25 and ambient 0.25, depth written (state 7 = 1 at 0x2F3188), over its own view copy (FUN_002F4550). Drawn when the sphere of the bound's |max| × 1.2 at the
         // car's position is in the view (FUN_00531710) and not occluded (FUN_0039E8E0). The model draw's second argument
         // (0.2, 0.2, 0.9, 0.2) reaches the shader's draw as its parameter array, which `distort` never reads.
         if let (Some((scene, ids)), Some(world)) = (&self.ice_models, &self.world) {
@@ -12373,48 +12426,30 @@ impl Game {
                 let at = glam::Mat4::from_cols(pose.x_axis * (mx * 2.2).abs(), pose.y_axis * my, pose.z_axis * (mz * 2.2).abs(), pose.w_axis);
                 let m: Vec<glam::Mat4> = scene.instances.iter().map(|i| at * i.transform).collect();
                 renderer.set_instances(queue, id, &m);
-                renderer.set_distort(id, Some(mc3_render::Distort { normal_scale: -0.035, second: [0.5, 0.2, 0.7, 1.0], color: [1.0; 4], own_texture: false, depth_write: false, model_uv_pass: true, light_dir: [0.707_106_8, -0.707_106_8, 0.0], light_color: 0.25, ambient: 0.25 }));
+                renderer.set_distort(id, Some(mc3_render::Distort { normal_scale: -0.035, second: [0.5, 0.2, 0.7, 1.0], color: [1.0; 4], own_texture: false, depth_write: true, model_uv_pass: true, light_dir: [0.707_106_8, -0.707_106_8, 0.0], light_color: 0.25, ambient: 0.25, site: mc3_render::DistortSite::Effect }));
             }
         }
-        // The shot draw FUN_002F1868 per racer with a shot (holder +0x78): seeking, or locked on its target
-        // (FUN_002F1360, with the target's sparks unless it is in Shield). The pause test is the
-        // game's pause flag (DAT_00619958 +9).
-        if let Some(world) = &self.world {
-            for i in 0..self.holders.len() {
-                let Some(shot) = self.holders[i].shot else { continue };
-                let Some(pose) = self.racer_car_ref(i).map(|c| c.pose(world)) else { continue };
-                let tune = self.pickup_tunes.get(shot.kind as usize).cloned().unwrap_or_default();
-                let range = self.powerup_tunes.get(shot.kind as usize).map_or(0.0, |t| t.shoot_range);
-                match shot.target.and_then(|t| self.racer_car_ref(t).map(|c| (t, c))) {
-                    None => {
-                        let mut rand = sound::GameRand::shared();
-                        let mut unit = || rand.next() as f32 * 3.0517578e-05;
-                        for b in self.shot_draw.seeking(pose, range, shot.backward, tune.lightning1, tune.lightning2, self.hud_paused, &mut unit) {
-                            bolts.extend(bolt::lightning(&b));
-                        }
-                    }
-                    Some((t, target)) => {
-                        let target_pose = target.pose(world);
-                        let velocity = world.physics.bodies.get(target.chassis).map_or(Vec3::ZERO, |b| b.linvel());
-                        let (pair, end, front) = self.shot_draw.locked(shot.held, pose, target_pose, tune.lightning1, tune.lightning2, self.hud_paused);
-                        for b in pair {
-                            bolts.extend(bolt::lightning(&b));
-                        }
-                        let count = powerups::ShotDraw::spark_count(front, self.step);
-                        if self.holders.get(t).is_none_or(|h| h.active_kind() != powerups::SHIELD) && 0 < count {
-                            let c = |v: glam::Vec4| v.to_array();
-                            self.sparks.scatter(&mut sound::GameRand::shared(), 1.0, -10000.0, 0.25, count as usize, end, velocity + Vec3::new(0.0, 7.0, 0.0), Vec3::new(7.0, 5.0, 7.0), c(tune.lightning1), c(tune.lightning2), 1.0 / 60.0);
-                        }
-                    }
-                }
-            }
-        }
-        if let Some(layer) = self.lightning_layer {
+        if !self.lightning_layers.is_empty() {
             let inv = self.camera_matrices(aspect).0.inverse();
             let (right, up) = (inv.x_axis.truncate(), inv.y_axis.truncate());
-            let tris: Vec<mc3_render::DynTri> = bolts.iter().flat_map(|b| bolt::ribbons(b, right, up)).map(|(corners, uv, colors)| mc3_render::DynTri { corners, uv, colors }).collect();
-            renderer.set_dynamic_triangles(device, layer, &tris);
+            let tris = |bolts: &[bolt::Bolt]| -> Vec<mc3_render::DynTri> { bolts.iter().flat_map(|b| bolt::ribbons(b, right, up)).map(|(corners, uv, colors)| mc3_render::DynTri { corners, uv, colors }).collect() };
+            for (k, &[shot, rings]) in self.lightning_layers.iter().enumerate() {
+                renderer.set_dynamic_triangles(device, shot, &tris(shot_bolts.get(k).map_or(&[], |b| b.as_slice())));
+                renderer.set_dynamic_triangles(device, rings, &tris(ring_bolts.get(k).map_or(&[], |b| b.as_slice())));
+            }
         }
+        // The effect list after the pickups (0x511D68): per holder its shot's bolts, its cube or bubble (each over its own
+        // copy), its rings' bolts; then the Disruptor's overlay (0x511EC0): the quads, the copy and the sphere.
+        let ice_ids: Vec<ModelId> = self.ice_models.as_ref().map_or_else(Vec::new, |(_, ids)| ids.clone());
+        let effects = mc3_render::effect_list(
+            (0..holders).map(|i| {
+                let layers = self.lightning_layers.get(i);
+                mc3_render::HolderEffects { shot: layers.map(|l| l[0]), models: [ice_ids.get(i).copied(), shield_ids.get(i).copied()], rings: layers.map(|l| l[1]) }
+            }),
+            self.disruptor_layer,
+            self.shield_models.as_ref().and_then(|(_, ids)| ids.last()).copied(),
+        );
+        renderer.set_effects(effects);
         let trim = |world: &World, car: &Car| mc3_assets::trim_lift(car_ground_hit(world, car).map_or(1.0, |(_, _, t)| t), self.garage);
         if let Some(world) = &self.world {
             for (k, OpponentCar { car: o, model, local, cop, .. }) in self.opponents.iter().enumerate() {

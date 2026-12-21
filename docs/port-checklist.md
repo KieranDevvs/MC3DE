@@ -1289,22 +1289,48 @@ values below are interim placeholders that keep the engine runnable; each must b
       Found on the way and ported: Tokyo's own tutorial movies (FUN_001A99C0, `movie::tokyo_tutorial`). Not compared
       with a running game (pad input); the comparison stays listed in pcsx2-parity.md.
 - [ ] GU-162 The Shield's bubble (G-10, `powerups::ShieldFx`, `mc3_render::Distort`; opened 2026-12-14; abilities.md
-      "Shield's draw"). Interim: the view copy is the cloak's (after
-      the cars' body step, not at the draw's own point) and its alpha is opaque (GU-103); the two copy passes are
-      blended as one (alpha 1 − (1 − a)²) with the third pass on top; no fog. The rings' bolts (`bolt.rs`) go to one
-      additive layer drawn with the other dynamic layers (not at the bubble's point), fogged as that layer is (the
-      fog state under FUN_002F50B8 not traced). The shot draw (`ShotDraw`): its bolts share the rings' layer. Ice's cube (FUN_002F2E80, `mc3_render::Distort` with
+      "Shield's draw", "The Disruptor's overlay"). Resolved 2026-12-21 from the exe (static; unit tests
+      `effect_list_order`, `shield_glow_and_bubble`): (1) the Disruptor's sphere takes its own copy after its quads:
+      FUN_001C70E0 binds `__metalflake__` (vt+0x70, 0x1C7880), RGB only (FUN_0052EF40(1, 0)), preset 0xE, ZMSK 1, and
+      FUN_0052AFB0 sprites the whole frame (UV 0..DAT_0070E510 × DAT_0070E514) over 0..256 (0x1C78F4), vt+0x74
+      after; ported as the effect list (`Renderer::set_effects`, `DistortSite::Effect`, `effect_list`: a copy of the
+      frame so far before each listed model, drawn after the pickups' model), the quads now drawn from it too, after the
+      pickups' model as at 0x511EC0. (2) DAT_7000006C is render state 3 (blend set), not a depth test: FUN_002AD1D8
+      maps 5 to ALPHA 0x80_000000A8 (overwrite). The sphere's writes (0x1C79D8..0x1C7AB0) are state 6 (depthfunc) 1,
+      7 (depthwrite) 1, 8 0x80FFFFFF, 3 = 5; the material draw `distort` vt+0x28 FUN_003C39C0 → FUN_003C3A60(.., 0)
+      sets state 8 to 0x80FFFFFF and replays `distort.shadert`'s stream (FUN_002B2118 → FUN_002B1F40: `blendset
+      normal`, `depthfunc closerequal` = 2 by FUN_002AFFE0's list never / always / closerequal / closer, `alphafunc
+      always`, `colorwrite rgba`) before the flush, so the sphere blends normally, tests GEQUAL (the Shield's test, as
+      taken) and writes depth (ported; it was off). (3) The Shield's bubble takes its own copy at its own point
+      (FUN_002F4550 in FUN_002F4788, from the holder draws FUN_002DBD90 at 0x511DC0 / 0x511E24 after the pickups):
+      ported. Its draw states (0x2F4F2C..0x2F4FE8): blend 0, depthfunc 2, depthwrite 1, cull 0 (the depthwrite 0 at
+      0x2F4C20 is the copy's), so depth is written (ported; Ice's cube likewise, 0x2F3188). The glow colour written to
+      state 8 at 0x2F4EF8 is replaced by FUN_003C3A60's 0x80FFFFFF: the bubble draws with base colour 0x80FFFFFF
+      (ported; it took the glow colour). The copy's alpha: the three copies write RGB only (FUN_002F4550 state 9 = 7;
+      FUN_001C70E0 and FUN_002FD818 FBMSK(1, 0)) and the only alpha writer of `__metalflake__` is the car paint
+      render's alpha-only `none` sprite (FUN_002CE830 step 2, alpha 0x80; called from FUN_002FD818 at 0x2FE13C, no branch
+      around it), so the texel alpha is 0x80 and As = 1 (inference: the paint render has run and nothing else writes
+      that VRAM). With a = 1 the two copy passes (same texture, STQ and colour) give the copy itself, so the fold
+      1 − (1 − a)² is exact (bar the GS's 8-bit rounding). (4) The rings' bolts draw at the bubble's point: each
+      holder has its own shot and rings layers in the effect list (shot bolts, cube or bubble, rings' bolts), the
+      shared rand drawn in that order (shot, then rings). Still interim: the bolts' fog. FUN_002F50B8 sets none, so the
+      immediate-mode fog bit (FUN_0052EE00, DAT_00715CA4 bit 3) is the last setter's in the view draw: the particle
+      library FUN_001D9558 (0x511C74) sets it on unconditionally (0x1D961C); after it these set it off when they run:
+      the snow's draw (0x568E48), the explosions' FUN_001C2700 (on, then off), the sparks FUN_001D5B08 (only with live
+      sparks, 0x1D5C78), the light trails' FUN_001D0EA0 per queued point, the sun (0x250038, after its colour tests),
+      each drawn pickup's FUN_00553A20. The port keeps the bolts on fogged layers; port that rule (their conditions in
+      the port) to close it. Also an inference: the AI racers' holder order (the list DAT_00618B68, entries 0x470
+      bytes, holder +0x24) is taken as the port's racer order. Ice's cube (FUN_002F2E80, `mc3_render::Distort` with
       `model_uv_pass`): the rig's lit colour (one direction, clamped at 1, ×2
-      for modulate2x) is applied to the copy and `fx_icecube` passes in world space. The Disruptor's
-      sphere (`DisruptorOverlay::sphere`) uses the same copy (not its own after the quads, FUN_0052AFB0 at the end of
-      FUN_001C70E0), and its depth test (DAT_7000006C = 5, not mapped) is taken as the Shield's. Settled 2026-12-20:
+      for modulate2x) is applied to the copy and `fx_icecube` passes in world space. Settled 2026-12-20:
       the owner update FUN_002C35F8 runs the holders (0x2C3734) before the damage object's FUN_002D4E40, so the glow reads
       the frame's last impact and +0x34 is zeroed after it (the port zeroed it per physics step, losing hits); +0x38 is the
       pair's first contact on the car's own side (0x2D2E18); AI cars' contacts fill both as the player's; Ice's view and
       occlusion tests are ported; the model draw's second argument is the shader parameter array, which `distort`
       (FUN_003C3A60 → FUN_002B2118) never reads; DAT_00619958 +9 is the game's pause flag (race.md). Live check pending
-      (PCSX2): the bubble's size, place, colour and pulse on a Shield; the Disruptor's sphere; a deflection's bolt and
-      sparks (and whether the hit bolts really sit at the world's origin); a shot's bolts seeking and locked; Ice's cube.
+      (PCSX2, needs pad input): the bubble's size, place, colour and pulse on a Shield; the Disruptor's sphere; a
+      deflection's bolt and sparks (and whether the hit bolts really sit at the world's origin); a shot's bolts seeking
+      and locked; Ice's cube.
 - [x] GU-161 The Disruptor's overlay (G-10, `powerups::DisruptorOverlay`; opened 2026-12-14, resolved 2026-12-20 from
       the exe; abilities.md "The Disruptor's overlay"). The quads write no depth: the pickup draw just before them
       (FUN_00551970, and each item's FUN_00553D70) leaves FUN_0052EE80(0), and nothing between turns it on again. The
@@ -3218,7 +3244,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       GU-126) in `fs_cloak`, its colour taken as the copy's (mem 42 × 1); the whole car model is cloaked (the PS2 skips the lights and
       shadow and draws the wheels through their own path, not traced); bikes' riders (`rider_stealth.shadert`) are
       not cloaked. Replace from PCSX2's GS state at a Stealth car's draw (FRAME alpha, FBA, the pass-3 STQ) and a
-      capture to compare the ×4 tiling.
+      capture to compare the ×4 tiling. 2026-12-21 (GU-162): the copy's alpha is traced, not the frame's: the cloak's
+      copy (0x2FE7FC..0x2FE868) writes RGB only (FBMSK(1, 0)), as the Shield's / Ice's FUN_002F4550 (state 9 = 7) and
+      the Disruptor's do, and the texture's alpha is the car paint render's 0x80 (FUN_002CE830 step 2 at 0x2FE13C, before
+      the copy in the same car draw), so opaque is exact. The ×4 tiling is now plain on the Shield's opaque bubble.
 - [x] GU-94 The racers' world icons' colour (`icons`, S-04; opened 2026-12-08): `fx_opponent_icon` has no texture
       (its `.type` binds none to `default.shadert`'s %0, `texcombine decal`, `lighting dir`), so the port draws it
       untextured and lit, the rig's sum × mem 42 (`Layer::Rig { tinted }`), with the car's object rig as the rig in
