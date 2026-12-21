@@ -1918,8 +1918,11 @@ values below are interim placeholders that keep the engine runnable; each must b
         `Model.RimChrome`) and the engine sets it once at load (`mc3-assets` `rim_own`), so the car's colour reaches
         only unflagged rims, as in the game (the 350Z's own stock rim is flagged, with the default). Test
         `Rim_chrome_instances_with_their_own_colour_keep_it`; 94 cars and the rims re-exported, goldens unchanged.
-        Cars without a carcfg keep the class default on unflagged rims. `davin_speed_reflector_insert`'s instance
-        layout differs (its +0x40 is not a flag) and is not read for own colours.
+        Cars without a carcfg keep the class default on unflagged rims. `davin_speed_reflector_insert` has no own
+        colour: its constructor FUN_003BD698 (class 0x1D) registers `rim_insert_color_r..a` (1, 0.1, 0.1, 1) and stores
+        their indices at +0x50..+0x53 (r, g, b, a; the strings are registered r, b, g, a), parsing no arguments, and its
+        draw FUN_003BD7E0 always packs the registered values, so the car's `RimInsertColor` reaches every insert, as
+        the port draws it.
       - The base renderer (VU program 1, vu1.md "Program 1"; ported 2026-12-13 for `wheel_inner`, `wheel_floating_poly`,
         `single_pass_wheel`): its lit colour takes the +128 alpha byte / 255 into the alpha, which the renderer now
         reads from `_DENT`.w (every rim vertex of those templates holds 255, test
