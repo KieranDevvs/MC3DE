@@ -76,7 +76,10 @@ writer. Recommendation at the end.
    garage cars" for the load case and showroom 0 otherwise. The arcade items already take one car row per player
    (`ArcadeSetup::items`, `Action::ArcadeCar(i)`); what is left is `CarSelect` holding player 2's choice and the
    race loading player 2's car from it (as the opponents load a vehicle + config, plus a garage slot's body,
-   performance and vinyl), with the race start's copy of the record (+0x120 + 0x2C, FUN_004B6BD8) to trace. Spawn player 2 from car config +0x120 + 0x2C (its garage slot or showroom car,
+   performance and vinyl). The race start's copy (traced): FUN_004B6BD8(set-up) runs FUN_004BDB00, then for players
+   0 and 1 copies (FUN_004AE0A8) the chosen record — garage DAT_006E0900 + index · 0x104 when DAT_006F2CF0 + p is 0,
+   else showroom DAT_006E2778 + index · 0x104 — into the record the set-up's +0x120 + p · 0x2C points at, unless that
+   record's name (+0xF5) is at least 6 characters starting `blank` (0x66A051). Spawn player 2 from car config +0x120 + 0x2C (its garage slot or showroom car,
    paint, parts, tune, vinyl, ability) instead of cloning player 1's (main.rs 3030..3066). Docs: frontend.md
    "Arcade" car select; customisation.md 290 (split-screen players' configs). The ability is one kind per session
    (player 0's, FUN_005102C8), and nobody activates it in split-screen anyway.
