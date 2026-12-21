@@ -34,7 +34,8 @@ pub enum Command {
     Tp([f32; 3], f32),
     /// `tp-racer i x,y,z,h`: opponent `i`'s car teleported (heading in degrees), to place a view's racers for a
     /// comparison with PCSX2 (GU-94).
-    TpRacer(usize, [f32; 3], f32),
+    /// Opponent i placed (heading degrees); `park` keeps it braked there (no AI goal) until placed again without it.
+    TpRacer(usize, [f32; 3], f32, bool),
     Quit,
 }
 
@@ -101,13 +102,15 @@ pub fn parse(line: &str) -> Result<Command, String> {
             Command::Tp([v[0], v[1], v[2]], v[3])
         }
         "tp-racer" => {
-            let (i, rest) = args.split_first().ok_or("tp-racer: want i x,y,z,heading")?;
+            let (i, rest) = args.split_first().ok_or("tp-racer: want i x,y,z,heading [park]")?;
+            let park = rest.last() == Some(&"park");
+            let rest = if park { &rest[..rest.len() - 1] } else { rest };
             let i = i.parse::<usize>().map_err(|e| format!("tp-racer: {e}"))?;
             let v: Vec<f32> = rest.join("").split(',').map(|x| x.trim().parse::<f32>()).collect::<Result<_, _>>().map_err(|e| format!("tp-racer: {e}"))?;
             if v.len() != 4 {
                 return Err("tp-racer: want i x,y,z,heading".into());
             }
-            Command::TpRacer(i, [v[0], v[1], v[2]], v[3])
+            Command::TpRacer(i, [v[0], v[1], v[2]], v[3], park)
         }
         "quit" => Command::Quit,
         _ => return Err(format!("unknown command {verb:?}")),
@@ -222,7 +225,8 @@ mod tests {
         assert_eq!(parse("shot C:/x y.png"), Ok(Command::Shot("C:/x y.png".into())));
         assert_eq!(parse("state"), Ok(Command::State));
         assert_eq!(parse("tp -150, 7, 208, 90"), Ok(Command::Tp([-150.0, 7.0, 208.0], 90.0)));
-        assert_eq!(parse("tp-racer 2 -150,7,208,90"), Ok(Command::TpRacer(2, [-150.0, 7.0, 208.0], 90.0)));
+        assert_eq!(parse("tp-racer 2 -150,7,208,90"), Ok(Command::TpRacer(2, [-150.0, 7.0, 208.0], 90.0, false)));
+        assert_eq!(parse("tp-racer 0 -675.34,0.02,-253.87,104.7 park"), Ok(Command::TpRacer(0, [-675.34, 0.02, -253.87], 104.7, true)));
         assert!(parse("tp-racer x 1,2,3,4").is_err());
         assert_eq!(parse("quit"), Ok(Command::Quit));
     }

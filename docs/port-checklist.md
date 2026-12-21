@@ -1984,7 +1984,12 @@ values below are interim placeholders that keep the engine runnable; each must b
         check of the shading until then. Tried 2026-12-21: `tp-racer 0` to that pose (and 0.8 m further back) with
         the player `tp`'d to its rest pose; the AI racer drives into the player both times (smoke, a crumpled body),
         so the shot is not usable. Needs a parked car (a still traffic car or a racer held in place), which the
-        control channel does not offer yet.
+        control channel does not offer yet. Added `tp-racer i x,y,z,h park` (port tool: the racer braked, no AI goal):
+        with the racer parked at the PS2's pose the player's rear is unchanged ((29, 15, 15) rear panel, (29, 26, 27)
+        boot lid against PCSX2's (47, 21, 21) / (50, 44, 43)). That is expected: slot 2 points at the car's nose, so the
+        rear faces away from it. The headlight does not explain the rear; slot 0 does light it on the PS2 (light-to-car
+        (0.765, −0.206, 0.611), so −d · n ≈ 0.62 on the rear normal, × 0.167 grey). Next: the port's slot 0 and
+        ambient for the player at this pose against those.
       - Frame alpha (the source weight with `m_useFbAlpha`, 19 of 39 files): the port writes each draw's own As where
         the GS writes As (blending never touches it; the clear writes 0, the sky hat and single-texture city / prop
         draws their texel × vertex alpha, `city_window` its base texture's alpha, `city_road` its grain's, the decal

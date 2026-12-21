@@ -86,7 +86,7 @@ One command per line; one reply line per command (`ok`, `ok <detail>`, `error: <
 | `shot <path>` | the next presented frame saved as a PNG (`ok WxH path`; not while minimised) |
 | `state` | `{"app", "loading", "paused", "screen", "menu": {"selected", "items"}, "race": {"state", "type"}, "player": {"pos", "heading", "speed"}, "rivals": [{"uid", "mode", "state", "pos", "speed", "start", "countdown"}], "scene", "race_name", "frame"}` (heading in `tp`'s convention). Rival mode 0 follows a route, 1 races to the supplied start position, 2 picks immediately. Positions are world XYZ, countdown in seconds. Garage `screen` reports `garage:<movie selection id>` with optional `:help` / `:dialog`, or `garage:hidden`. |
 | `tp x,y,z,h` | the player's car teleported (heading degrees) |
-| `tp-racer i x,y,z,h` | opponent `i`'s car teleported (heading degrees; error when there is no such racer), to set up a view for a PCSX2 comparison (GU-94) |
+| `tp-racer i x,y,z,h [park]` | opponent `i`'s car teleported (heading degrees; error when there is no such racer), to set up a view for a PCSX2 comparison (GU-94); `park` keeps it braked there with no AI goal until it is placed again without `park` (GU-128) |
 | `quit` | exits |
 
 `tools/mc3ctl.py [--port N] cmd...` sends commands and prints the replies (interactive with none; standard library

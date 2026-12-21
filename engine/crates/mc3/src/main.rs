@@ -2650,6 +2650,9 @@ struct Game {
     /// The start beacon of the race the raced hookman car (+0x12CC) carries, for FUN_003E8050 (`find_hook_point`);
     /// set by `App::cruise_offers`.
     hook_start: Option<Vec3>,
+    /// Port tool: racers the control channel's `tp-racer … park` holds braked in place (no AI goal), for a PCSX2
+    /// comparison with a parked car (GU-128).
+    control_parked: std::collections::HashSet<usize>,
     /// The session's team mode DAT_00619B10 +0x24 is not 0 (a team session), for the results screen's score lists.
     teams_on: bool,
     /// The session's team mode DAT_00619B10 +0x24 (0 none), for the HUD colour's team override (FUN_00271E30).
@@ -3531,6 +3534,7 @@ impl Game {
             cruise_clock: None,
             hookmen: hookman::Hookmen::default(),
             hook_start: None,
+            control_parked: Default::default(),
             teams_on: false,
             team_mode: 0,
             battle_flag: false,
@@ -7423,9 +7427,14 @@ impl Game {
     }
 
     /// The control channel's `tp-racer`: opponent `i` put on the ground at `at` (port tooling, GU-94).
-    fn teleport_racer(&mut self, i: usize, at: Vec3, heading: f32) -> bool {
+    fn teleport_racer(&mut self, i: usize, at: Vec3, heading: f32, park: bool) -> bool {
         let (Some(world), Some(o)) = (&mut self.world, self.opponents.get_mut(i)) else { return false };
         let ok = o.car.teleport(world, at, heading);
+        if park {
+            self.control_parked.insert(i);
+        } else {
+            self.control_parked.remove(&i);
+        }
         log::info!("teleport racer {i}: ({:.0}, {:.0}, {:.0}) {}", at.x, at.y, at.z, if ok { "placed" } else { "no ground" });
         ok
     }
@@ -9180,7 +9189,7 @@ impl Game {
                 let mut rand = || sim_rand.next01();
                 // A finished racer keeps the normal update (FUN_00402248 has no finish test; the lap handler
                 // FUN_003F3878's race vt+0x70, base FUN_005C7230 empty, class FUN_003F5568, changes no AI state).
-                let ai = if kill {
+                let ai = if kill || self.control_parked.contains(&k) {
                     None
                 } else if gave_up {
                     o.give_up(world, self.ai_graph.as_ref(), &mut rand);
@@ -22380,8 +22389,8 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                     let ok = self.game.teleport_to(Vec3::from(at), heading.to_radians(), "control");
                     reply(if ok { "ok".into() } else { "error: tp: no ground there".into() });
                 }
-                control::Command::TpRacer(i, at, heading) => {
-                    let ok = self.game.teleport_racer(i, Vec3::from(at), heading.to_radians());
+                control::Command::TpRacer(i, at, heading, park) => {
+                    let ok = self.game.teleport_racer(i, Vec3::from(at), heading.to_radians(), park);
                     reply(if ok { "ok".into() } else { "error: tp-racer: no such racer or no ground there".into() });
                 }
                 control::Command::Quit => {
