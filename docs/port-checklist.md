@@ -1053,9 +1053,15 @@ values below are interim placeholders that keep the engine runnable; each must b
       (FUN_003BE4D0), `brake_rotor` (FUN_003B9C08), `bike_brake_rotor(_no_glow)` (FUN_003BA1C8 / FUN_003BA408), `sprocket`
       (FUN_003BA780), the third brake lights (FUN_003C2060) and the cop lights (FUN_003C2D48, FUN_003C3520); `tire`
       (FUN_003BF000) lod 0.5 on +0x1C. No call: `car_decal`, `drop_shadow`, `brake_caliper`, the base renderer's
-      templates, `lit_textured*`, `ambient_body`, `licenseplate`, `hood`, `train`, `distort`; `colored_glass`
-      (FUN_003B7690), `rubber` (FUN_003B81B0), `carpaint_novinyl` (FUN_003B6FF0), `aa_trim` (FUN_003BB620) and `car_window`
-      call it from helpers (FUN_003B7604, FUN_003B81BC, …) not yet mapped. Not yet ported: the engine's car texgen
+      templates, `lit_textured*`, `ambient_body`, `licenseplate`, `hood`, `train`, `distort`; Through helpers
+      (mapped the same day): `colored_glass` (draw FUN_003B7690 → FUN_003B7600, lod 1 on the second layer), `rubber`
+      (FUN_003B81B0, 0x3B826C: lod 1, second layer), `aa_trim` (setup vt+0x3C FUN_003BB5B8: lod 1 on +0x1C),
+      `car_window` (factory → FUN_003B7760, vtable 0x62F7E0, draw FUN_003B7FC8: lod 1 on +0x1C),
+      `carbon_fiber` (vtable 0x62F368, draw FUN_003B8430: lod 1 on +0x1C); `carpaint_novinyl` (FUN_003B6FF0, only
+      FUN_003B5FF0) makes no call and keeps its compiled 0.5. Vtable 0x62F418 (draw FUN_003BB020, lod 1 on the second
+      layer) is no car template's. Port plan: the exporter writes −lod as the texgen scale of the keys whose class
+      scales that layer, and scene.wgsl takes −texgen.y × the view's factor (`camera.view.x`) for a negative scale; the
+      literal-0.5 paths need the same per site. Not yet ported: the engine's car texgen
       passes (scene.wgsl `texgen.y`, the 0.5 literals of the masked / chrome / rubber / glass paths, carpaint's 1) keep
       the compiled scale.
 - [x] GU-172 Car shaders' undrawn second passes (R-11; opened 2026-12-20, found while closing GU-12). The engine
