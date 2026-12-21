@@ -35,7 +35,7 @@ writer. Recommendation at the end.
 | Area | Game behaviour | Doc | Port |
 | --- | --- | --- | --- |
 | Players item | MenuArcade `CM_<n>_Players` FUN_0033DF48: offline cycles 1 .. min(2, max(pads in state 4 at DAT_006BB574 stride 0x1C0 ×4, Logitech wheels FUN_00459E50 on DAT_00619408)); writes B18 +0x4C = +0x50 = n, records' +0x10 = i | frontend.md "Arcade" (line 303), this doc | ported 2026-12-21 (`frontend::step_players`; the gilrs pads, the keyboard counting as player 1's controller when none is connected, a PC choice; MenuCustomRaceType's GO carries the count into the race) |
-| Car pick, player 2 | per-player car row FUN_0033E520 → FUN_00348018(player), labels `P%d Owned:` / `P%d Stock:`; FUN_004B6BD8 applies both configs | frontend.md "Arcade" | rows exist (`frontend.rs` 801) but only player 1 reaches the race; `--players` spawns copies of player 1's car (main.rs 3030) |
+| Car pick, player 2 | per-player car row FUN_0033E520 → FUN_00348018(player), labels `P%d Owned:` / `P%d Stock:`; FUN_004B6BD8 applies both configs | frontend.md "Arcade" | ported 2026-12-21: `CarSelect` holds player 2's choice and `local_cars` carries it to the race (`Args::local_cars`, `local_car`); `--players` alone still spawns copies of player 1's car |
 | Layout | B10 +0x54 = 2, halves stacked | camera.md "Split-screen viewports", this doc | ported (`split_layout`, `split_viewport`, `render_views`) |
 | Opponents | capped at 3 (FUN_0034B3A8 / FUN_0034C870) | frontend.md "Race options" | ported (`max_opponents`) |
 | Start grid | FUN_003DC558 two columns | race.md "Reset points" | ported |
@@ -64,7 +64,13 @@ writer. Recommendation at the end.
    DAT_006D8F84 / DAT_006D9044), capped at 2; one controller keeps 1, two wrap n into 1..2 ((n − 1) mod 2 + 1), none
    leaves n unwrapped (the port counts the keyboard, so never none); +0x4C = +0x50 = n and the records' +0x124 +
    0x2C·i = i (controller i). The GO copies it to the race (`args.players`).
-2. **Player 2's own car** (traced, 2026-12-21 further). The per-player choice is the byte DAT_006F2CF0 + p (0 a
+2. ~~Player 2's own car~~ (done 2026-12-21). Port: `CarSelect` starts player 2 on garage slot 0 for a loaded save with
+   garage cars, else showroom 0, steps it on its own row, and `CarSelect::local_cars` gives the race its model, slot
+   config, body and performance; `local_car` prepares it as the player's car is (tyres and rims, exhaust tip, carcfg
+   with the slot's parts and colours, paint and vinyl, upgrade-levelled physics), and the spawn loop uses it in place of
+   player 1's copy. PC-only check flag: `--local-car <glb>` (a stock showroom car for players 2..). Verified by a
+   two-player Atlanta render (player 1 vp_350z_04, player 2 vp_charger_69): the bottom view follows the Charger with its
+   own paint and plate; the top view matched the copy run. Trace notes: The per-player choice is the byte DAT_006F2CF0 + p (0 a
    garage slot, 1 a showroom car) and the u16 DAT_006F2CF2 + 2p (the index); FUN_00348018 indexes them so
    (0x3480B4..0x3480DC, 0x348100..0x348110). They are BSS (past the file's 0x677074) and outside the saved options
    structure (0x6E0398 .. 0x6F2CBC), so not saved; FUN_00577980 (the profile reset: a new save FUN_0037EBC8, Continue

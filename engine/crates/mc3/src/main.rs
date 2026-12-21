@@ -366,6 +366,9 @@ struct Args {
     cheat_codes: Option<String>,
     /// `--cheat CODE` (PC-only, for checks): applies the cheat CODE (`cheats::lookup`) at load, as if entered.
     cheat: Vec<String>,
+    /// The other local players' cars (players 2.., M-01): each one's choice from MenuArcade's car rows, copied into
+    /// its set-up record by FUN_004B6BD8. Empty: they race copies of the player's car (`--players` alone).
+    local_cars: Vec<LocalCar>,
     /// `--nickname TEXT` (with --career and --shot): MenuNickname (screen 0x3E) over the career menu, the keyboard
     /// holding the profile's nickname with TEXT typed after it (`_` types a space).
     nickname: Option<String>,
@@ -498,6 +501,16 @@ struct Args {
     /// back where the play state's enter would step it (X-22), and (interim, GU-122) the simulation and `rand()`
     /// seeds the recorded race's load started from.
     replay_seed: Option<replay::Seeds>,
+}
+
+/// A local player's car as the race load reads it (`Args::car` .. `garage_slot`, for players 2..).
+#[derive(Clone, Debug)]
+struct LocalCar {
+    car: String,
+    carcfg: Option<String>,
+    body: garage::Body,
+    performance: Option<garage::Performance>,
+    garage_slot: Option<usize>,
 }
 
 /// The arcade race's set-up block as the race load reads it.
@@ -671,6 +684,7 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
         name_keyboard: None,
         cheat_codes: None,
         cheat: Vec::new(),
+        local_cars: Vec::new(),
         nickname: None,
         stats_display: None,
         stats_record: None,
@@ -821,6 +835,8 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
             "--name-keyboard" => out.name_keyboard = Some(value()?),
             "--cheat-codes" => out.cheat_codes = Some(value()?),
             "--cheat" => out.cheat.push(value()?),
+            // PC-only (M-01 checks): player 2's (then 3's ..) car as a stock showroom car, the `.glb` path.
+            "--local-car" => out.local_cars.push(LocalCar { car: value()?, carcfg: None, body: garage::Body::default(), performance: None, garage_slot: None }),
             "--nickname" => out.nickname = Some(value()?),
             "--stats-display" => out.stats_display = Some(value()?),
             "--stats-record" => out.stats_record = Some(value()?),
@@ -4444,43 +4460,7 @@ impl Game {
                             &player_wheels(cfg, args.performance));
                     }
                 }
-                args.body.apply_custom_paint(cfg);
-                if let Some(finish) = args.body.decal_finish { finish.apply(cfg); }
-                if let Some(index) = args.body.window_tint {
-                    cfg.set_i32("WindowTintIdx", index.into());
-                    if let Some(xya) = args.body.custom_tint {
-                        for (key, v) in ["WindowTintCustomX", "WindowTintCustomY", "WindowTintCustomA"].into_iter().zip(xya) {
-                            cfg.set_i32(key, v.into());
-                        }
-                    }
-                }
-                if let Some(logos) = args.body.logos {
-                    cfg.set_i16_list("Logos", &logos);
-                }
-                if let Some(text) = args.body.lettering {
-                    text.apply(cfg);
-                }
-                if let Some(letters) = args.body.plate_letters {
-                    for (i, value) in letters.into_iter().enumerate() {
-                        cfg.set_i32(&format!("letter{}", i + 1), value.into());
-                    }
-                }
-                if let Some(rate) = args.body.neon_flash_rate {
-                    cfg.set_i32("NeonFlashRate", rate.into());
-                }
-                let prefixes = ["Rim", "RimInsert", "Caliper", "Neon", "Nitrous", "Hud", "Chrome", "Exhaust"];
-                let keys = garage::Body::COMPONENT_KEYS.into_iter().chain(garage::Body::CHROME_KEYS);
-                let custom: Vec<_> = args.body.custom_colors.into_iter().chain(args.body.custom_chrome).collect();
-                for (i, (key, color)) in keys.zip(args.body.colors.into_iter().chain(args.body.chrome)).enumerate() {
-                    if let Some(index) = color {
-                        cfg.set_i32(key, index.into());
-                        if let (255, Some(values)) = (index, custom[i]) {
-                            for (axis, value) in ["X", "Y", "A"].into_iter().zip(values) {
-                                cfg.set_i32(&format!("{}Custom{axis}", prefixes[i]), value.into());
-                            }
-                        }
-                    }
-                }
+                apply_body_colours(&args.body, cfg);
             }
             if let (Some(cfg), Some(style)) = (&mut cfg, args.body.plate) {
                 cfg.set_i32("LicenseBG", style.into());
@@ -4995,14 +4975,24 @@ impl Game {
                     }
                 }
             }
-            // Local players 2..N (M-01): the player's car (scene, paint, tune) again on FUN_003DC558's grid, each a
-            // racer of the race with its own chase camera. The game's other players pick their own cars in the
-            // front end (U-03); here they share the player's.
+            // Local players 2..N (M-01) on FUN_003DC558's grid, each a racer of the race with its own chase camera:
+            // each one's own car from MenuArcade (FUN_004B6BD8 copies the chosen record into its set-up slot;
+            // `Args::local_cars`), else (`--players` alone) the player's car again.
             for slot in 1..args.players {
                 let city = game.variant.as_ref().map(|v| v.0.clone()).unwrap_or_default();
-                let scene = car_scene.clone();
+                let own = args.local_cars.get(slot - 1).and_then(|lc| match local_car(args, lc, &game.scene_dir, &tune_root) {
+                    Ok(v) => Some((lc, v)),
+                    Err(e) => {
+                        log::warn!("player {} car {}: {e:#}; the player's car instead", slot + 1, lc.car);
+                        None
+                    }
+                });
+                let (scene, tune, local_cfg, vp) = match &own {
+                    Some((lc, l)) => (l.scene.clone(), l.tune.clone(), l.cfg.clone(), sound::vp_name(&lc.car)),
+                    None => (car_scene.clone(), game.car_tune.clone(), cfg.clone(), sound::vp_name(car_path)),
+                };
                 let placed = spawn_point(&world, &game.city, game.tune_dir.as_deref(), &city, scene.spawn_shift, args.reset_point, race_start.as_ref(), (slot, args.players, args.user_race.is_some() && args.race.is_none()))
-                    .and_then(|(x, y, z, h, up)| Ok((Car::new(&mut world, &scene, Vec3::new(x, y + args.drop, z), h, up, game.car_tune.clone())?, h)));
+                    .and_then(|(x, y, z, h, up)| Ok((Car::new(&mut world, &scene, Vec3::new(x, y + args.drop, z), h, up, tune)?, h)));
                 let (mut c, h) = match placed {
                     Ok(p) => p,
                     Err(e) => {
@@ -5011,9 +5001,23 @@ impl Game {
                     }
                 };
                 c.player_setup();
-                c.zones = car.zones.clone();
-                c.vinyl = car.vinyl.clone();
-                c.keep_parts(&car);
+                match own {
+                    Some((lc, l)) => {
+                        log::info!("player {}: {vp} (carcfg {}, garage slot {:?})", slot + 1, lc.carcfg.as_deref().unwrap_or(&vp), lc.garage_slot);
+                        c.select_parts(|k| lc.body.value(k, l.cfg.as_ref()));
+                        c.zones = car_zones(game.tune_dir.as_deref(), &lc.car);
+                        c.vinyl = l.vinyl;
+                        if let Some((stock, wheels)) = l.rescale {
+                            c.rescale_wheels(&stock, &wheels);
+                        }
+                    }
+                    None => {
+                        c.zones = car.zones.clone();
+                        c.vinyl = car.vinyl.clone();
+                        c.keep_parts(&car);
+                    }
+                }
+                let cfg = local_cfg;
                 let kit = |k: &str| cfg.as_ref().map_or(0, |c| c.f32(k, 0.0) as i32);
                 let mut lights = glow::CarLights::new(&scene.exhaust, glow::Kits { front: kit("FrontBumperIdx"), rear: kit("RearBumperIdx"), brush: kit("BrushGuardIdx"), tail: kit("TaillightGeomIdx") });
                 if let Some(b) = &c.bones {
@@ -5035,9 +5039,9 @@ impl Game {
                 // The player's car and carcfg: the player's effect.
                 let mut c = c;
                 c.hill_cam = Some(game.hill_cam);
-                game.opponents.push(OpponentCar { exhaust: game.exhaust.clone(), water: game.water_tunes.as_ref().map(|t| water::WaterFx::new(t, true)), wheel_fx: game.wheel_fx.as_ref().map(|w| w.fresh()), car: c, rider_draw: None, rig: lightrig::CarRig::default(), start_time: 0.0, scene, model: None, driver: ai_driver::Driver::new(), vp: sound::vp_name(car_path), name: race::local_player_name(&game.strings, slot, args.players, None), audio_levels: Default::default(), impacts: Vec::new(), progress, rubber_band: ai_driver::RubberBand::from_record(1.0, &Default::default()), traffic_penalty: 1.0, disrupted: false, powerup_timer: 0.0, racer_stepped: false, competitor: true, route: None, nav: None, cop: false, cop_ai: None, class: None, id, curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color: game.head_color, hold: prerace::Hold::reset(&mut || 0.0), recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: 0, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: Some(slot), trip: Some(racestats::Trip::default()), won: false, lead: f32::MAX, hook: None, user: None, rules: None });
+                game.opponents.push(OpponentCar { exhaust: game.exhaust.clone(), water: game.water_tunes.as_ref().map(|t| water::WaterFx::new(t, true)), wheel_fx: game.wheel_fx.as_ref().map(|w| w.fresh()), car: c, rider_draw: None, rig: lightrig::CarRig::default(), start_time: 0.0, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), name: race::local_player_name(&game.strings, slot, args.players, None), audio_levels: Default::default(), impacts: Vec::new(), progress, rubber_band: ai_driver::RubberBand::from_record(1.0, &Default::default()), traffic_penalty: 1.0, disrupted: false, powerup_timer: 0.0, racer_stepped: false, competitor: true, route: None, nav: None, cop: false, cop_ai: None, class: None, id, curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color: game.head_color, hold: prerace::Hold::reset(&mut || 0.0), recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: 0, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: Some(slot), trip: Some(racestats::Trip::default()), won: false, lead: f32::MAX, hook: None, user: None, rules: None });
                 if let Some(o) = game.opponents.last_mut() {
-                    o.rider_draw = rider_setup(&mut o.car, &game.scene_dir, &tune_root, &sound::vp_name(car_path), cfg.as_ref());
+                    o.rider_draw = rider_setup(&mut o.car, &game.scene_dir, &tune_root, &vp, cfg.as_ref());
                 }
             }
             game.local_controls = vec![Controls::default(); args.players.saturating_sub(1)];
@@ -14121,11 +14125,17 @@ impl CarSelect {
         let g = game.save.as_ref().map(|s| s.garage()).unwrap_or_default();
         let current = args.car.as_deref().map(sound::vp_name).and_then(|vp| vehicles.iter().position(|v| v.eq_ignore_ascii_case(&vp)));
         let first = order.iter().copied().find(|&v| car_unlocked.get(v).copied().unwrap_or(false));
-        let cars = if g.slots.is_empty() {
+        let mut cars: Vec<frontend::CarChoice> = if g.slots.is_empty() {
             current.or(first).map(frontend::CarChoice::Showroom).into_iter().collect()
         } else {
             vec![frontend::CarChoice::Garage(g.current as usize)]
         };
+        // Player 2's choice (DAT_006F2CF1 / DAT_006F2CF4, never saved): the profile reset FUN_00577980 (a new save,
+        // Continue Without Saving) makes it showroom 0; a save loaded at boot skips that reset and leaves the BSS
+        // zero, garage slot 0 (multiplayer.md "Gaps" 2). A new save has no garage cars yet.
+        if !cars.is_empty() {
+            cars.push(if game.saved() && !g.slots.is_empty() { frontend::CarChoice::Garage(0) } else { frontend::CarChoice::Showroom(0) });
+        }
         CarSelect {
             cars,
             current: None,
@@ -14166,7 +14176,12 @@ impl CarSelect {
 
     /// Player 1's vehicle name (`vp_*`).
     fn vp(&self) -> Option<&String> {
-        match *self.cars.first()? {
+        self.vp_of(0)
+    }
+
+    /// Player `p`'s vehicle name.
+    fn vp_of(&self, p: usize) -> Option<&String> {
+        match *self.cars.get(p)? {
             frontend::CarChoice::Showroom(v) => self.vehicles.get(v),
             frontend::CarChoice::Garage(i) => self.garage.get(i),
         }
@@ -14175,13 +14190,21 @@ impl CarSelect {
     /// Player 1's car model for the race (the chosen record copied into the set-up): the showroom car's or garage
     /// slot's `<vp>.glb` beside the scene (its configuration: `car_config`).
     fn car_path(&self, scene: &str) -> Option<String> {
-        let vp = self.vp()?;
+        self.car_path_of(0, scene)
+    }
+
+    fn car_path_of(&self, p: usize, scene: &str) -> Option<String> {
+        let vp = self.vp_of(p)?;
         let dir = std::path::Path::new(scene).parent()?;
         Some(data::resolve_glb(Some(dir), vp)).filter(|p| std::path::Path::new(p).is_file())
     }
 
     fn slot_index(&self) -> Option<usize> {
-        match *self.cars.first()? {
+        self.slot_index_of(0)
+    }
+
+    fn slot_index_of(&self, p: usize) -> Option<usize> {
+        match *self.cars.get(p)? {
             frontend::CarChoice::Garage(i) if i < self.garage_configs.len() => Some(i),
             _ => None,
         }
@@ -14189,6 +14212,23 @@ impl CarSelect {
 
     fn slot(&self) -> Option<&garage::Slot> {
         self.garage_configs.get(self.slot_index()?)
+    }
+
+    /// FUN_004B6BD8 for players 2..: each one's chosen record (a garage slot's configuration, or the showroom car's
+    /// stock carcfg) as its race car.
+    fn local_cars(&self, scene: &str, players: usize) -> Vec<LocalCar> {
+        (1..players.min(self.cars.len()))
+            .map_while(|p| {
+                let slot = self.slot_index_of(p).and_then(|i| self.garage_configs.get(i));
+                Some(LocalCar {
+                    car: self.car_path_of(p, scene)?,
+                    carcfg: slot.and_then(|s| s.config.clone()),
+                    body: slot.map_or(garage::Body::default(), |s| s.body),
+                    performance: slot.and_then(|s| s.performance),
+                    garage_slot: self.slot_index_of(p),
+                })
+            })
+            .collect()
     }
 
     fn performance(&self) -> Option<garage::Performance> {
@@ -14204,6 +14244,7 @@ impl CarSelect {
             args.body = self.slot().map_or(garage::Body::default(), |s| s.body);
             args.performance = self.performance();
             args.garage_slot = self.slot_index();
+            args.local_cars = self.local_cars(scene, args.players);
             if args.collision.is_none() {
                 args.collision = data::collision_for(scene).filter(|c| std::path::Path::new(c).is_file());
             }
@@ -24196,6 +24237,104 @@ fn turbo_hud(c: &vehicle::Car) -> hud::TurboHud {
         }
         _ => hud::TurboHud { value: if 0 < c.burn_state { burnout } else { 0.0 }, burnout: burnout != 0.0, ready: false },
     }
+}
+
+/// The customisation a garage car carries into its carcfg (the player's car, and the other local players' garage
+/// cars, M-01): its paint, decal finish, window tint, logos, lettering, plate letters, neon rate and component
+/// colours (customisation.md). The body parts (`Body::apply_parts`) and the plate style go separately.
+fn apply_body_colours(body: &garage::Body, cfg: &mut Tune) {
+    body.apply_custom_paint(cfg);
+    if let Some(finish) = body.decal_finish { finish.apply(cfg); }
+    if let Some(index) = body.window_tint {
+        cfg.set_i32("WindowTintIdx", index.into());
+        if let Some(xya) = body.custom_tint {
+            for (key, v) in ["WindowTintCustomX", "WindowTintCustomY", "WindowTintCustomA"].into_iter().zip(xya) {
+                cfg.set_i32(key, v.into());
+            }
+        }
+    }
+    if let Some(logos) = body.logos {
+        cfg.set_i16_list("Logos", &logos);
+    }
+    if let Some(text) = body.lettering {
+        text.apply(cfg);
+    }
+    if let Some(letters) = body.plate_letters {
+        for (i, value) in letters.into_iter().enumerate() {
+            cfg.set_i32(&format!("letter{}", i + 1), value.into());
+        }
+    }
+    if let Some(rate) = body.neon_flash_rate {
+        cfg.set_i32("NeonFlashRate", rate.into());
+    }
+    let prefixes = ["Rim", "RimInsert", "Caliper", "Neon", "Nitrous", "Hud", "Chrome", "Exhaust"];
+    let keys = garage::Body::COMPONENT_KEYS.into_iter().chain(garage::Body::CHROME_KEYS);
+    let custom: Vec<_> = body.custom_colors.into_iter().chain(body.custom_chrome).collect();
+    for (i, (key, color)) in keys.zip(body.colors.into_iter().chain(body.chrome)).enumerate() {
+        if let Some(index) = color {
+            cfg.set_i32(key, index.into());
+            if let (255, Some(values)) = (index, custom[i]) {
+                for (axis, value) in ["X", "Y", "A"].into_iter().zip(values) {
+                    cfg.set_i32(&format!("{}Custom{axis}", prefixes[i]), value.into());
+                }
+            }
+        }
+    }
+}
+
+/// Another local player's car, prepared as the player's (the race load's `car_scene` / `cfg` / `load_car_tune`).
+struct LocalCarLoad {
+    scene: Scene,
+    cfg: Option<Tune>,
+    tune: Option<crate::carsim::tune::CarTune>,
+    vinyl: Option<carsim::damage::VinylTexture>,
+    /// With a wheel fitment: the stock carcfg's wheels and the fitted ones (`Car::rescale_wheels`).
+    rescale: Option<(carsim::carcfg::WheelSettings, carsim::carcfg::WheelSettings)>,
+}
+
+/// Player `n`'s car (M-01): its model with the fitted tyres and rims, the exhaust tip, its carcfg with the slot's
+/// body parts and colours, paint and vinyl, and its physics tuned by the slot's upgrade levels — the player's car's
+/// steps, from `lc` in place of the command line.
+fn local_car(args: &Args, lc: &LocalCar, scene_dir: &std::path::Path, tune_root: &std::path::Path) -> Result<LocalCarLoad> {
+    let mut a = args.clone();
+    a.car = Some(lc.car.clone());
+    a.carcfg = lc.carcfg.clone();
+    a.body = lc.body;
+    a.performance = lc.performance;
+    a.garage_slot = lc.garage_slot;
+    let vp = sound::vp_name(&lc.car);
+    let mut scene = Scene::load(&lc.car)?;
+    if let Some(fit) = lc.body.fitment {
+        if let Err(e) = mount_tyres(&mut scene, scene_dir, fit) {
+            log::warn!("{vp}: keeping stock tyres: {e:#}");
+        }
+        if let Err(e) = mount_rim(&mut scene, scene_dir, fit.models[0]) {
+            log::warn!("{vp}: keeping stock rims: {e:#}");
+        }
+    }
+    scene.resolve_material_states(mc3_assets::gs::RenderState::CARS);
+    let dir = tune_root.join("vehicle").join("customdata");
+    let mut cfg = Tune::load(dir.join(format!("{}.carcfg", lc.carcfg.clone().unwrap_or_else(|| vp.clone())))).ok();
+    let tip = cfg.as_ref().map_or(0, |c| c.i32("ExhaustRear", 0) as u8);
+    if let Err(e) = exhaust_tips::mount(&mut scene, scene_dir, Some(tip)) {
+        log::warn!("{vp}: {e:#}");
+    }
+    let mut rescale = None;
+    if let Some(cfg) = &mut cfg {
+        lc.body.apply_parts(cfg);
+        if lc.body.fitment.is_some()
+            && let Ok(base) = Tune::load(dir.join(format!("{vp}.carcfg")))
+        {
+            rescale = Some((carsim::carcfg::WheelSettings::from_carcfg(&base), player_wheels(cfg, lc.performance)));
+        }
+        apply_body_colours(&lc.body, cfg);
+        if let Some(style) = lc.body.plate {
+            cfg.set_i32("LicenseBG", style.into());
+        }
+    }
+    let choice = lc.body.vinyl_choice(None).or_else(|| cfg.as_ref().map(mc3_assets::vinyl::CarVinyl::from_carcfg));
+    let (_, vinyl) = apply_car_paint(&mut scene, tune_root.parent().unwrap_or(tune_root), cfg.as_ref(), lc.body.paint, choice.filter(|c| c.index > 0).as_ref())?;
+    Ok(LocalCarLoad { scene, cfg, tune: load_car_tune(&a), vinyl, rescale })
 }
 
 /// The player's `.carcfg`: `--carcfg NAME`, else the car's stock preset `<vp>.carcfg`.
