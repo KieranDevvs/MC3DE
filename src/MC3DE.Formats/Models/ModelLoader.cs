@@ -89,6 +89,12 @@ public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnly
     /// 0.2, 0.8)⌋ / 128 over pass 1, when mem 40.x bit 0 is set (the car draw's, as for carbon fibre: GU-126). Exported
     /// as `extras.mc3.emissive`.</summary>
     public IReadOnlySet<string> Emissive { get; init; } = new HashSet<string>();
+    /// <summary>Cars: the keys whose class setup reads the car's light levels from the shader registry each draw
+    /// (GU-172): `headlight`, `taillight`, `brakelight`, `reverselight`, `thirdbrake`, `glassHeadlight` /
+    /// `glassBrakelight` (`colored_glass`'s light mode), `chromeHeadlight` (`chrome headlight`) and `coplight` /
+    /// `coplightLeft` / `coplightRight` (the `emissive_coplight_*` lenses). Exported as
+    /// `extras.mc3.light`; the engine writes the lit colour and ambient lift.</summary>
+    public IReadOnlyDictionary<string, string> Lights { get; init; } = new Dictionary<string, string>();
     /// <summary>Cars: `colored_glass` keys whose second pass layer binds `__envmap__` (GU-172). The class setup
     /// FUN_003B73B8 uploads mem 53 = DAT_00618970 = (0.9, 0.123, 1, 1.5) (read-only); pass 2 (program 7, `lighting
     /// none`, a fresh pass's `modulate`, its own basecolor 255 = neutral, so mem 42 = (128, 128, 128, 128); `blendset
@@ -177,6 +183,9 @@ public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnly
     public IReadOnlyDictionary<string, Vector2> UvScroll { get; init; } = new Dictionary<string, Vector2>();
     /// <summary>Car placement offset along the local z (metres; <see cref="CarDefinition.ReadSpawnShift"/>), cars only.</summary>
     public float? SpawnShift { get; init; }
+    /// <summary>Cars: the drop shadow quad (`neonglow.mesh`, shadows.md "Car drop shadow"): x, y, z, u, v per triangle
+    /// corner in the shadow bone's space.</summary>
+    public float[]? DropShadow { get; init; }
     /// <summary>Driving-rumble scale / low / high (<see cref="CarDefinition.ReadDrivingRumble"/>), cars only.</summary>
     public float[]? DrivingRumble { get; init; }
     /// <summary>Impact shake duration / amplitude min and max (<see cref="CarDefinition.ReadImpactShake"/>), cars only.</summary>
@@ -467,9 +476,25 @@ public sealed class ModelLoader
     private readonly Dictionary<string, TemplateStates?> _templateStates = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, (string? Program, string TexCombine, int R, int G, int B, int A)> _templatePasses = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>GU-172: which of the car's light levels a shader instance's class setup reads (<see cref="Model.Lights"/>).
+    /// The factory FUN_003B3800 gives the `player_*` light templates the `emissive_*` classes.</summary>
+    static string? LightOf(byte[] data, string template, int index, IReadOnlyDictionary<int, (int R, int G, int B, int A, int Mode)> glass) => template switch
+    {
+        "emissive_headlight" => "headlight",
+        "emissive_taillight" or "player_taillight" => "taillight",
+        "emissive_brakelight" or "player_brakelight" => "brakelight",
+        "emissive_reverselight" or "player_reverselight" => "reverselight",
+        "emissive_thirdbrakelight" or "player_third_brakelight" => "thirdbrake",
+        "colored_glass" when glass.TryGetValue(index, out var g) && g.Mode is 1 or 2 => glass[index].Mode == 1 ? "glassHeadlight" : "glassBrakelight",
+        "chrome" when CarDefinition.ChromeIsHeadlight(data, index) => "chromeHeadlight",
+        "emissive_coplight_pass1" => CarDefinition.CoplightSide(data, template, index) switch { 1 => "coplightLeft", 0 => "coplightRight", _ => "coplight" },
+        "emissive_coplight_pass2" => "coplight",
+        _ => null,
+    };
+
     /// <summary>GU-172: the `basecolor` an emissive light class's setup writes (R, G, B, template alpha), from its
-    /// registry switches (`headlights_on`; `tlights_on` + `blights_on`; `reverselight_lights_on`), or null for other
-    /// templates and for a switch that is not 0 (the headlight's lit colour, DAT_006D4C60.., is not traced).</summary>
+    /// registry switches (`headlights_on`; `tlights_on` + `blights_on`; `reverselight_lights_on`) as the pack holds them
+    /// (all off), or null for other templates. The engine replaces it with the car's levels (<see cref="Model.Lights"/>).</summary>
     static (int R, int G, int B, int A)? EmissiveBasecolor(byte[] data, string template)
     {
         float On(string name) => CarDefinition.ReadRegistryValue(data, name) ?? 0f;
@@ -477,19 +502,22 @@ public sealed class ModelLoader
         {
             case "emissive_headlight":
                 return On("headlights_on") == 0f ? (255, 255, 255, 0) : null;
-            case "emissive_brakelight":
+            case "emissive_brakelight" or "player_brakelight":
             {
                 float f = On("tlights_on") * 0.5f + On("blights_on") * 0.5f;
                 int g = (int)((f * 0.5f + 0.5f) * 255f) & 0xFF;
                 return (g, g, g, 255);
             }
-            case "emissive_thirdbrakelight":
+            case "emissive_thirdbrakelight" or "player_third_brakelight":
             {
                 // FUN_003C1E28: f = `thirdbrake_on` · 0.5, grey (int)((f · 0.5 + 0.5) · 255), alpha 0x80.
                 int g = (int)((On("thirdbrake_on") * 0.5f * 0.5f + 0.5f) * 255f) & 0xFF;
                 return (g, g, g, 255);
             }
-            case "emissive_reverselight":
+            // FUN_003C2AF0 / FUN_003C2ED8: grey (int)((v · 0.5 + 0.5) · 255), v the cop light level, 0 in the pack.
+            case "emissive_coplight_pass1" or "emissive_coplight_pass2":
+                return (127, 127, 127, 255);
+            case "emissive_reverselight" or "player_reverselight":
             {
                 int g = (int)((On("reverselight_lights_on") * 0.5f + 0.5f) * 255f) & 0xFF;
                 return (g, g, g, 255);
@@ -683,6 +711,7 @@ public sealed class ModelLoader
         var cards = new HashSet<int>();
         var scroll = new Dictionary<string, Vector2>();
         var tints = new Dictionary<string, Vector4>();
+        var layers = new Dictionary<string, LayeredMaterial>();
         var libraryMaterials = new CityMaterials(data, Reb(BitConverter.ToUInt32(data, 0x8C)));
         var textures = CityTextures.Find(data, libraryMaterials.TagDelta).Where(t => t.Level == 0).ToDictionary(t => t.ObjectOffset);
         (Mesh, List<string?>)? TypeMesh(int type)
@@ -696,14 +725,26 @@ public sealed class ModelLoader
                 // The library's material table is shared: root +0x0C (type +0xB8 is 0 in libraries).
                 var materials = libraryMaterials;
                 var ids = materials.MaterialIds(mesh);
-                string? TextureFor(int id)
+                string? RawTexture(int offset)
                 {
-                    if (materials.Shader(id) is not { } sh || !textures.TryGetValue(sh.BaseTexture, out var t)) return null;
-                    string key = $"{path}#tex{sh.BaseTexture:x}";
+                    if (!textures.TryGetValue(offset, out var t)) return null;
+                    string key = $"{path}#tex{offset:x}";
                     if (!_slotTextures.ContainsKey(key))
                     {
                         try { _slotTextures[key] = new Texture { Width = t.Tex0.Width, Height = t.Tex0.Height, Format = TexFormat.PA8, Flags = 0, Flags2 = 0, Palette = [], Mips = [], Rgba = CityTextures.DecodeRgba(data, t) }; }
                         catch (Exception ex) when (ex is InvalidDataException or InvalidOperationException or NotSupportedException) { return null; }
+                    }
+                    return key;
+                }
+                string? TextureFor(int id)
+                {
+                    if (materials.Shader(id) is not { } sh || RawTexture(sh.BaseTexture) is not { } key) return null;
+                    if (sh.Kind == CityShaderKind.GarageLightmap && RawTexture(sh.LayerTexture) is { } light)
+                    {
+                        string pair = $"{key}@light{sh.LayerTexture:x}_{id}";
+                        _slotTextures[pair] = _slotTextures[key];
+                        layers[pair] = new LayeredMaterial(sh.Kind, light, sh.Tint, Vector2.One);
+                        return pair;
                     }
                     if (sh.UvScrollProblem is { } problem) warnings.Add($"card material {id}: UV waveform not decoded ({problem})");
                     // Materials are keyed by texture, and cards sharing a texture can scroll at different speeds
@@ -776,6 +817,7 @@ public sealed class ModelLoader
         {
             UvScroll = scroll,
             Tints = tints,
+            Layers = layers,
         };
     }
 
@@ -805,6 +847,7 @@ public sealed class ModelLoader
         var paintFresnelKeys = new HashSet<string>();
         var rubberKeys = new Dictionary<string, bool>();
         var emissiveKeys = new HashSet<string>();
+        var lightKeys = new Dictionary<string, string>();
         var glassMapKeys = new HashSet<string>();
         var windowKeys = new Dictionary<string, Vector4>();
         var carbonKeys = new Dictionary<string, Vector2>();
@@ -862,6 +905,14 @@ public sealed class ModelLoader
             // `modulate`, its own basecolor 255, `blendset normal`) is `default_shiny_rim_no_alpha`'s pass (GU-172).
             if (template == "emissive_thirdbrakelight" && CarDefinition.SecondLayerTextures(data, mat.ShaderIndex) is ["__envmap__", ..])
                 shinyKeys[key] = (true, false);
+            // The cop light lenses (GU-172): `_pass1` (class 0x62E700, FUN_003C2AF0) uploads mem 53 = DAT_00618970, `colored_glass`'s,
+            // and `_pass2` (0x62E6A8, FUN_003C2ED8) DAT_00618960, the third brake light's; both second passes are
+            // `modulate`, `blendset normal`, basecolor 255 over `__envmap__`.
+            if (template is "emissive_coplight_pass1" or "emissive_coplight_pass2" && CarDefinition.SecondLayerTextures(data, mat.ShaderIndex) is ["__envmap__", ..])
+            {
+                if (template == "emissive_coplight_pass1") glassMapKeys.Add(key);
+                else shinyKeys[key] = (true, false);
+            }
             // `rubber` (the factory at 0x3B3F30, vtable 0x62F520): its pass 2 over the map (Model.Rubber).
             if (template == "rubber" && CarDefinition.SecondLayerTextures(data, mat.ShaderIndex) is [var rmap, ..] && rmap is "__envmap__" or "__specular__")
                 rubberKeys[key] = rmap == "__specular__";
@@ -871,8 +922,13 @@ public sealed class ModelLoader
             // pass 2 (`ps2blend Cs 0 Ad Cd`) adds the map by that frame alpha, which the engine folds premultiplied on
             // the GEQUAL pipelines (`Pass::TypeBlendGequal`) so both passes are summed before the one clamp.
             bool shinyAdd = template == "default_shiny" && shinyKeys.TryGetValue(key, out var sk) && !sk.Item1;
+            // GU-172: the two-pass templates the engine folds into one fragment draw under their first pass's list as well.
+            // `colored_glass` pass 1 sets no alphafunc, so it keeps the car's ALWAYS (the garage save's Scion: TEST 0x51103
+            // for its alpha-50 lens); the model's default pass (GREATER 55 / 128) dropped the lens wherever the map added
+            // too little alpha.
+            bool folded = template is "colored_glass" or "rubber" or "emissive_thirdbrakelight" or "emissive_coplight_pass1" or "emissive_coplight_pass2";
             if (masked is not null) ks.Add("3=0,4=1,9=15");
-            else ks.Add(template != "carpaint" && (shinyAdd || TemplateStatesOf(template) is { MultiPass: false }) && states.TryGetValue(mat.ShaderIndex, out var ps)
+            else ks.Add(template != "carpaint" && (shinyAdd || folded || TemplateStatesOf(template) is { MultiPass: false }) && states.TryGetValue(mat.ShaderIndex, out var ps)
                 ? string.Join(",", ps.Where(e => StateIds.Contains(e.Key)).OrderBy(e => e.Key).Select(e => $"{e.Key}={e.Value}"))
                 : null);
             // The draw sweep that draws it (instance +4 bits 7..11, FUN_002A98C8); -1 when the table has no object.
@@ -886,12 +942,13 @@ public sealed class ModelLoader
             if (key.Contains("@colored_glass#", StringComparison.Ordinal) && glass.TryGetValue(mat.ShaderIndex, out var gc)) (first.R, first.G, first.B, first.A) = (gc.R, gc.G, gc.B, gc.A);
             if (template == "colored_glass" && CarDefinition.SecondLayerTextures(data, mat.ShaderIndex) is ["__envmap__", ..]) glassMapKeys.Add(key);
             // GU-172: the emissive light classes write `basecolor` in their setups from their `*_on` registry switches,
-            // which no car pack sets and nothing writes at run time (the names at 0x64AFC4.. are unreferenced; vu1.md):
+            // which the car update writes each frame by index (Model.Lights); the pack holds them off, exported here:
             // the headlight (FUN_003C2200) lerps white towards a light colour by `headlights_on` with alpha × it, so off
             // it is white with alpha (0 + 1) >> 1 = 0; the brake light (FUN_003C15F0) and reverse light (FUN_003C0FA0)
             // grey (int)((f · 0.5 + 0.5) · 255) = 127 with alpha 0x80; the taillight (FUN_003C0980) 0x80FFFFFF.
             if (EmissiveBasecolor(data, template) is { } eb) (first.R, first.G, first.B, first.A) = eb;
-            if (template is "emissive_headlight" or "emissive_brakelight" or "emissive_taillight" or "emissive_reverselight" or "player_taillight"
+            if (LightOf(data, template, mat.ShaderIndex, glass) is { } light) lightKeys[key] = light;
+            if (template is "emissive_headlight" or "emissive_brakelight" or "emissive_taillight" or "emissive_reverselight" or "player_taillight" or "player_brakelight" or "player_reverselight"
                 && shaderBindings is not null && mat.ShaderIndex < shaderBindings.Count && shaderBindings[mat.ShaderIndex].Bindings is [_, "__envmap__", ..])
                 emissiveKeys.Add(key);
             // car_window draws with the registry's window tint as `basecolor` (CarDefinition.ReadWindowTint).
@@ -937,6 +994,8 @@ public sealed class ModelLoader
                 // Carbon fibre instances differ by their UV scale (mem 52, R-11): one key per scale other than 1.
                 if (template == "carbon_fiber" && CarDefinition.CarbonUvScale(data, mat.ShaderIndex) is { X: not 1f } cs)
                     keyed += $"~uv{cs.X.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+                // The cop light lenses flash by side.
+                if (CarDefinition.CoplightSide(data, template, mat.ShaderIndex) is { } side) keyed += $"~side{side}";
                 // masked_chrome instances with their own arguments (colour, lift) differ from the registry's (R-11).
                 if (template == "masked_chrome" && CarDefinition.ChromeSetup(data, template, mat.ShaderIndex) is { } mi
                     && CarDefinition.ChromeSetup(data, template, -1) is { } mr && mi != mr)
@@ -978,6 +1037,7 @@ public sealed class ModelLoader
                 var chrome = slotNames[0] is "__envmap__" or "__specular__" ? CarDefinition.ChromeSetup(data, template, mat.ShaderIndex) : null;
                 if (chrome is { } inst && CarDefinition.ChromeSetup(data, template, -1) is { } reg && inst != reg)
                     key += $"~{inst.Color.R},{inst.Color.G},{inst.Color.B},{inst.Texgen.W.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+                if (template == "chrome" && CarDefinition.ChromeIsHeadlight(data, mat.ShaderIndex)) key += "~headlight";
                 slotKeys[key] = slotNames;
                 if (slotNames[0] == "__metalflake__" && CarDefinition.MetalflakeTexgen(data, template) is { } tg) texgenKeys[key] = tg;
                 if (template == "carpaint_novinyl" && CarDefinition.SecondLayerTextures(data, mat.ShaderIndex) is ["__envmap__", ..]) paintFresnelKeys.Add(key);
@@ -1346,6 +1406,9 @@ public sealed class ModelLoader
             .ToList();
         // Until the skeleton is decoded, skip meshes that are not in car space: the flat drop-shadow quad and
         // bone-local pieces (pop-up headlights, axle), which would otherwise sit at the origin.
+        float[]? dropShadow = null;
+        bool IsDropShadow(Mesh mesh) => mesh.Materials.Count > 0
+            && mesh.Materials.All(m => shaderBindings is not null && m.ShaderIndex < shaderBindings.Count && shaderBindings[m.ShaderIndex].Template == "drop_shadow");
         var body = embedded.MaxBy(m => m.Mesh.Vertices.Count);
         float floor = body.Mesh is null ? float.MinValue : body.Mesh.Vertices.Min(v => v.Position.Y) - 0.05f;
         var meshNames = CarDefinition.MeshNames(data);
@@ -1356,16 +1419,20 @@ public sealed class ModelLoader
         foreach (var (header, mesh) in embedded)
         {
             string name = meshNames.TryGetValue(header, out var n) ? n : $"0x{header:x}";
-            if (pose is not null && meshBones.TryGetValue(header, out int bone) && bone > 0 && bone < pose.Length && !name.StartsWith("neonglow", StringComparison.Ordinal))
+            // The drop shadow's quad (`neonglow.mesh` in 87 packs, `shadow.mesh`, `Shadow_Neon.mesh` … in 7): not part of
+            // the body, the engine lays it on the ground (shadows.md "Car drop shadow", R-17).
+            if (IsDropShadow(mesh))
+            {
+                dropShadow = [.. mesh.Materials.SelectMany(m => m.Triangles).Select(i => mesh.Vertices[i])
+                    .SelectMany(v => new[] { v.Position.X, v.Position.Y, v.Position.Z, v.Uv.X, v.Uv.Y })];
+                continue;
+            }
+            if (pose is not null && meshBones.TryGetValue(header, out int bone) && bone > 0 && bone < pose.Length)
             {
                 parts.Add(new ModelPart($"{definition.Name}@0x{header:x} {name}", mesh, pose[bone], Colours(mesh), Lod: 0, Bone: bone));
                 continue;
             }
             float minY = mesh.Vertices.Min(v => v.Position.Y), maxY = mesh.Vertices.Max(v => v.Position.Y);
-            // The only flat mesh in the car packs is `neonglow.mesh`: a 7-vertex ground quad larger than the car, very
-            // likely the drop shadow / underglow drawn with the car's `drop_shadow` material and posed on the ground
-            // by the `drop_shadow` node (shadows.md, R-17); hidden until that draw is ported.
-            if (maxY - minY < 0.001f) { warnings.Add($"{name}: flat ground quad hidden (R-17)"); continue; }
             // Suspension parts are modelled relative to their bones and animated with the wheels.
             if (minY < floor || name.Contains("Suspension", StringComparison.OrdinalIgnoreCase))
             { warnings.Add($"{name}: suspension part hidden"); continue; }
@@ -1379,9 +1446,7 @@ public sealed class ModelLoader
                 foreach (var (header, bone) in CarDefinition.LodMeshes(data, level))
                 {
                     var mesh = PckMesh.ReadAt(data, header).ToMesh();
-                    if (mesh.Vertices.Count == 0) continue;
-                    float minY = mesh.Vertices.Min(v => v.Position.Y), maxY = mesh.Vertices.Max(v => v.Position.Y);
-                    if (maxY - minY < 0.001f) continue;
+                    if (mesh.Vertices.Count == 0 || IsDropShadow(mesh)) continue;
                     string name = meshNames.TryGetValue(header, out var n) ? n : $"0x{header:x}";
                     var at = bone > 0 && bone < pose.Length ? pose[bone] : Matrix4x4.Identity;
                     parts.Add(new ModelPart($"{definition.Name}@0x{header:x} {name}", mesh, at, Colours(mesh), Lod: level, Bone: bone >= 0 && bone < pose.Length ? bone : null));
@@ -1651,6 +1716,7 @@ public sealed class ModelLoader
             ? new Model(headsOnly ? "vehicle:heads" : tipsOnly ? "vehicle:exhausts" : "vehicle:rims", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings)
             : new Model($"{packagePath}:car", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings) {
             SpawnShift = CarDefinition.ReadSpawnShift(data),
+            DropShadow = dropShadow,
             DrivingRumble = CarDefinition.ReadDrivingRumble(data),
             ImpactShake = CarDefinition.ReadImpactShake(data),
             Exhausts = exhaustLocators,
@@ -1679,6 +1745,7 @@ public sealed class ModelLoader
             PaintFresnel = paintFresnelKeys,
             Rubber = rubberKeys,
             Emissive = emissiveKeys,
+            Lights = lightKeys,
             GlassMap = glassMapKeys,
             WindowFresnel = windowKeys,
             Carbon = carbonKeys,

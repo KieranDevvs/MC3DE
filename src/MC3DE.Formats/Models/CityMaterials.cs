@@ -17,7 +17,7 @@ namespace MC3DE.Formats.Models;
 /// fallback); they differ in 250..520 of Atlanta's 1,329 entries. Root +0x10 is a 19th table, the sky hat's
 /// (FUN_0025C1E8), appended here as <see cref="SkyTable"/>. See <see cref="Shader(int, int)"/> for the per-tag layouts.
 /// </summary>
-public enum CityShaderKind { Simple, Window, Detail, Card, Water, Specular }
+public enum CityShaderKind { Simple, Window, Detail, Card, Water, Specular, GarageLightmap }
 
 /// <summary>A parsed city shader: base texture, optional layer texture, layer tint (0..1) and layer UV scale.</summary>
 public sealed record CityShader(CityShaderKind Kind, int BaseTexture, int LayerTexture, Vector4 Tint, Vector2 LayerScale)
@@ -149,12 +149,17 @@ public sealed class CityMaterials
             DetailTag => new CityShader(CityShaderKind.Detail, baseTex, Tex(o + 12), Vector4.One, new Vector2(F(o + 0x10), F(o + 0x14))),
             CardTag => new CityShader(CityShaderKind.Card, baseTex, -1, StateBaseColor(U32(o + 8)) ?? Vector4.One, Vector2.One) { UvScroll = CardScroll(o).Scroll, UvScrollProblem = CardScroll(o).Problem },
             TintTag => new CityShader(CityShaderKind.Simple, baseTex, -1, TemplateTint(o), Vector2.One) { Template = (int)(U32(o + 4) >> 15) & 0x7F },
+            // Both garage templates overwrite then apply blendset lightmap from UV1.
+            // Only reflectingground preserves the base texture alpha for phase 4.
+            NamedTag when TemplateName(o) is "garage_lightmap_subtract.shadert" or "garage_lightmap_subtract_reflectingground.shadert" =>
+                new CityShader(CityShaderKind.GarageLightmap, baseTex, SecondPassTexture(o),
+                    new Vector4(1, 1, 1, TemplateName(o) == "garage_lightmap_subtract.shadert" ? 0 : 1), Vector2.One),
             NamedTag when TemplateName(o) == "water.shadert" => new CityShader(CityShaderKind.Water, baseTex, -1, Vector4.One, Vector2.One),
             // city_specular (city.md "Specular"): pass 1 the base at basecolor 127, pass 2 the SpecularMap from the
             // next pass record (+0x24 → texture slot +0x08) with `texgen reflect`, added at basecolor alpha
             // (specularity 200 + 1) >> 1 = 100. Tint = (pass 1 colour scale 127 / 255, pass 2 alpha 100 / 128).
             NamedTag when TemplateName(o) == "city_specular.shadert" =>
-                new CityShader(CityShaderKind.Specular, baseTex, SpecularMap(o), new Vector4(127 / 255f, 127 / 255f, 127 / 255f, 100 / 128f), Vector2.One),
+                new CityShader(CityShaderKind.Specular, baseTex, SecondPassTexture(o), new Vector4(127 / 255f, 127 / 255f, 127 / 255f, 100 / 128f), Vector2.One),
             // city_texscroll_doublesided: `slides / slidet waveform %1 / %2 linear 1.0 time`, compiled into the
             // same +0x1C texture-matrix container as the light cards (SD: slidet 1.5 per second).
             NamedTag when TemplateName(o) == "city_texscroll_doublesided.shadert" =>
@@ -213,7 +218,7 @@ public sealed class CityMaterials
     private uint U32Unaligned(int o) => o >= 0 && o + 4 <= _data.Length ? BinaryPrimitives.ReadUInt32LittleEndian(_data.AsSpan(o)) : 0;
 
     /// <summary>A named shader's second-pass texture: +0x24 → the next pass record, whose +0x08 is its texture slot.</summary>
-    private int SpecularMap(int o)
+    private int SecondPassTexture(int o)
     {
         uint next = U32(o + 0x24);
         if (!Valid(next)) return -1;

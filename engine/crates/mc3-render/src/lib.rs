@@ -330,6 +330,7 @@ fn triangle_runs(slots: std::ops::Range<u32>, count: u32, aa1: bool)
 }
 
 struct GpuPrimitive {
+    garage_lightmap: bool,
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
     index_count: u32,
@@ -603,11 +604,11 @@ struct GpuModel {
     material_groups: Vec<wgpu::BindGroup>,
     window_params: Vec<(wgpu::Buffer, [f32; 4])>,
     decal_params: Vec<(wgpu::Buffer, MaterialParams)>,
+    /// The light lenses (`Material::light`, `set_car_lights`).
+    light_params: Vec<(mc3_assets::LightLens, wgpu::Buffer, [f32; 4])>,
     wheel_params: Vec<(WheelPart, wgpu::Buffer, MaterialParams)>,
     /// The brake discs' materials (`set_brake_temp`).
     brake_params: Vec<(mc3_assets::BrakeShader, wgpu::Buffer, MaterialParams)>,
-    /// The trim materials (`set_trim_lift`).
-    trim_params: Vec<wgpu::Buffer>,
     /// The carbon fibre and emissive-light materials (both draw by the last mem 40 upload) and whether a carpaint
     /// material drew after the last tyre before them (`carpaint_since_tyre`, `set_car_mem40`).
     carbon_params: Vec<(wgpu::Buffer, bool)>,
@@ -703,10 +704,10 @@ impl ModelBuilder {
             })
             .collect();
         let mut window_params = Vec::new();
+        let mut light_params = Vec::new();
         let mut decal_params = Vec::new();
         let mut wheel_params = Vec::new();
         let mut brake_params = Vec::new();
-        let mut trim_params = Vec::new();
         let mut carbon_buffers = Vec::new();
         let mut thumbs = Vec::new();
         let mut pre_body_groups = Vec::new();
@@ -722,6 +723,7 @@ impl ModelBuilder {
                 let (kind, layer, tint, scale) = match m.layer {
                     Layer::None => (0, None, [1.0; 4], [1.0; 2]),
                     Layer::Window { texture, tint } => (1, Some(texture), tint, [1.0; 2]),
+                    Layer::GarageLightmap { texture, floor } => (6, Some(texture), [1.0, 1.0, 1.0, if floor { 1.0 } else { 0.0 }], [1.0; 2]),
                     Layer::Detail { texture, scale } => (2, Some(texture), [1.0; 4], scale),
                     Layer::Water => (3, None, [1.0; 4], [1.0; 2]),
                     Layer::Specular { texture, tint } => (4, Some(texture), tint, [1.0; 2]),
@@ -854,14 +856,14 @@ impl ModelBuilder {
                 let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("material params"),
                     contents: bytemuck::bytes_of(&params),
-                    usage: if window || carbon || wheel.is_some() || m.brake.is_some() || m.is_decal() || m.is_trim() { wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST } else { wgpu::BufferUsages::UNIFORM },
+                    usage: if window || carbon || m.light.is_some() || wheel.is_some() || m.brake.is_some() || m.is_decal() { wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST } else { wgpu::BufferUsages::UNIFORM },
                 });
                 if carbon { carbon_buffers.push((mi, buffer.clone())); }
                 if window { window_params.push((buffer.clone(), tint)); }
+                if let Some(light) = m.light { light_params.push((light, buffer.clone(), params.tint)); }
                 if let Some(part) = wheel { wheel_params.push((part, buffer.clone(), params)); }
                 if let Some(b) = m.brake.filter(|b| *b != mc3_assets::BrakeShader::Caliper) { brake_params.push((b, buffer.clone(), params)); }
                 if m.is_decal() { decal_params.push((buffer.clone(), params)); }
-                if m.is_trim() { trim_params.push(buffer.clone()); }
                 let base_view = base.and_then(|i| views.get(i)).unwrap_or(&self.white);
                 let layer_view = layer.and_then(|i| views.get(i)).unwrap_or(&self.white);
                 let group_of = |buffer: &wgpu::Buffer, base_view: &wgpu::TextureView, layer_view: &wgpu::TextureView| {
@@ -943,6 +945,7 @@ impl ModelBuilder {
                     }
                 });
                 primitives.push(GpuPrimitive {
+                    garage_lightmap: matches!(scene.materials.get(p.material).map(|m| &m.layer), Some(Layer::GarageLightmap { .. })),
                     edges,
                     vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                         label: Some("mesh vertices"),
@@ -1032,10 +1035,10 @@ impl ModelBuilder {
             pre_body_groups,
             pre_body_slots: None, traffic_copies: Vec::new(),
             window_params,
+            light_params,
             decal_params,
             wheel_params,
             brake_params,
-            trim_params,
             carbon_params,
             spheres,
             _thumb_textures: thumb_textures,
@@ -1115,10 +1118,12 @@ impl Renderer {
         }
     }
 
-    /// The car's trim lift this frame (`mc3_assets::trim_lift`).
-    pub fn set_trim_lift(&self, queue: &wgpu::Queue, id: ModelId, lift: f32) {
+    /// The car's light levels on its light lenses (GU-172): each class setup's `basecolor` and ambient lift.
+    pub fn set_car_lights(&self, queue: &wgpu::Queue, id: ModelId, levels: &mc3_assets::LightLevels) {
         let Some(model) = self.models.get(id.0) else { return };
-        for buffer in &model.trim_params {
+        for (light, buffer, own) in &model.light_params {
+            let (tint, lift) = light.state(levels, *own);
+            queue.write_buffer(buffer, std::mem::offset_of!(MaterialParams, tint) as u64, bytemuck::bytes_of(&tint));
             queue.write_buffer(buffer, std::mem::offset_of!(MaterialParams, texgen) as u64 + 12, bytemuck::bytes_of(&lift));
         }
     }
@@ -1929,6 +1934,7 @@ struct SunTargets {
 /// The car environment map (`envmap`): its target, the frame uniform and group 0 of its own pass (a white texture in
 /// place of the map), its pipelines and the backdrop's material group.
 struct EnvTarget {
+    texture: wgpu::Texture,
     view: wgpu::TextureView,
     /// The map's depth (manager +0x2C).
     depth: wgpu::TextureView,
@@ -2363,7 +2369,7 @@ impl Renderer {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: ENV_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         let env_view = env_texture.create_view(&Default::default());
@@ -2480,6 +2486,7 @@ impl Renderer {
             Some(wgpu::VertexBufferLayout { array_stride: INSTANCE_STRIDE, step_mode: wgpu::VertexStepMode::Instance, attributes: &INSTANCE_ATTRS }),
         ];
         let env = EnvTarget {
+            texture: env_texture,
             view: env_view,
             // GU-126: 16-bit, as the game's `EnvMap Depth` (`envmap::DEPTH_FORMAT`).
             depth: reflect_texture("envmap depth", envmap::DEPTH_FORMAT, 1),
@@ -2615,6 +2622,34 @@ impl Renderer {
             render_scale: 1.0, fixed_size: None, gpu_timer: None, drawn: std::cell::Cell::new(0), fxaa: false, post_pipeline, post_layout, post_sampler, grab_pipeline, grab_layout, dynamic: Vec::new(), effects: Vec::new(), bolt_state: BoltState::default(), traffic: Vec::new(), debris: None, env,
             reflect,
         }
+    }
+
+    /// The car environment map as last drawn, `envmap::SIZE` square RGBA8 (the control channel's `envmap`, to compare
+    /// with the PS2's `EnvMap` target).
+    pub fn read_env_map(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> Result<Vec<u8>> {
+        let row = envmap::SIZE * 4;
+        let readback = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("envmap readback"),
+            size: u64::from(row * envmap::SIZE),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_buffer(
+            self.env.texture.as_image_copy(),
+            wgpu::TexelCopyBufferInfo { buffer: &readback, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(envmap::SIZE) } },
+            wgpu::Extent3d { width: envmap::SIZE, height: envmap::SIZE, depth_or_array_layers: 1 },
+        );
+        queue.submit([encoder.finish()]);
+        let slice = readback.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |r| {
+            let _ = tx.send(r);
+        });
+        device.poll(wgpu::PollType::wait_indefinitely()).context("device poll")?;
+        rx.recv()?.context("map readback")?;
+        let data = slice.get_mapped_range().map_err(|e| anyhow::anyhow!("map range: {e:?}"))?;
+        Ok(data.to_vec())
     }
 
     /// The car environment map's backdrop (FUN_00561540, manager +0x34: `fx_static_envmap_garage` in the garage, else
@@ -3697,6 +3732,8 @@ impl Renderer {
                         let pre_body = model.pre_body_groups.get(prim.material).and_then(|g| g.as_ref()).zip(model.pre_body_slots.as_deref())
                             .filter(|(_, k)| slots.clone().any(|s| k[s as usize]));
                         let resolved = pipelines.iter().map(|&pipeline| {
+                            // The garage templates override the prop begin with ALWAYS and Cs.
+                            if prim.garage_lightmap { return &p.opaque; }
                             let pipeline = if batch.cull { p.culled(pipeline) } else { pipeline };
                             if batch.rgb_only { p.rgb_only(pipeline) } else { pipeline }
                         });
@@ -4447,7 +4484,7 @@ mod mip_tests {
             name: "m".into(), base: None, base_color: [1.0; 4],
             layer: Layer::Rig { scale: [1.0; 4], morph: false, texgen: None, tinted: false, opaque: false, extra },
             uv_scroll: [0.0; 2], tex_matrix: None, slot: None, states: Vec::new(), pass: None, pass_after_carpaint: None, sweep: None, cull: false,
-            rim, rim_insert: false, brake: None, rider: None, vu15: None, pre_body: false,
+            rim, rim_insert: false, brake: None, rider: None, vu15: None, pre_body: false, light: None,
         };
         let masked = |lit| RigPasses::Masked { texgen: [0.0; 4], specular: false, lit, overlay: false };
         let mut visor = m(RigPasses::None, false);

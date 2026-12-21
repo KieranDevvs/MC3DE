@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 416 / 435 items checked (96%)**
+**Progress: 417 / 436 items checked (96%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1002,12 +1002,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       the city was loaded gives 0 / 0, an id past the count slot 0 (1 / 0.1). AI cars of one type now share their
       material too. Checked: the packs' ids in all four cities, unit tests of the order, the freed slots and the shared
       type, and the slots logged in a race (2 pools, 3 cars) and the cruise. Not compared with the running PS2 game.
-- [x] GU-171 `aa_trim`'s ambient lift (opened and closed 2026-12-20). FUN_002FC880 (0x2FCF24..0x2FCF4C) writes `trim_color`
-      as (0.9, 0.9, 0.9) and leaves the fourth float from the shadow colour just before it (0x2FCEE8): (1 - car +0x110) x
-      0.75, or without the 0.75 in the garage (DAT_00619B00 = 5). +0x110 is the ground probe's hit fraction (FUN_002F7F80,
-      1 on a miss). Ported per car and frame (`mc3_assets::trim_lift`, `Renderer::set_trim_lift`), from this frame's probe
-      where the game reads the previous one's. Verified by unit test and the values logged on the road and in the
-      garage; not compared with the PS2 game.
+- [x] GU-171 `aa_trim`'s ambient lift (opened and closed 2026-12-20, corrected 2026-12-21). FUN_002FC880 (0x2FCF24..
+      0x2FCF4C) writes `trim_color` through FUN_002F7C98 as (0.9, 0.9, 0.9) with the fourth float, the lift, a constant 0
+      (`sw zero` at 0x2F7D04). The earlier reading took it for the shadow colour's alpha, which goes to `shadowA`
+      (GU-131), and lit the trim lines too brightly. `trim_lift` is removed and `aa_trim` is lit by the rig alone. Checked
+      against the Buy Vehicles save (customisation.md "The garage against the software frame").
 - [x] GU-178 The display's two-circuit merge (R-23; opened and resolved 2026-12-21, from GU-128). R-23 says "no interlace filter to
       port", but the display set-up FUN_00529BC8 (the only writer of PMODE, SMODE2, DISPFB1/2, DISPLAY1/2 and BGCOLOR;
       called from FUN_0052A1A8 at 0x52A238 with the env at 0x715A40, or 0x715A40 + 40 × (DAT_00715A38 & 1)) builds
@@ -1168,19 +1167,31 @@ values below are interim placeholders that keep the engine runnable; each must b
         FUN_003B3800 builds them on classes 0x62E758 / 0x62E808 / 0x62E8B8 (taillight and player_taillight) / 0x62E860.
         Each setup (FUN_003C2200 / FUN_003C15F0 / FUN_003C0980 / FUN_003C0FA0) uploads mem 52 = (127, 127, 127, 255),
         mem 53 = DAT_00618960 = (0.8, 0.2, 0.8, 1) and texture 1's registers (ALPHA 0x44, FRAME alpha masked), and
-        writes `basecolor` from its `*_on` registry switches, which no pack sets and nothing writes at run time (the
-        names at 0x64AFC4.. are unreferenced). Off, that is: the headlight white with alpha (0 + 1) >> 1 = 0, so its lens
+        writes `basecolor` from its `*_on` registry switches, which no pack sets (the car
+        update writes them by index, below). Off: the headlight white with alpha (0 + 1) >> 1 = 0, so its lens
         pass is transparent; the brake and reverse lights grey 127 with alpha 0x80; the taillight 0x80FFFFFF. Pass 2 lays
         the map at 0.5 · (0.8 · clip.xy + n_c.xy) + 0.5 × 127 / 128 by its alpha × ⌊255 · clamp(n_c.w + 1, 0.2, 0.8)⌋ /
         128. `ModelLoader.EmissiveBasecolor`, `Model.Emissive` → `extras.mc3.emissive` → `RigPasses::Emissive`, scene.wgsl
         flags bit 25, `envmap::emissive_alpha`. Interim, as for carbon fibre (GU-126): program 10 draws pass 2 only with
         mem 40.x bit 0, which the class does not upload (the car draw's x = 3 / 2 / 0 by LOD and vinyl flag), and the
-        port draws it on every car. The headlight's lit colour (DAT_006D4C60..) is not traced, as it is never used.)
+        port draws it on every car. The lit states are ported below.)
       - (Ported 2026-12-20: `emissive_thirdbrakelight`, class 0x62E7B0 (FUN_003B3800 at 0x3B3A58), 58 instances. Its
         setup FUN_003C1E28 writes `basecolor` grey (int)((`thirdbrake_on` · 0.25 + 0.5) · 255) = 127 with alpha 0x80 and
         mem 53 = DAT_00618960 = (0.8, 0.2, 0.8, 1); pass 1 is program 15, rig-lit; pass 2 (program 7, `lighting none`,
         the second layer's `__envmap__`, `modulate`, its own basecolor 255, `blendset normal`) is
         `default_shiny_rim_no_alpha`'s pass, so it is drawn as `RigPasses::Shiny { no_alpha }`.)
+      - (Corrected 2026-12-21: the lights do light. FUN_002FC880 writes the lights, brake, high-beam, reverse and cop
+        levels into the registry copy through the body record's index table (+0x2C), so no name is referenced; vu1.md "The
+        car's light levels" has the setters and each class's colour and lift. Ported for `emissive_*`, `player_*`,
+        `emissive_coplight_pass1` / `_pass2`, `colored_glass` modes 1 / 2 and `chrome headlight`: `Model.Lights` →
+        `extras.mc3.light` → `LightLens`, `Renderer::set_car_lights`, for the player and the opponents. The factory gives
+        the `player_*` light templates the `emissive_*` classes, so 51 materials drawn at twice their brightness now take
+        127. `emissive_coplightbar` is in no exported pack. Unit tests `light_lenses_follow_the_class_setups`,
+        `the_lights_flag_drives_the_first_fade`; the lights-on colours are from the exe, not compared with PCSX2.)
+      - (Corrected 2026-12-21: `colored_glass`'s first pass draws under ALWAYS, as the save's TEST 0x51103 shows. The port
+        tested it against 55 / 128 and dropped the lens, which left a bright disc behind the tail lamps. `colored_glass`,
+        `rubber`, the third brake light and the cop lenses export their pass-1 states. The cop lens's pass 1 uses
+        `colored_glass`'s fold, whose frame-alpha rule (GEQUAL 63) is not its own `alphafunc always`.)
       Each needs its class setup (mem 53, basecolor, blend) traced from the template and the class's vt+0x3C, as done
       for `carpaint_novinyl` (GU-12) and `masked_chrome` (vu1.md). Counts from a probe of every car pack's shader
       bindings (`CarDefinition.ReadShaderBindings` / `SecondLayerTextures`).
@@ -1218,6 +1229,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       2026-12-20: the shown car drives out before the next one loads, after the game's 0.5 s hold (customisation.md
       "Drive-out"), with its class's stream (audio.md). 2026-12-21: the next car loads on its thread behind the running
       garage and swaps in without a loading screen (`App::begin_background_load`), as the game swaps it in place.
+      2026-12-21: the room and floor take their light maps (`garage_lightmap_subtract*`, city.md "Garage light maps") and
+      were compared with PCSX2's software frame of the Buy Vehicles save: room within 3 to 7 %, bodywork 11 to 16 % bright
+      (customisation.md "The garage against the software frame"). The shown car's lights are off until it drives out.
       See customisation.md for evidence, interim behaviour and native save checks.
 - [x] GU-166 The career map screen (U-04, `navsys.rs`, `App::navsys_open` / `navsys_update`; opened 2026-12-15;
       frontend.md "Career map (navsys)"). Interim: Select in a career cruise or race (race state 4) opens the
@@ -1894,16 +1908,15 @@ values below are interim placeholders that keep the engine runnable; each must b
         game's own behaviour: the traffic sparks' range test uses the step's camera (DAT_70000640), the tyre smoke the
         body's pose and point velocity (vt+0x40: linvel + ω × (p − com)). Verified by unit tests and the traced code,
         not watched live.
-- [ ] GU-131 Drop-shadow interims (R-17; opened 2026-12-13): the traffic cars' drop shadow is ported as shadows.md
-      "Traffic drop shadow" traces it (`traffic::ShadowProbe`, `drop_shadow_matrix`, `CityTraffic::drop_shadows`), and
-      the player cars' and bikes' drop shadow is traced (shadows.md "Car drop shadow") but not drawn, with these interims:
-      - The player cars' and bikes' `neonglow.mesh` quad stays hidden: the static trace of its draw (FUN_003035D0 →
-        the `drop_shadow` class FUN_003B9160 / FUN_003B8F90, program 1's unlit 0x1B6 branch, the GS states) gives
-        RGBAQ (127, 0, 0, 127) × `vp_shadow` (white, alpha falloff) under the normal blend, an opaque red quad, not
-        what a drop shadow looks like, so a step is still missed. Only a live GS read in a race (the shadow draw's RGBAQ, TEX0 and the parameter
-        array `*(draw object + 0x2C)`) can settle it, and a race cannot be reached in PCSX2 without pad input (PINE,
-        `tools/pine.py`, has none). When drawn, its pose is the model pose of the `neon` bone (bone 15 on the 350Z, the
-        `drop_shadow` tag 16 = bone + 1), which no code found sets apart from the skeleton (rest at the car origin).
+- [x] GU-131 Drop-shadow interims (R-17; opened 2026-12-13, resolved 2026-12-21): the traffic cars' drop shadow is ported
+      as shadows.md "Traffic drop shadow" traces it (`traffic::ShadowProbe`, `drop_shadow_matrix`,
+      `CityTraffic::drop_shadows`), and the player's and opponents' as "Car drop shadow" does:
+      - (Resolved 2026-12-21: the car update writes `shadowR..A` by index (FUN_002F7B20 from 0x2FCE64..0x2FCEE8) as black
+        with alpha 1 − the ground probe's hit fraction, × 0.75 outside the garage, and poses the quad's bone from the ground
+        frame (0x2FCD14..0x2FCDD8). Two PCSX2 saves agree: mem 42 alpha 108 in the garage, 82 / 80 / 83 on the road.
+        Ported as `mc3::drop_shadow`; the quad is told apart by its `drop_shadow` template, as 7 cars name its mesh
+        otherwise. Tests `Drop_shadow_quad_is_kept_apart_from_the_body` and `drop_shadow`'s own; seen in the garage and
+        street renders.)
       - (Resolved 2026-12-20: the traffic probe's query is FUN_004E76D0 with no object left out, every type, and list
         mask 1, the static list alone: the city mesh and the static props, never cars, traffic or knockable props
         (shadows.md). Ported as `World::segment_probe`, unit tested.)
@@ -2619,6 +2632,11 @@ values below are interim placeholders that keep the engine runnable; each must b
         FUN_00251AA8 → FUN_002514F0, with FUN_00240E80 / FUN_002410D8 maths) and none of them touches the scratchpad
         state block (no 0x7000xxxx access in the decompiles at depth 2) or draws; the glow passes draw the records
         later, so the train's state 0x0E stays 0x80FFFFFF, as ported.)
+- [ ] GU-182 The garage libraries' parked car (`garage_car_*` templates; opened 2026-12-21, from GU-167). The garage prop
+      libraries bind a parked project car to `garage_car_carpaint`, `_default_shiny`, `_colored_glass`, `_rubber`,
+      `_lit_textured` (13 material uses in a midnight and dawn sample of the garages). The port draws their first texture
+      only. Their second passes (`texgen reflect` over texture %1, added by the frame alpha) and their own `basecolor`
+      are not ported.
 - [x] GU-181 The frame's 16-bit Z buffer (R-01; opened and resolved 2026-12-21, from GU-126; vu1.md "The frame's Z
       buffer"). On the PS2 the game's main frame depth is 16-bit, like the env map's. The port drew it in
       `Depth32Float`, so surfaces that tie on the PS2 sorted by exact depth. That affects near-coplanar signs and
@@ -2765,8 +2783,8 @@ values below are interim placeholders that keep the engine runnable; each must b
         +0x84..+0x8A of the body array. Resolved 2026-12-20: no code looks these names up, the pack's model object holds
         the slots already (+0x7C `trim_color_*`, +0x84 `chrome_color_*`, +0x8C `side_exhaust_chrome_color_*`; every
         pack, test `Chrome_slots_carry_their_texgen`), so the body and exhaust chrome take the car's colours and lift
-        (`Material::set_body_chrome`; the pack's green exhaust default is never seen). Trim lift: GU-171 (closed). `headlights_on` (0 in the packs) has no runtime writer (traced 2026-12-13, vu1.md "The point-light
-        branch is never selected"), so `chrome headlight` stays at lift 0 as in the game.
+        (`Material::set_body_chrome`; the pack's green exhaust default is never seen). Trim lift: GU-171 (closed). `headlights_on` is written each
+        frame by index (corrected 2026-12-21, GU-172), so `chrome headlight` lifts with the lights.
       - `aa_chrome`'s and `aa_trim`'s anti-aliasing: ported 2026-12-21 as GU-127's coverage edge draw (models.md "AA1
         edge anti-aliasing"; `Material::aa1`, `Batch::aa1`, scene.wgsl `vs_aa1_edge` / `fs_aa1_edge_source`, which keeps
         the NOTEQUAL 0 test on the fragment's own alpha). Both draw setups (FUN_003BB620 at 0x3BB658, FUN_003BBB88 at
@@ -4313,7 +4331,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       instances with a key per shader and their colour as the first pass's `basecolor` (test
       `Colored_glass_instances_carry_their_colour`). The +0x40 light mode (1 headlight, 2 brakelight) raises the
       rig ambient by the registry's `coloredglass_headlightval` / `_brakelightval` (default 0) when those lights
-      are on: not ported (the car light state is R-15 / V-xx). `car_window` (class 0x0D, vtable 0x62F7E0,
+      are on (ported 2026-12-21, GU-172). `car_window` (class 0x0D, vtable 0x62F7E0,
       FUN_003C3DE8) sets `basecolor` from the car registry's `tintR..A` (class defaults 0.25, 0.285, 0.25, 0.5 in
       every pack with a car_window, FUN_003B7820 / FUN_003B7AE8) and binds the library's `none` texture
       (`car_window_blank_dmg` when `WindowsBroken`). **`none` traced (2026-12-07):** FUN_002B9B88 → FUN_002B7038 builds
@@ -5868,8 +5886,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       template's `lighting none` → the unlit 0x1B6 branch: the +128 bytes (255) · 1/255 × mem 42 = (128, 0, 0, 128),
       the neutral instance colour, `texcombine modulate`), the class draw (FUN_003B9160 → FUN_003B8F90 with the
       parameter copy, indices 0..4 = `shadowR..isAdditive`, no index writer), FBMSK 0xFF000000 and the normal blend:
-      an opaque red quad, so the player cars' and bikes' shadow stays hidden (GU-131: a live GS read needs pad
-      input). Ported: the traffic shadow, FUN_0022AEC8's pass 0x10 (cars pass 1 drew within 60 m: the cached ground
+      an opaque red quad, which was wrong: the values are written by index, black (resolved and drawn 2026-12-21,
+      GU-131). Ported: the traffic shadow, FUN_0022AEC8's pass 0x10 (cars pass 1 drew within 60 m: the cached ground
       probe from +0.25 to −3, the node at the ground frame + 0.05, `traffic::ShadowProbe`, `drop_shadow_matrix`,
       `CityTraffic::drop_shadows`; `ambient_shadow` with the black `vp_shadow_ambient`). The `.em` hulls stay undrawn
       (no code draws them); no pedestrian or prop has a drop shadow (no other model names a shadow template; the
@@ -7547,7 +7565,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       switch distances (F-16) and `draw_distance` the camera tunes' far plane (`CameraFar`, 1600 m), both 0.25 – 8 with
       1 = the PS2 (`settings::set_graphics`). The settings file now also controls traffic
       drop shadows and three levels of framebuffer glow and speed blur. Defaults retain both effects and
-      traffic shadows. Player and bike shadows remain under GU-131. See player-guide.md.)
+      traffic shadows. The setting does not touch the player's and opponents' shadows (GU-131). See player-guide.md.)
 - [x] PC-04 Fast loading (no disc seek emulation) (the engine reads the exported glTF / JSON / WAV files directly,
       with no disc or seek emulation: a cold start with Atlanta, its collision, a car and 4,549 prop bodies to the
       first rendered frame takes 1.7 s on an RTX 4080 SUPER machine; a city/time/weather switch ~1.2 s (W-01))

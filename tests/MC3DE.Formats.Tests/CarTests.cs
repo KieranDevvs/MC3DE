@@ -222,7 +222,8 @@ public class CarTests(ITestOutputHelper output)
         var model = loader.LoadCar("vp_350z_04.dat");
         Assert.Equal(new System.Numerics.Vector4(0.8f, 0.5f, 0.5f, 1f), model.Texgen["colour:chrome#__envmap__"]);
         Assert.Equal(new System.Numerics.Vector4(0.8f, 0.5f, 0.5f, 0.2f), model.Texgen["colour:chrome#__envmap__~255,255,255,0.2"]);
-        Assert.Equal(new System.Numerics.Vector4(0.8f, 0.5f, 0.5f, 0f), model.Texgen["colour:chrome#__envmap__~255,255,255,0"]);
+        Assert.Equal(new System.Numerics.Vector4(0.8f, 0.5f, 0.5f, 0f), model.Texgen["colour:chrome#__envmap__~255,255,255,0~headlight"]);
+        Assert.Equal("chromeHeadlight", model.Lights["colour:chrome#__envmap__~255,255,255,0~headlight"]);
         Assert.Equal(new System.Numerics.Vector4(0.2f, 0.5f, 0.5f, 1f), model.Texgen["colour:aa_chrome#__envmap__"]);
         Assert.Equal(new System.Numerics.Vector4(0.8f, 0.5f, 0.5f, 1f), model.Texgen["colour:chrome#__specular__"]);
     }
@@ -539,6 +540,27 @@ public class CarTests(ITestOutputHelper output)
         var model = loader.LoadCar("vp_belair_57.dat");
         string key = model.VertexColour.Single(k => k.Contains("@wheel_floating_poly", StringComparison.Ordinal));
         Assert.Equal(new System.Numerics.Vector4(255 / 128f, 255 / 128f, 255 / 128f, 64 / 128f), model.RigLit[key]);
+    }
+
+    /// <summary>
+    /// GU-131: the car and bike packs' drop shadow quad (the mesh with the `drop_shadow` shader: `neonglow.mesh`,
+    /// `shadow.mesh` on the '68 Corvette) is exported apart from the body, never as a body part.
+    /// </summary>
+    [GameFact]
+    public void Drop_shadow_quad_is_kept_apart_from_the_body()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        var loader = new ModelLoader(assets);
+        foreach (var (name, halfWidth) in new[] { ("vp_350z_04", 1.437f), ("vp_aprilia_mille_04", 0.407f), ("vp_corvette_68", 0f) })
+        {
+            var model = loader.LoadCar($"{name}.dat");
+            var quad = model.DropShadow!;
+            output.WriteLine($"{name}: {quad.Length / 15} triangles");
+            Assert.True(quad.Length > 0 && quad.Length % 15 == 0);
+            Assert.All(quad.Chunk(5), c => Assert.InRange(c[1], -0.1f, 0.1f));
+            if (halfWidth > 0) Assert.Equal(halfWidth, quad.Chunk(5).Max(c => c[0]), 2);
+            Assert.DoesNotContain(model.Parts, p => p.MeshPath.Contains("neonglow", StringComparison.Ordinal) || p.MeshPath.Contains("shadow", StringComparison.OrdinalIgnoreCase));
+        }
     }
 
     /// <summary>

@@ -1104,11 +1104,10 @@ source was the garage library's room: each garage is a mirrored copy of the room
 prop begin's GREATER 0x2D test most of it does not draw), and the export had put both in the `alpha` pass after the
 city, so the mirrored room's full alpha reached the glow. Drawn in their own passes (city.md "Prop passes": the
 mirror into phase 4's reflection target, the floor in the opaque phase), the halos are gone and the glow is on in
-the garage as in the game. Interim (GU-167): the floor now shows mostly the clear colour, with the reflection only
-where floor texels pass the test and write their alpha; that follows the traced states but is not compared with a
-PCSX2 picture of a garage floor. The car itself is not mirrored into the target: the car renderer's pass 4
-(FUN_002FD818 → FUN_00310BE8, glow.md "Cars") adds only its lights' reflections, which the port draws. The car's own rig there is traced (`lightrig::garage_rig`). The door opening, floor, background geometry, paint brightness and
-taillights differ from the saved picture. The Scion badge and Change Color
+the garage as in the game. The
+floor's own light maps are drawn since 2026-12-21 (city.md "Garage light maps"). The car itself is not mirrored into the target: the car renderer's pass 4
+(FUN_002FD818 → FUN_00310BE8, glow.md "Cars") adds only its lights' reflections, which the port draws. The car's own rig there is traced (`lightrig::garage_rig`). How close the picture is now: "The garage against the software
+frame" below. The Scion badge and Change Color
 prompt now appear. The handling readout now matches 25.7 (flash.md, showroom number formatting).
 
 Buttons 332 and 333 set ShoulderInput. Feed key 52 locally for R2. Keep the
@@ -1132,6 +1131,27 @@ For Detail Shop use the all block in decaltextures.txt (2,569 names, matching
 the count in decal.pck). Prefer a vehicle-specific suffix, otherwise use the
 base name. Check the info and clean image before charging, then render with
 default vinyl colours. Vehicle-specific fallback order remains provisional.
+
+### The garage against the software frame (2026-12-21, GU-167)
+
+The supplied Buy Vehicles state (San Diego midnight, stock Scion) was run for 0.25 s in PCSX2's software renderer and
+saved. The 512 × 448 frame at FBP 64 was read from GS memory and compared with the port at the same camera, region by
+region (port / PS2, mean of RGB):
+
+| Region | Ratio |
+|---|---|
+| Floor clear of the car | 1.03 to 1.05 |
+| Walls | 1.05 to 1.07 |
+| Door | 1.05 |
+| Bumper / boot lid | 1.11 / 1.16 |
+| Tyres | 1.27 to 1.33 |
+| Tail lamps | 1.28 to 1.66 (2.0 to 2.3 before the lens fix) |
+
+What made the difference: the light maps, the drop shadow, the trim lift of 0, `colored_glass`'s ALWAYS test (GU-172)
+and the lights flag, which the garage holds at 0 while the car stands (FUN_00332090 sets it on the drive-out). Still
+unexplained: the flat reflector in the tail lamp reads (97, 40, 40) against (72, 15, 13), a whiter reflection than the
+PS2 adds, and the tyres are brighter. The environment map itself matches: mean RGB (86, 84, 79) against (82, 81, 76),
+with the same scenery at the same place.
 
 ### Plate lettering in the Detail Shop
 

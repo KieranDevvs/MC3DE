@@ -553,11 +553,9 @@ so on the PS2 a cold ring would write Ad = 0 and lay none of pass 2's chrome; th
 car draw (0x2FF15C..0x2FF17C) and the train segment draw FUN_00213DD0 (0x214344), both min(·, DAT_00615D04) with 1 as
 the fallback, and DAT_00615D04 starts at 1 and its only writers (0x2143A8, 0x26C9C8) store 1. So programs 1, 6 and 17
 never take their point-light paths (0x524, 0x4AF, 0x35A), and on the rims the texgen test (bits 0x30) comes first anyway.
-`headlights_on`, the `chrome headlight` lift (below), has no runtime writer: the string at 0x64B005 (beside
-`taillight_lights_on`, `reverselight_lights_on`, `thirdbrake_on`) is not referenced, and the copy at 0x65E324 only by
-the chrome class constructor (0x3BC064: FUN_002B3290 registers it with default 0, FUN_002B31E8 resolves it) and the
-registration FUN_003C2168 (0x3C21AC). So the headlight chrome keeps lift 0 at night as by day, as the engine draws it.
-The night lighting of cars is therefore only the rig's (city.md "Player car rig": the headlight in slot 2 at midnight,
+The headlight chrome's lift `headlights_on` does have a runtime writer (corrected 2026-12-21; an earlier note took "no
+code references the name" for "no writer"): the car update writes the registry by index, see "The car's light levels".
+Apart from its light lenses, the night lighting of a car is the rig's (city.md "Player car rig": the headlight in slot 2 at midnight,
 the point lights in the ambient).
 
 The rim classes (template factory FUN_003B3A10, strcmp → vtable; constructor vt+0x24, draw vt+0x28):
@@ -773,12 +771,12 @@ uploads (`UNPACK` 0x6C014035):
 
 The registry defaults above never reach the screen on a configured car. FUN_002FC880 writes the car's colours every
 frame into the slots the pack's model object (pack root +0x08) already holds: +0x7C..+0x82 `trim_color_r..a` (0.9 each,
-FUN_002F7C98; alpha = the lift (1 - the ground probe's hit fraction) x 0.75, x 1 in the garage, GU-171), +0x84..+0x8A `chrome_color_r..a` (`ChromeColor`, FUN_002F7F00) and +0x8C..+0x92
+FUN_002F7C98; alpha = the lift, stored as 0: `sw zero` at 0x2F7D04, GU-171 as corrected 2026-12-21), +0x84..+0x8A `chrome_color_r..a` (`ChromeColor`, FUN_002F7F00) and +0x8C..+0x92
 `side_exhaust_chrome_color_r..a` (`ExhaustChromeColor`, FUN_002F7E10). Both index `chromecolors`, whose first entry is
 (1, 1, 1, 0.2), so stock chrome has lift 0.2. Instances with their own arguments keep them.
 
-Every car pack keeps the defaults (`trim_color` (1, 1, 1, 1), `CarPaintEnvScale` 0), so `aa_trim` is the paint map ×
-255 / 128 unlit (the lift makes the rig 1) at (s, t) = 0.439 · clip.xy + n.xy + 0.5, and `carpaint_novinyl`'s first
+Every car pack holds the defaults (`trim_color` (1, 1, 1, 1), `CarPaintEnvScale` 0); with the car's written trim colour
+`aa_trim` is the paint map × the rig (no lift) × 229 / 128 at (s, t) = 0.439 · clip.xy + n.xy + 0.5, and `carpaint_novinyl`'s first
 pass the paint map × the rig × 255 / 128 at 0.5 · n.xy + 0.5. Its pass 2 (program 7, `lighting none`, the same texgen,
 `texture %1` = the second pass layer's `__envmap__` in all 24 packs with the class, `modulate2x`, basecolor 255,
 `blendset normal`) lays the map × 255 / 128 over pass 1 by its alpha × ⌊128 · F⌋ / 128, F = clamp((n_c.w + 1) ·
@@ -798,7 +796,8 @@ The emissive lights (`emissive_headlight` 0x62E758, `_brakelight` 0x62E808, `_ta
 FUN_003C15F0, FUN_003C0980, FUN_003C0FA0) upload mem 52 = (127, 127, 127, 255), mem 53 = DAT_00618960 = (0.8, 0.2,
 0.8, 1) and texture 1's registers (ALPHA 0x44, FRAME with the alpha byte masked) but no mem 40. Each writes `basecolor`
 from registry switches (`headlights_on`, `tlights_on` + `blights_on`, `taillight_lights_on`, `reverselight_lights_on`).
-All are 0 in the packs and have no runtime writer, so the lights are always drawn off: headlight white with alpha 0 (only
+All are 0 in the packs (off), and the car update writes the car's levels into them each frame ("The car's light
+levels" below). Off: headlight white with alpha 0 (only
 the map's pass shows), brake and reverse light grey 127, taillight neutral. `emissive_thirdbrakelight` (0x62E7B0,
 setup FUN_003C1E28: grey 127 by `thirdbrake_on`, mem 53 = DAT_00618960) is two passes, program 15 then program 7 over
 the second layer's `__envmap__` with basecolor 255 under `modulate`, normal blend: `default_shiny_rim_no_alpha`'s
@@ -806,6 +805,56 @@ pass. Ported 2026-12-20 (GU-172). With no mem 40 of their own and bucket 0 of pa
 draw by the last upload, as carbon fibre does (`carbon_fiber_dc` above): pass 2 (0x39A) only when that x has bit 0,
 so x = 3 lays the map and x = 2 / 0 draw the lens alone. Ported 2026-12-21 (GU-126: `envmap::specular2_pass2`, their
 texgen.z set by `Renderer::set_car_mem40`).
+
+**The car's light levels (GU-172, traced and ported 2026-12-21).** The body model's record holds a table of s16
+parameter indices at +0x2C (−1 when the pack has no such parameter). The car update FUN_002FC880 writes the registry
+copy at draw object +0x2C through it, so no code names the parameters. The indices were read from the live table of the
+Buy Vehicles save:
+
+| Index | Parameter | Value written | Setter |
+|---|---|---|---|
+| +0x00, +0x08 | `tlights_on`, `taillight_lights_on` | the lights level +0x1C4 | FUN_002F77B0 (0x2FCCD4) |
+| +0x02, +0x04, +0x0C | `blights_on`, `thirdbrake_on`, `coloredglass_brakelightval` | the brake level +0x148 | FUN_002F7758 (0x2FCA44) |
+| +0x06, +0x0A | `headlights_on`, `coloredglass_headlightval` | max(+0x1C4, the high-beam level +0x144) | FUN_002F77F0 (0x2FCCC0) |
+| +0x0E | `reverselight_lights_on` | the reverse level +0x14C | FUN_002F7730 (0x2FCA58) |
+| +0x10..+0x14 | `coplights1_on`, `coplights2_on`, `coplightbar_on` | the cop lights' switch, lights +0x34 | FUN_002F7660 (0x2FC9E8) |
+| +0x16 | `coplightbaridx` | lights +0x30 | FUN_002F7708 |
+| +0x92 / +0x94 | `CoplightRFlasher` / `CoplightLFlasher` | lights +0x3C / +0x38 | FUN_002F76E0 / FUN_002F76B8 |
+| +0x3C..+0x42 | `shadowR..A` | shadows.md "Car drop shadow" | FUN_002F7B20 |
+
+(Inference: the Scion has no cop parameters, so the +0x10..+0x16 and +0x92 / +0x94 names follow the order of the name
+block at 0x64B0xx..0x64B330 and the lights object's own use of the levels.) The headlight colour DAT_006D4C60 is a copy
+of DAT_006D4C50 (0.8, 0.8, 1, 1) for a car with xenon headlights (customisation +0x11ED), else DAT_006D4C40 (1, 0.95,
+0.8, 1) (0x2FCCDC..0x2FCD08).
+
+Each class setup lerps the rig ambient toward 1 by a lift (FUN_002AE1D0) and writes `basecolor`. Greys are
+(int)((f · 0.5 + 0.5) · 255) with alpha 0x80:
+
+| Class | Lift f | `basecolor` |
+|---|---|---|
+| `emissive_headlight` (FUN_003C2200) | h = `headlights_on` | lerp((1, 1, 1, 0), DAT_006D4C60, h) · 255, alpha (a · 255 + 1) >> 1 |
+| `emissive_brakelight` (FUN_003C15F0) | 0.5 · `tlights_on` + 0.5 · `blights_on` | grey f |
+| `emissive_taillight` (FUN_003C0980) | 0.5 · `taillight_lights_on` | 0x80FFFFFF |
+| `emissive_reverselight` (FUN_003C0FA0) | `reverselight_lights_on` | grey f |
+| `emissive_thirdbrakelight` (FUN_003C1E28) | 0.5 · `thirdbrake_on` | grey f |
+| `emissive_coplight_pass1` (FUN_003C2AF0) | `coplights1_on`, or the flasher of its side (+0x30: `left` 1, `right` 0) | grey f |
+| `emissive_coplight_pass2` (FUN_003C2ED8) | `coplights2_on` | grey f |
+| `colored_glass` (FUN_003B73B8), mode 1 / 2 | 0.5 · head / 0.5 · head + 0.5 · brake | its own colour |
+| `chrome headlight` (FUN_003BC230) | `headlights_on` | its own colour moved toward DAT_006D4C60 by h |
+
+The factory FUN_003B3800 gives `player_taillight`, `player_brakelight`, `player_reverselight` and
+`player_third_brakelight` the `emissive_*` classes, so their unlit greys are 127 too (the port drew 51 of them at 255).
+The cop lenses' second passes are `colored_glass`'s (mem 53 = DAT_00618970) and the third brake light's (DAT_00618960).
+`emissive_coplightbar` (FUN_003C32D0) is in no exported pack and is not ported. Ported: `Model.Lights` →
+`extras.mc3.light` → `mc3_assets::LightLens::state`, `glow::CarLights::levels`, `Renderer::set_car_lights` (unit test
+`light_lenses_follow_the_class_setups`). Not compared with the PS2 with the lights on; off, see customisation.md "The
+garage against the software frame".
+
+**`colored_glass`'s first-pass test (2026-12-21).** Pass 1 sets no `alphafunc`, so it draws under the car's ALWAYS: the
+Buy Vehicles save sends TEST 0x51103, ALPHA 0x44, FBMSK 0xFF000000 and mem 42 = (5, 5, 5, 50) for the Scion's lens, and
+0x533FB (GEQUAL 63, AFAIL RGB_ONLY) for pass 2. The exporter wrote no state list for two-pass templates, so the port
+tested the lens against its default 55 / 128 and dropped it wherever the map added too little alpha. `colored_glass`,
+`rubber`, the third brake light and the cop lenses now carry their pass-1 lists.
 
 **Program 7's texgen (0x160..0x1B4, traced 2026-12-13, R-13).** Program 7 (`noise_cn_pointlight_dc`) tests the
 `texgen` bits 0x30 first (0x15B), as program 6 does, so whatever the `lighting` state the loop runs: the UVs as program

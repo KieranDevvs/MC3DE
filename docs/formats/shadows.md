@@ -74,8 +74,8 @@ player only (traced 2026-12-21, models.md "Frame draw sites"). FUN_001D8698 draw
   registers `shadowR` 1, `shadowG` 0, `shadowB` 0, `shadowA` 1 and `isAdditive` 0 (parameter indices in +0x30..+0x34);
   its draw FUN_003B8F90 sets the GS constant colour from the runtime parameter array (alpha (a·255 + 1) / 2) and the
   blend to additive (0x48 with 0x10000) when `isAdditive` is non-zero, else blend state 0. The runtime values come
-  from the caller's parameter array (as for the caliper class, GU-31), whose writer is not found: no code references
-  the car pack's `shadowR..isAdditive` names directly. The car pack's own parameter records ({ptr, name, f32}, 350Z at
+  from the caller's parameter array (as for the caliper class, GU-31), written by index (below; no code references
+  the car pack's `shadowR..isAdditive` names directly). The car pack's own parameter records ({ptr, name, f32}, 350Z at
   0x5A04..0x5AD8) hold the same values as the class defaults (1, 0, 0, 1, additive 0), and an opaque red shadow is
   implausible, so the game must override them at runtime.
 - **Pass.** The car draw FUN_002FD818, pass 0x400 (also the neon's draw pass), first checks visibility (FUN_002FD4A8)
@@ -119,43 +119,20 @@ player only (traced 2026-12-21, models.md "Frame draw sites"). FUN_001D8698 draw
   the traffic cars' `vp_shadow_ambient` (RGB 0, alpha falloff) gives a black shadow fading out, while the player
   cars' `vp_shadow` (RGB 255) would give a red one.
 
-- **Colour, re-derived (2026-12-13).** FUN_002A98C8 calls the shader's vt+0x28, the class's FUN_003B9160: it calls
-  vt+0x3C = FUN_003B8F90(shader, the parameter array, 0x70E528, 0) (states 3 / 7 / 8 as above, then FUN_002B2118
-  replays the first pass), draws the template (FUN_002B2158: each pass's stream FUN_002B1F40, then the material) and
-  restores z write 1, blend set 0 and basecolor 0x80FFFFFF. The class's indices +0x30..+0x34 are 0..4, and the
-  registry's first five nodes are `shadowR`, `shadowG`, `shadowB`, `shadowA`, `isAdditive` = (1, 0, 0, 1, 0) (350Z
-  0x5A04..0x5AD0; no code stores into the array's first entries). So state 8 = 0x800000FF. FUN_003035D0 first
-  resets the states (FUN_002A4EF0, instance colour 0x80FFFFFF) and sets lighting 1, which the template's `lighting
-  none` (stream `01 00 09 07`) replaces; `texcombine modulate` makes state 0x2D = 1. Mem 42 (FUN_002AD1D8) = the
-  basecolor as is (neutral instance colour) with RGB × 128 / 255: (128, 0, 0, 128). Program 1 (state word: texgen 0,
-  lighting 0, the cull byte 0xC0 for cull 2, `texsrc 0`) takes the unlit branch 0x1B6: colour = ftoi0(the +128
-  bytes · 0.0039215 × mem 42); the quad's +128 stream (`UNPACK` V4-8 unsigned at 0x118) is (255, 255, 255, 255), so
-  RGBAQ = (127, 0, 0, 127). The texture is `vp_shadow` (the car renderer's set-up FUN_002F6B68 → FUN_00566A70 registers
-  `vehicle/shared_texture/vp_shadow` with the texture library before any car loads; the binding fixup FUN_002B6DC0
-  finds it by name, FUN_002B66F0): white, alpha 0..0x80. Under TEX0 MODULATE, `colorwrite rgb` (FBMSK 0xFF000000),
-  the normal blend and z test without z write, that is an opaque red quad fading at its edges. Nothing traced turns
-  it dark, so a step is still missed; a live GS read of this draw in a race would settle it, and a race cannot be
-  reached in PCSX2 without pad input. The engine keeps the quad hidden (GU-131).
-
-Open (R-17, GU-131): the player cars' and bikes' shadow colour (above). The bikes carry the same quad (`neonglow.mesh`,
-Aprilia ±0.41 × −1.33..1.35) and `drop_shadow` shaders. **The parameter array (corrected
-2026-12-07):** the pass draw passes a2 = s6 + 0x2C (0x2FDB3C) to FUN_003035D0, which hands `*a2` to the lodgroup
-draw (M +0xD8 vt+0x20); so draw object +0x2C is a pointer, the first of five arrays at +0x2C..+0x3C that
-FUN_00302B3C allocates (+0x2C = FUN_002B3568(the body model's registry, M +0xD8 → +4 → +0x20 → +8): a fresh copy of
-the registry's values, FUN_002B3528 / FUN_002B34F0; +0x30 32 floats, +0x34 1, +0x38 / +0x3C 8, zeroed) and
-FUN_00302C38 frees. Its siblings resolve the names the car code writes by index: FUN_003027E4 (wheel model, +0xCC:
-`rim_chrome_color_r..a`, `rim_insert_color_r..a` → +0x9C..+0xAA, `rimSpeed` → +0x7A), FUN_00302960 (caliper, +0xD0:
-`caliperR..A`, `rimSpeed`, `brakeTemp` → +0x5E..+0x64, +0x78, +0x76), FUN_00302A64 (+0xD4: `chrome_color_r..a` →
-+0x94..+0x9A); FUN_002F7858 writes `rimSpeed` through +0x78 / +0x7A. None looks up `shadowR..isAdditive`, so the
-shadow reads the pack registry's own values, which are (1, 0, 0, 1) with `isAdditive` 0 in all 94 car packs. With
-`vp_shadow` white (RGB 255, alpha 0..255, opaque centre; `vp_shadow_ambient` black) and the quad's vertex colours
-white (0x80), that path gives an opaque red shadow under the normal blend, which the game does not show: the colour
-must change on the way (the drop_shadow template names no `ps2microcode`, so the base car renderer draws it, R-13,
-whose colour source is untraced), or the quad is not what that pass draws (F-15). Settling it needs a live read of
-the shadow draw's GS state (PCSX2); until then the engine keeps the quad hidden. (A live read could not be made on 2026-12-07: reaching a race needs the
-emulator's menus driven by hand, and desktop control of the portable PCSX2 was not available.) (2026-12-06) The names `shadowR..isAdditive` occur twice in the executable (0x64B141.. and 0x65E1BB..,
-beside `BodyColorA` and the caliper names); only the class constructor FUN_003B8DC8 references them (0x3B8E78 /
-0x3B8EE8, the second copy), so no code sets these parameters by name: the writer goes by index.
+- **Colour and pose (resolved 2026-12-21, GU-131).** The registry's (1, 0, 0, 1) never reaches the screen. The car
+  update FUN_002FC880 (0x2FCE64..0x2FCEE8) calls FUN_002F7B20, which writes `shadowR..A` by index (the body model
+  record's table, +0x3C..+0x42; vu1.md "The car's light levels") as (0, 0, 0, 1 − h), × 0.75 outside the garage
+  (DAT_00619B00 ≠ 5); h = +0x110, the ground probe's hit fraction. `isAdditive` (+0x44) stays 0. So `vp_shadow`'s alpha
+  falloff is laid in black under the normal blend. The saves agree: mem 42's alpha is 108 in the Buy Vehicles garage
+  and 82 / 80 / 83 on the road (the gu128_onoff `x_off` save), RGB 0.
+  The quad's bone (record +0x2DA0) is posed at 0x2FCD14..0x2FCDD8 from the ground frame +0xE0 (FUN_002F7F80, the neon's
+  frame above), not from the skeleton: the live object-to-world matrix is that frame. The draw FUN_003035D0 (0x2FDB48)
+  comes before the neon (0x2FDB68), in pass 0x400, z tested without z write, frame alpha masked, only while +0x281
+  (cloaked) is 0, and only at LOD 0.
+  Ported: the exporter takes the quad out of the body by its `drop_shadow` template (87 packs call it `neonglow.mesh`,
+  7 name it otherwise and had drawn it as a body part) into `extras.mc3.dropShadow`; `mc3::drop_shadow` poses and
+  colours it for the player's and the opponents' cars. An earlier note here derived an opaque red quad from the pack's
+  own values and left it hidden.
 
 ## Traffic drop shadow (traced and ported 2026-12-13)
 
@@ -193,4 +170,4 @@ marker discs' probe (0x3C9ED0) pass the same arguments. Port:
 
 ## PC graphics options (PC-03)
 
-The PC setting `shadows: false` skips traffic ground casts and clears the shadow node transforms so they cannot inherit body transforms. It leaves neon and the unresolved player shadow path unchanged (GU-131).
+The PC setting `shadows: false` skips traffic ground casts and clears the shadow node transforms so they cannot inherit body transforms. It leaves the neon and the player's and opponents' car shadows on.

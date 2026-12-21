@@ -683,8 +683,10 @@ hangs from a moving bone (the pop-up headlights' `glow_headlight*` / `glow_hibea
 `<kit>` is the car's selected taillight kit (customisation +0x12BC). The fades (car draw object, constructor around
 0x2F6500):
 - fadeA = +0x1C4, the lights level: each frame (0x2FCC8C) it moves towards the flag +0x1C0 (1 or 0) by
-  (target − fadeA) · 10.5 · dt (dt = DAT_00618E20, 1/60). The flag is set to 1 at construction (0x2F66C8); its other
-  writers (0x3321BC, 0x415D70.., game modes) are not traced.
+  (target − fadeA) · 10.5 · dt (dt = DAT_00618E20, 1/60). The flag is set to 1 at construction (0x2F66C8). The garage
+  update clears it every frame while the car stands (0x3321BC) and the drive-out FUN_00332090 sets it, so the shown car's
+  lights are off until it leaves (ported 2026-12-21). The writers at 0x415D70.. are not traced. The levels
+  also light the lenses (vu1.md "The car's light levels").
 - fadeB = +0x148, the brake light level (FUN_002F82D8): while the car's input +0x74 (brake) is above 0.001 it rises
   by (1 − fadeB) · 0.3 per frame (+0x150 = 0.3, set at construction; > 0.99 snaps to 1), otherwise it decays by
   fadeB · 0.3 (< 0.01 snaps to 0). +0x14C is the reverse-light level, rising the same way while the vehicle's

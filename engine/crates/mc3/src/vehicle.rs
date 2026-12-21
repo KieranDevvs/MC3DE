@@ -684,6 +684,8 @@ pub struct Car {
     /// Per instance: its rim look (`Instance::rim_look`).
     rim_looks: Vec<u8>,
     lod_rule: Option<[f32; 8]>,
+    /// The drop shadow quad (`Scene::drop_shadow`, drop_shadow.rs).
+    pub drop_shadow: Vec<[[f32; 5]; 3]>,
     /// Each instance's body-part slots (Instance::parts) and whether the car's config leaves it out
     /// (`select_parts`; customisation.md "Body parts").
     parts: Vec<Vec<(String, u8)>>,
@@ -1187,6 +1189,7 @@ impl Car {
                 lods: scene.instances.iter().map(|i| i.lod).collect(),
                 rim_looks: scene.instances.iter().map(|i| i.rim_look).collect(),
                 lod_rule: scene.lod_rule,
+                drop_shadow: scene.drop_shadow.clone(),
                 parts: scene.instances.iter().map(|i| i.parts.clone()).collect(),
                 body_nodes: body_nodes(scene),
                 hidden: scene.instances.iter().map(|i| hide_part(&i.parts, |_| 0)).collect(),
@@ -1292,6 +1295,7 @@ impl Car {
             lods: scene.instances.iter().map(|i| i.lod).collect(),
             rim_looks: scene.instances.iter().map(|i| i.rim_look).collect(),
             lod_rule: scene.lod_rule,
+            drop_shadow: scene.drop_shadow.clone(),
             parts: scene.instances.iter().map(|i| i.parts.clone()).collect(),
             body_nodes: body_nodes(scene),
             hidden: scene.instances.iter().map(|i| hide_part(&i.parts, |_| 0)).collect(),

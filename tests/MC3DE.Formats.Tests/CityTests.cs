@@ -82,6 +82,32 @@ public class CityTests
         }
     }
 
+    /// <summary>
+    /// GU-167: every garage prop library carries `garage_lightmap_subtract` materials (alpha 0) and the floor's
+    /// `_reflectingground` ones (base alpha kept), each with a light map of its own in the second pass record. The only
+    /// other `garage_*` templates are the parked cars' `garage_car_*` (GU-182).
+    /// </summary>
+    [GameFact]
+    public void Garage_libraries_have_their_light_maps()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        var libraries = assets.Entries.Where(e => e.Name.StartsWith("resources/prop/") && e.Name.EndsWith("_garage_props.pck")).ToList();
+        Assert.Equal(36, libraries.Count);
+        foreach (var e in libraries)
+        {
+            var data = assets.Read(e);
+            var materials = new CityMaterials(data, (int)(BitConverter.ToUInt32(data, 0x8C) - BitConverter.ToUInt32(data, 0) + 0x80));
+            var ids = Enumerable.Range(0, 4096).Where(id => materials.NamedTemplate(id)?.StartsWith("garage_") == true).ToList();
+            Assert.All(ids, id => Assert.Matches("^garage_(car_|lightmap_subtract(_reflectingground)?\\.)", materials.NamedTemplate(id)!));
+            ids.RemoveAll(id => materials.NamedTemplate(id)!.StartsWith("garage_car_"));
+            var maps = ids.Select(id => materials.Shader(id)!).ToList();
+            Assert.All(maps, s => Assert.Equal(CityShaderKind.GarageLightmap, s.Kind));
+            Assert.All(maps, s => Assert.True(s.LayerTexture >= 0 && s.LayerTexture != s.BaseTexture, e.Name));
+            Assert.Contains(maps, s => s.Tint.W == 0);
+            Assert.Contains(maps, s => s.Tint.W == 1);
+        }
+    }
+
     /// <summary>Light cards (class 0x13) take their template's basecolor from the compiled state stream at +0x08.</summary>
     [GameFact]
     public void Light_cards_carry_their_basecolor_tint()

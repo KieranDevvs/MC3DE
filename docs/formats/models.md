@@ -174,7 +174,8 @@ write Cs. The exporter writes each single-pass template's first-pass stream as t
   and without elsewhere; `aa_trim` / `aa_chrome` (alphablend 0 over NOTEQUAL 0) write Cs and drop As = 0;
   `black_matte`, `chrome`, `carbon_fiber` (`ps2blend 0 0 As Cs`, ALWAYS) write Cs; `car_window`, `car_decal`,
   `emissive_*` blend every texel with depth; `licenseplate` blends and drops As = 0. Multi-pass templates
-  (`colored_glass`, `rubber`, …) keep the model's default pass, except `masked_chrome` / `sprocket` (the masked draw's
+  (…) keep the model's default pass, except `colored_glass`, `rubber`, `emissive_thirdbrakelight` and the
+  `emissive_coplight_*` pair (their pass-1 lists since 2026-12-21, GU-172), `masked_chrome` / `sprocket` (the masked draw's
   own `3=0,4=1,9=15`) and, since 2026-12-21 (GU-127), the body's `default_shiny` (with an `__envmap__` / `__specular__`
   second layer: 124 materials in 91 cars), exported with its pass-1 instance list as the rims' `default_shiny_rim`
   always was: normal, GEQUAL 32 → AREF 16, `colorwrite rgba`, `failalpha rgbaonly` (`Pass::TypeBlendGequal`, whose

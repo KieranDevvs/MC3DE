@@ -689,6 +689,17 @@ instances `card` (none, pass 0x20), `cardalpha` (`alpha`, pass 0x40) or `cardref
 engine draws them in those slots (`Pass::Card` / `CardAlpha` / `CardReflect`). In every city export every card
 type is `alpha` (San Diego 566 placed cards, Atlanta 163), so they draw after the city's blend slot.
 
+**Garage light maps (GU-167, 2026-12-21).** The 36 `_garage_props` libraries' room and floor use two named (class 1)
+templates, `garage_lightmap_subtract.shadert` and `garage_lightmap_subtract_reflectingground.shadert` (floor). Both
+are two passes with ALWAYS and lighting none: pass 1 overwrites with the base texture on UV0 (`ps2blend 0 0 As Cs 0`),
+pass 2 lays the light map (UV1; the second pass record +0x24 → texture slot +0x08) with `blendset lightmap` = ALPHA
+0x81 = (Cd − Cs) · As, `colorwrite rgb`. So the light map darkens: result = max(base − map, 0) × map alpha. Pass 1's
+basecolor alpha is 0 for the room (it writes alpha 0, so it feeds no glow) and 255 for the floor, which keeps the base
+texture's alpha for phase 4's reflection. Exported as `extras.mc3.kind = "garageLightmap"` (tint.w = 1 on the floor),
+drawn in one pass by scene.wgsl `garage_lightmap`. Compared with PCSX2's software renderer (the supplied Buy Vehicles
+state, San Diego midnight, frame read from GS memory): walls, door and the floor clear of the car are within 5 to 9 %
+of the PS2 (before: the floor was the clear colour). See customisation.md "The garage against the software frame".
+
 The library's shared material table is at root +0x0C (`ModelLoader.LoadPropLibrary`; the city export appends it).
 
 The **lights are pre-built**: each lit instance points to its 0x24-byte light instances (fixed up by FUN_00390610 →

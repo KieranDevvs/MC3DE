@@ -28,6 +28,8 @@ pub enum Command {
     Frames(u32),
     /// `shot <path>`: the next presented frame saved as a PNG.
     Shot(String),
+    /// `envmap <path>`: the car environment map as last drawn, saved as an RGBA PNG.
+    EnvMap(String),
     /// `state`: one JSON line.
     State,
     /// `tp x,y,z,h`: the player's car teleported (heading in degrees).
@@ -93,6 +95,8 @@ pub fn parse(line: &str) -> Result<Command, String> {
         "frames" => Command::Frames(f(0)?.max(0.0) as u32),
         "shot" if args.is_empty() => return Err("shot: missing path".into()),
         "shot" => Command::Shot(args.join(" ")),
+        "envmap" if args.is_empty() => return Err("envmap: missing path".into()),
+        "envmap" => Command::EnvMap(args.join(" ")),
         "state" => Command::State,
         "tp" => {
             let v: Vec<f32> = args.join("").split(',').map(|x| x.trim().parse::<f32>()).collect::<Result<_, _>>().map_err(|e| format!("tp: {e}"))?;
@@ -237,6 +241,8 @@ mod tests {
         assert!(parse("pad x").is_err());
         assert!(parse("stick 1 2").is_err());
         assert!(parse("shot").is_err());
+        assert_eq!(parse("envmap a.png"), Ok(Command::EnvMap("a.png".into())));
+        assert!(parse("envmap").is_err());
         assert!(parse("tp 1,2,3").is_err());
         assert!(parse("fly").is_err());
     }

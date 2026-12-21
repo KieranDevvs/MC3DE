@@ -83,6 +83,26 @@ fn sharp_miters_keep_both_edges_one_pixel_out() {
     }
 }
 
+/// GU-167: `garage_lightmap_subtract`'s second pass, (Cd - Cs) * As with the frame clamp, and the alpha pass 1 left.
+#[test]
+fn garage_lightmap_subtracts_and_keeps_pass_one_alpha() {
+    let src = include_str!("../../mc3-render/src/scene.wgsl").replace("\r\n", "\n");
+    let start = src.find("fn garage_lightmap(").unwrap();
+    let end = start + src[start..].find("\n}\n").unwrap() + 3;
+    let code = src[start..end].to_string()
+        + r#"
+@group(0) @binding(0) var<storage,read_write> data: array<vec4f>;
+@compute @workgroup_size(1) fn main() {
+    data[0] = garage_lightmap(vec4f(0.75,0.5,0.125,0.25), vec4f(0.25,0.25,0.25,0.5), 0.0);
+    data[1] = garage_lightmap(vec4f(0.75,0.5,0.125,0.25), vec4f(0,0,0,1), 1.0);
+}"#;
+    let Some(bytes) = compute_samples(code) else {
+        return;
+    };
+    let v: Vec<_> = bytes[..32].chunks_exact(4).map(|x| f32::from_le_bytes(x.try_into().unwrap())).collect();
+    assert_eq!(v, [0.25, 0.125, 0.0, 0.0, 0.75, 0.5, 0.125, 0.25]);
+}
+
 #[test]
 fn frame_alpha_preserves_gs_byte_boundaries() {
     let src = include_str!("../../mc3-render/src/scene.wgsl").replace("\r\n", "\n");

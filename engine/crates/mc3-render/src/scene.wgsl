@@ -900,7 +900,9 @@ fn water(in: VertexOut) -> vec4<f32> {
 // texgen (aa_trim's draw setup FUN_003BB620 re-uploads the colour matrix through FUN_002AE1D0 with that ambient).
 fn rig_lit(in: VertexOut) -> vec3<f32> {
     var lift = 0.0;
-    if ((material.flags & (32u | 16384u)) != 0u) {
+    // Bits 19, 25, 26: the third brake light, the emissive lights and `colored_glass`, lifted by the car's light levels
+    // (GU-172, `Renderer::set_car_lights`; 0 for `default_shiny`, which has the third brake's passes).
+    if ((material.flags & (32u | 16384u | 524288u | 33554432u | 67108864u)) != 0u) {
         lift = material.texgen.w;
     }
     return min(in.rig_color + (vec3<f32>(1.0) - in.rig_ambient.rgb) * lift, vec3<f32>(1.0));
@@ -916,6 +918,13 @@ fn shade(in: VertexOut) -> vec4<f32> {
         gs_alpha = c.a;
     }
     return c;
+}
+
+// The garage library's `garage_lightmap_subtract` templates (GU-167, city.md "Garage light maps"): pass 2 lays the light
+// map (UV1) over pass 1 with GS ALPHA 0x81 = (Cd - Cs) * As, colour only. The alpha stays pass 1's: basecolor alpha 0 on
+// the walls (`keep` 0), the base texture's on the reflecting floor (`keep` 1), which phase 4 reads.
+fn garage_lightmap(base: vec4<f32>, light: vec4<f32>, keep: f32) -> vec4<f32> {
+    return vec4<f32>(max(base.rgb - light.rgb, vec3<f32>(0.0)) * light.a, base.a * keep);
 }
 
 // The material's passes folded into one colour and the alpha its blend uses.
@@ -979,6 +988,9 @@ fn shade_layers(in: VertexOut) -> vec4<f32> {
         alpha = base.a * in.color.a;
     }
     var rgb = base.rgb * in.color.rgb;
+    if (material.kind == 6u) {
+        return garage_lightmap(vec4<f32>(rgb, base.a * in.color.a), window_sample, material.tint.a);
+    }
     // VU program 15 on a `.type` model (flags bit 2, kind 0, no bit 3; GU-125, `lighting::program15_bytes`): the colour
     // ftoi0(min(rig, 1) × mem 42) with alpha ftoi0(mem 42.w), no vertex colour, then the GS's (T · C) >> 7. mem 42 =
     // tint (the pass's, PS2 units) × the instance colour; without a rig (no light grid) the rig term is 1.

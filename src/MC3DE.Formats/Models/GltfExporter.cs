@@ -143,7 +143,7 @@ public static class GltfExporter
                 {
                     ["mc3"] = new JsonObject
                     {
-                        ["kind"] = layer.Kind switch { CityShaderKind.Window => "window", CityShaderKind.Specular => "specular", _ => "detail" },
+                        ["kind"] = layer.Kind switch { CityShaderKind.Window => "window", CityShaderKind.Specular => "specular", CityShaderKind.GarageLightmap => "garageLightmap", _ => "detail" },
                         ["layerTexture"] = lt,
                         ["tint"] = new JsonArray(layer.Tint.X, layer.Tint.Y, layer.Tint.Z, layer.Tint.W),
                         ["layerScale"] = new JsonArray(layer.LayerScale.X, layer.LayerScale.Y),
@@ -204,6 +204,9 @@ public static class GltfExporter
             // The emissive lights' program 10 pass 2: the map by a Fresnel alpha (Model.Emissive, GU-172).
             if (key is not null && model.Emissive.Contains(key) && mat["extras"]?["mc3"] is JsonObject emMc3)
                 emMc3["emissive"] = true;
+            // The light levels the material's class setup reads each frame (Model.Lights, GU-172).
+            if (key is not null && model.Lights.TryGetValue(key, out var light) && mat["extras"]?["mc3"] is JsonObject ltMc3)
+                ltMc3["light"] = light;
             // `rubber`'s pass 2: the map laid over by a Fresnel alpha (Model.Rubber, GU-172).
             if (key is not null && model.Rubber.TryGetValue(key, out var rubberSpecular) && mat["extras"]?["mc3"] is JsonObject rbMc3)
                 rbMc3["rubber"] = rubberSpecular ? "__specular__" : "__envmap__";
@@ -379,6 +382,7 @@ public static class GltfExporter
         {
             var mc3 = new JsonObject();
             if (model.SpawnShift is float shift) mc3["spawnShift"] = shift;
+            if (model.DropShadow is { } ds) mc3["dropShadow"] = new JsonArray(ds.Select(v => (JsonNode)v).ToArray());
             if (model.DrivingRumble is { } r) mc3["drivingRumble"] = new JsonArray(r.Select(v => (JsonNode)v).ToArray());
             if (model.ImpactShake is { } js) mc3["impactShake"] = new JsonArray(js.Select(v => (JsonNode)v).ToArray());
             if (model.EmptyParts is { Count: > 0 } ep)

@@ -551,6 +551,21 @@ mod tests {
         }
     }
 
+    /// The lights flag +0x1C0: the garage's 0 fades fadeA out (every tail, side and head alpha carries it), 1 brings it
+    /// back when the car drives out.
+    #[test]
+    fn the_lights_flag_drives_the_first_fade() {
+        let mut l = CarLights { fade_a: 1.0, ..Default::default() };
+        l.update(false, false, false, false, 1.0 / 60.0);
+        assert!((l.fade_a - (1.0 - 10.5 / 60.0)).abs() < 1e-6);
+        for _ in 0..120 {
+            l.update(false, false, false, false, 1.0 / 60.0);
+        }
+        assert!(l.fade_a < 1e-6);
+        l.update(true, false, false, false, 1.0 / 60.0);
+        assert!((l.fade_a - 10.5 / 60.0).abs() < 1e-5);
+    }
+
     #[test]
     fn env_glows_place_the_half_vector_and_fade_by_distance() {
         let mut r = rec(37.5);
@@ -633,7 +648,7 @@ mod tests {
         // Braking for a few frames lights the brake streak, seen from behind (eye at +z): it hangs below the road.
         let mut l = l;
         for _ in 0..30 {
-            l.update(true, false, false, 1.0 / 60.0);
+            l.update(true, true, false, false, 1.0 / 60.0);
         }
         let v = RoadView { eye: Vec3::new(0.0, 2.0, 8.0), eye_z_y: 0.2, cut: 0.4, road: (0.6, 3.6, 0.48) };
         let s = l.reflections(glam::Mat4::IDENTITY, 0.0, Vec4::ONE, &v);
@@ -699,7 +714,7 @@ mod tests {
         let mut l = CarLights::new(&tags, Kits::default());
         assert_eq!((l.head.len(), l.brake.len(), l.side_kind.clone()), (1, 1, vec![1]));
         for _ in 0..60 {
-            l.update(true, false, false, 1.0 / 60.0);
+            l.update(true, true, false, false, 1.0 / 60.0);
         }
         let lamp = LampTune {
             fov: 0.4, head_star: 1.3, head_glow: 1.18, head_color: Vec4::new(1.0, 1.0, 1.0, 0.7),
@@ -1044,7 +1059,13 @@ impl TrafficLamps {
 /// `m_hasXenonHeadlights` (customisation +0x11ED; `default.mccarcustom`); FUN_0030FC08 copies one to +0xC0.
 pub fn headlight_color(xenon: bool) -> Vec4 {
     if xenon { Vec4::new(0.84, 0.84, 1.0, 1.0) } else { Vec4::new(1.0, 0.9, 0.8, 1.0) }
+}
+/// The headlight lens colour DAT_006D4C60 (GU-172): the car update copies DAT_006D4C50 to it for a car with xenon
+/// headlights, else DAT_006D4C40 (0x2FCCDC..0x2FCD08; both written by the static constructor at 0x3C3F78).
+pub fn lens_color(xenon: bool) -> [f32; 4] {
+    if xenon { [0.8, 0.8, 1.0, 1.0] } else { [1.0, 0.95, 0.8, 1.0] }
 }
+
 
 /// The car-light groups (glow.md "Car light flares", FUN_0030EF58's tag patterns), as car-space tag frames (x, y, z
 /// rows and position), with the car draw object's fades.
@@ -1098,6 +1119,19 @@ pub struct Kits {
 }
 
 impl CarLights {
+    /// The levels the car update FUN_002FC880 writes into the shader registry each frame (0x2FCA44..0x2FCD08; GU-172).
+    pub fn levels(&self, head_color: Vec4) -> mc3_assets::LightLevels {
+        mc3_assets::LightLevels {
+            head: self.fade_a.max(self.fade_hi),
+            tail: self.fade_a,
+            brake: self.fade_b,
+            reverse: self.fade_rev,
+            cop: self.cop_on as u8 as f32,
+            flash: self.flash,
+            colour: lens_color(head_color == headlight_color(true)),
+        }
+    }
+
     fn group(&mut self, g: u8) -> Option<&mut Vec<[f32; 12]>> {
         Some(match g {
             0 => &mut self.head,
@@ -1363,12 +1397,14 @@ impl CarLights {
         self.spin += dt * 15.0;
     }
 
-    /// One frame: fadeA moves towards 1 by (1 − fadeA)·10.5·dt (0x2FCC8C); fadeB (FUN_002F82D8) rises by
+    /// One frame: fadeA (+0x1C4) moves towards the lights flag +0x1C0 (`on`) by (flag − fadeA)·10.5·dt (0x2FCC8C). The
+    /// flag is 1 from the constructor (0x2F66C8); the garage writes 0 every update while its shown car stands
+    /// (0x3321BC) and 1 when the car drives out (FUN_00332090; customisation.md "Drive-out"). fadeB (FUN_002F82D8) rises by
     /// (1 − fadeB)·0.3 while braking (> 0.99 snaps to 1), else decays by fadeB·0.3 (< 0.01 snaps to 0).
     /// The reverse level +0x14C rises the same way while the transmission is in reverse (`reversing`, the vehicle's
     /// transmission +0x14 → gear +0x14 = 0, R) and the high-beam level +0x144 while HEADLIGHTS is held (+0x13E, FUN_002F7608).
-    pub fn update(&mut self, braking: bool, reversing: bool, hibeam: bool, dt: f32) {
-        self.fade_a += (1.0 - self.fade_a) * 10.5 * dt;
+    pub fn update(&mut self, on: bool, braking: bool, reversing: bool, hibeam: bool, dt: f32) {
+        self.fade_a += (f32::from(u8::from(on)) - self.fade_a) * 10.5 * dt;
         let step = |f: &mut f32, on: bool| {
             if on {
                 *f += (1.0 - *f) * 0.3;

@@ -66,6 +66,7 @@ mod nav_menu;
 mod nav_movies;
 mod navsys_draw;
 mod navsys_layout;
+mod drop_shadow;
 mod neon;
 mod cityvis;
 mod occlusion;
@@ -3034,6 +3035,9 @@ struct Game {
     garage_neon: Option<Option<neon::Neon>>,
     neon_textures: Vec<(u32, u32, Vec<u8>)>,
     neon_layers: Option<(mc3_render::DynLayerId, mc3_render::DynLayerId)>,
+    /// The cars' drop shadow (drop_shadow.rs): its texture (`vp_shadow`) and layer.
+    shadow_texture: Option<(u32, u32, Vec<u8>)>,
+    shadow_layer: Option<mc3_render::DynLayerId>,
     /// The car exhaust effect's nitro emitters, their sheet (`fx_carparticles_4x4`) and layer, and last frame's nitro
     /// firing state (for the start / end edges, FUN_002ED7D0 / FUN_002ED7F0).
     exhaust: Option<exhaust::ExhaustFx>,
@@ -3750,6 +3754,8 @@ impl Game {
             garage_neon: None,
             neon_textures: Vec::new(),
             neon_layers: None,
+            shadow_texture: None,
+            shadow_layer: None,
             exhaust: None,
             exhaust_texture: None,
             exhaust_layer: None,
@@ -4661,6 +4667,15 @@ impl Game {
                 }
                 Some(Err(e)) => log::warn!("slipstream trail texture: {e}"),
                 None => {}
+            }
+            // The cars' drop shadow's texture (`vp_shadow`, which FUN_002F6B68 registers before any car loads).
+            match image::open(assets.parent().map(|p| p.join("png/vehicle/shared_texture/texture/vp_shadow.png")).unwrap_or_default()) {
+                Ok(img) => {
+                    let img = img.to_rgba8();
+                    game.shadow_texture = Some((img.width(), img.height(), img.into_raw()));
+                    game.layers_dirty = true;
+                }
+                Err(e) => log::warn!("car shadow texture: {e}"),
             }
             // The tyre tracks' texture (FUN_004526A8: `tire_track`).
             match image::open(assets.parent().map(|p| p.join("png").join("texture").join(format!("{}.png", tyre_tracks::TEXTURE))).unwrap_or_default()) {
@@ -7809,19 +7824,21 @@ impl Game {
         for o in &mut self.opponents {
             let c = &o.car;
             let reversing = c.sim.as_ref().is_some_and(|s| s.trans.gear == 0);
-            o.lights.update(c.sim.as_ref().is_some_and(|s| 0.001 < s.inputs.brake), reversing, false, dt);
+            o.lights.update(true, c.sim.as_ref().is_some_and(|s| 0.001 < s.inputs.brake), reversing, false, dt);
             // The cop path turns them on in its pursuit states 6 / 7 (FUN_00412310 at 0x4123B8, with the siren).
             if let Some(ai) = &o.cop_ai {
                 o.lights.set_cop(ai.siren());
             }
             o.lights.update_cop(self.clock, dt);
         }
+        // The lights flag, car +0x1C0: off while the garage's shown car stands (0x3321BC), on when it drives out.
+        let lights = !self.garage || self.drive_out.is_some();
         if let (Some(l), Some(car)) = (&mut self.car_lights, &self.car) {
             // The brake level from the brake input (+0x74), the reverse level while in reverse (gear 0), the high
             // beams while HEADLIGHTS is held outside the wreck / finish / wipeout modes (car +0x15C & 0xE).
             let reversing = car.sim.as_ref().is_some_and(|s| s.trans.gear == 0);
             let hibeam = controls.headlights && car.finish_steer.is_none() && car.wreck.is_none() && car.wipeout.is_none();
-            l.update(car.sim.as_ref().is_some_and(|s| 0.001 < s.inputs.brake), reversing, hibeam, dt);
+            l.update(lights, car.sim.as_ref().is_some_and(|s| 0.001 < s.inputs.brake), reversing, hibeam, dt);
             // FUN_002F7608: a press (held now, not before) toggles the cop lights (FUN_002F75E0 → FUN_0030FBD0).
             if hibeam && !self.headlights_held {
                 let on = !l.cop_on;
@@ -7904,7 +7921,6 @@ impl Game {
             }
             self.garage_aero.raised
         });
-        let lights = !self.garage || self.drive_out.is_some();
         if let Some(world) = &self.world {
             if let Some(car) = &mut self.car {
                 car.update_bones(world, dt, self.garage, garage_raised, lights, |c| car_ground_hit(world, c));
@@ -11079,6 +11095,8 @@ impl Game {
             // The layers are registered in the view draw's order (FUN_005116C0). Before the frame-buffer glow: the scene
             // loop's (the papers above, the cars' neon and trails), the tyre tracks right after it (FUN_00257A78,
             // 0x257B78), the windows (0x511BCC), then the race's markers (its vt+0x118, 0x511BF4).
+            // The cars' drop shadow, drawn just before each car's neon (0x2FDB48, 0x2FDB68): normal blend, no depth write.
+            self.shadow_layer = self.shadow_texture.as_ref().map(|(w, h, rgba)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba));
             self.neon_layers = (self.neon_textures.len() == 2).then(|| {
                 // FUN_002FFD08 draws with FUN_0052ECB8(2, 0x80): GS ALPHA 0x48, Cs·As + Cd (additive).
                 let mut l = |t: &(u32, u32, Vec<u8>)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, t.0, t.1, &t.2);
@@ -12265,6 +12283,22 @@ impl Game {
             exhaust::billboards(&road_list, inv.x_axis.truncate(), inv.y_axis.truncate(), 1, 1, &mut tris);
             renderer.set_dynamic_triangles(device, layer, &tris);
         }
+        // The cars' drop shadows (pass 0x400, FUN_003035D0): not under a cloaked car (`+0x281`, 0x2FDB2C), and at LOD 0
+        // only (the other levels have no quad).
+        if let (Some(layer), Some(world)) = (self.shadow_layer, &self.world) {
+            let (proj, view, eye) = self.camera_matrices(aspect);
+            let mut tris = Vec::new();
+            for car in self.car.iter().chain(self.opponents.iter().map(|o| &o.car)) {
+                if car.cloaked || car.lod_level(car.pose(world), view, eye, 1.0 / proj.x_axis.x).is_some_and(|l| l != 0) {
+                    continue;
+                }
+                let rot = glam::Mat3::from_quat(*world.physics.bodies[car.chassis].rotation());
+                if let Some(frame) = neon::ground_frame(rot, car_ground_hit(world, car), neon::ground_lift(self.garage, car.wheel_count() == 2)) {
+                    drop_shadow::triangles(&car.drop_shadow, frame, self.garage, &mut tris);
+                }
+            }
+            renderer.set_dynamic_triangles(device, layer, &tris);
+        }
         // The neon underglow (FUN_002FFD08), from the car's matrix, its hull AABB and its left wheel hubs.
         let active_neon = self.garage_neon.unwrap_or(self.neon);
         if let (None, Some((glow, centre))) = (active_neon, self.neon_layers) {
@@ -12640,11 +12674,10 @@ impl Game {
             sparks: !self.spark_list.is_empty(),
             pickup: pickup_drawn,
         });
-        let trim = |world: &World, car: &Car| mc3_assets::trim_lift(car_ground_hit(world, car).map_or(1.0, |(_, _, t)| t), self.garage);
         if let Some(world) = &self.world {
-            for (k, OpponentCar { car: o, model, local, cop, .. }) in self.opponents.iter().enumerate() {
+            for (k, OpponentCar { car: o, model, local, cop, lights, head_color, .. }) in self.opponents.iter().enumerate() {
                 if let Some(model) = model {
-                    renderer.set_trim_lift(queue, *model, trim(world, o));
+                    renderer.set_car_lights(queue, *model, &lights.levels(*head_color));
                     let body = &world.physics.bodies[o.chassis];
                     let m = glam::Mat4::from_rotation_translation(*body.rotation(), body.translation());
                     let mut transforms = o.instance_transforms_with(world, m);
@@ -12665,7 +12698,9 @@ impl Game {
         }
         if let (Some(world), Some(car), Some(model)) = (&self.world, &self.car, self.car_model) {
             renderer.set_brake_temp(queue, model, car.brake_temp);
-            renderer.set_trim_lift(queue, model, trim(world, car));
+            if let Some(lights) = &self.car_lights {
+                renderer.set_car_lights(queue, model, &lights.levels(self.head_color));
+            }
             let body = &world.physics.bodies[car.chassis];
             let (pos, rot) = (body.translation(), *body.rotation());
             let chassis = match self.prev_pose {
@@ -22705,6 +22740,16 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                     Some(_) => reply("error: shot: the window is minimised or its surface cannot be read".into()),
                     None => reply("error: shot: no window yet".into()),
                 },
+                control::Command::EnvMap(path) => reply(match &self.gfx {
+                    Some(g) => match g.renderer.read_env_map(&g.device, &g.queue).and_then(|d| {
+                        let n = mc3_render::envmap::SIZE;
+                        Ok(image::save_buffer(&path, &d, n, n, image::ExtendedColorType::Rgba8)?)
+                    }) {
+                        Ok(()) => "ok".into(),
+                        Err(e) => format!("error: envmap: {e:#}"),
+                    },
+                    None => "error: envmap: no window yet".into(),
+                }),
                 control::Command::State => {
                     let s = self.control_state();
                     reply(s);

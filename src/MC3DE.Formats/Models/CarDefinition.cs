@@ -1055,6 +1055,15 @@ public static class CarDefinition
         return (new System.Numerics.Vector4(c.X, 0.5f, 0.5f, v[3]), (B(v[0]), B(v[1]), B(v[2]), 255));
     }
 
+    /// <summary>Whether a `chrome` instance has the single argument `headlight` (+0x55): its lift is the registry's
+    /// `headlights_on` and its colour moves toward the headlight colour by it (FUN_003BC230).</summary>
+    public static bool ChromeIsHeadlight(byte[] data, int index) => ChromeInstance(data, index) is int obj && data[obj + 0x55] != 0;
+
+    /// <summary>`emissive_coplight_pass1`'s side (+0x30, FUN_003C2988: argument `left` 1, `right` 0, else -1), or null
+    /// for another template.</summary>
+    public static int? CoplightSide(byte[] data, string template, int index) =>
+        template == "emissive_coplight_pass1" && ChromeInstance(data, index) is int obj ? (sbyte)data[obj + 0x30] : null;
+
     private static int? ChromeInstance(byte[] data, int index) =>
         ShaderTableObjects(data) is { } table && index >= 0 && index < table.Objects.Count && table.Objects[index] is int entry
             && ShaderInstance(data, entry) is int obj && obj + 0x58 <= data.Length ? obj : null;
