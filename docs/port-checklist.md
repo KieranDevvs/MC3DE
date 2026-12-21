@@ -2541,8 +2541,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       decal` does not make the GS ignore the lit colour: it is only shader byte +18 (vu1.md), whose effect is GU-42's
       open question. What is left is the look itself. 2026-12-21: a supplied PCSX2 state (a San Diego night race,
       6th of 6, standing still; loaded with `-statefile`) shows no racer ahead in view, only the checkpoint flare and
-      the minimap blips, so it does not settle the icons' colour; a state with a racer and its icon on screen is
-      needed.
+      the minimap blips, in a capture 10 s after loading; captured from the first frame instead (the state runs on with no
+      input), the racers ahead are in view at 0:07.30: four icons over the cars 100+ m ahead, inverted cones of flat
+      periwinkle blue, the pixels with B > 150 and B > G + 40 averaging RGB (119, 138, 239), 95th percentile (157, 210,
+      255), the tips paler where the frame-buffer glow adds; little shading across a cone. Against the tune:
+      `m_iconColor0` (0.13, 0.53, 1.0), `m_iconColor1` (0.19, 0.29, 0.97). Next: render the port's icons in the same
+      view (the port's `--race --simulate` shot stays on the grid, too close for the icons) and compare.
 - [x] GU-95 The career's dynamic difficulty at the race set-up (`difficulty::career_preset`, G-04; opened
       2026-12-08): the checkpoint mediator's vt+0x34 FUN_003F6D60 sets the current race record's difficulty
       (+0x10 / +0x14 ratio through FUN_003F65B8, once, +0x07) and FUN_003F68F8 writes the throttle scale +0x3C
