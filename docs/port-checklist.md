@@ -1950,6 +1950,10 @@ values below are interim placeholders that keep the engine runnable; each must b
         batch state sets TEX1 / MIPTBP1 per texture (vu1.md); the export keeps level 0 only. If the hat's TEX1 picks a
         coarse level (K / L), the PS2 samples a small, pre-built level, which would remove the detail and could also
         move the mean (the levels are separate images): read the hat's levels (mat0@dcd38..) and their TEX1.
+        Ruled out: in sd_midnight_clear.pck the material at 0xDCD38 (tag 0x7A1EF8) holds its texture object at
+        0xDCD50 (tag 0x7A2320): upload word 0xC7, index 0x80 / total 0x84 (× 256 bytes: level 0 and its CLUT only),
+        level-1 id 0, so the hat has no mip chain to fall to. PCSX2's flat, lifted sky is still unexplained; left to
+        try: a GS dump of this frame (PCSX2's GS debugger) to read the hat's draw directly.
       - Frame alpha (the source weight with `m_useFbAlpha`, 19 of 39 files): the port writes each draw's own As where
         the GS writes As (blending never touches it; the clear writes 0, the sky hat and single-texture city / prop
         draws their texel × vertex alpha, `city_window` its base texture's alpha, `city_road` its grain's, the decal
