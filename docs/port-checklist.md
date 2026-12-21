@@ -1029,8 +1029,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       frame (0x528220..0x528238): it reads CSR FIELD (0x12001000 bit 0x2000) and either sets DISPFB2's DBY to
       DISPFB1's + 1, or adds DAT_0061C388 / 2 to both and 1 more to DISPFB2's, so circuit 2 stays one line below
       circuit 1 per field. The env's SMODE2 is 1 (INT 1, FFMD 0: field mode). Together this is the interlaced flicker
-      merge: each shown line is the 50 / 50 mix of two adjacent frame lines (the race's frame is 448 lines,
-      DAT_0061C388 in the dump). Still to show: the fade level and the present hook at the set-up's last call, to be
+      merge: each shown line is the 50 / 50 mix of two adjacent frame lines (DAT_0061C384 / DAT_0061C388 read 512 / 512
+      in the dump). Still to show: the fade level and the present hook at the set-up's last call, to be
       sure the merge branch (not EN1 alone) set PMODE.
 - [x] GU-177 The pause menu's controller in split-screen (M-01; opened and resolved 2026-12-21). The menus' pad
       reader hudKeyboardInput (FUN_004208C8, update FUN_00420EE8 → FUN_00421550) ors the buttons of every port its
