@@ -2457,6 +2457,8 @@ struct Game {
     /// Flag 8's smoke: the `tune/vehicle/roarPtx` emitter (DAT_006145B4, 128 particles) on `fx_smoke_particle`.
     roar_smoke: Option<particles::Emitter>,
     roar_smoke_layer: Option<mc3_render::DynLayerId>,
+    /// Whether the next draw spawns flag 8's smoke (GU-160: the paused draws).
+    smoke_draws: explosion::SmokeDraws,
     /// Explosions started this step: the shared voice DAT_006145F4 moved there and played (FUN_001C2430).
     explosion_sounds: Vec<Vec3>,
     /// The opponent the player drafted last step (its slipstream +0x48), for the trails' visibility.
@@ -3453,6 +3455,7 @@ impl Game {
             roar_explosion: None,
             roar_smoke: None,
             roar_smoke_layer: None,
+            smoke_draws: explosion::SmokeDraws::default(),
             explosion_sounds: Vec::new(),
             player_leader: None,
             trail_layer: None,
@@ -10615,26 +10618,9 @@ impl Game {
                 self.chunks.emit(3.0, 0.0, at, v, s, 64, 7, &mut rand);
             }
         }
-        // Flag 8's smoke (FUN_001C0698, in the game's draw, so once per local player's view, FUN_0051A4C8): the spawns on the ring's front quarter, carried by the
-        // owner's body velocity (the system velocity +0x28: owner +4 → +0x68 → +0xC → +0x40, the chain the holder FUN_002DAEC8 integrates as the car's velocity).
-        if let Some(e) = &mut self.roar_smoke {
-            let views = 1 + self.local_chase.len();
-            for o in (0..views).flat_map(|_| self.explosions.objects.iter().flatten()) {
-                let owner = match (&self.world, o.owner) {
-                    (Some(world), Some(i)) => {
-                        let chassis = if i == 0 { self.car.as_ref().map(|c| c.chassis) } else { self.opponents.get(i - 1).map(|o| o.car.chassis) };
-                        chassis.and_then(|h| world.physics.bodies.get(h)).map(|b| b.linvel()).unwrap_or(Vec3::ZERO)
-                    }
-                    _ => Vec3::ZERO,
-                };
-                let mut rand = sound::GameRand::shared();
-                for at in o.shockwave_smoke(&mut || rand.next()) {
-                    e.position = at;
-                    e.velocity = owner;
-                    e.spawn(1, &mut sound::GameRand::shared());
-                }
-            }
-        }
+        // Flag 8's smoke (FUN_001C0698, in the game's draw, which follows this frame's update).
+        self.roar_smoke_spawn();
+        self.smoke_draws.ticked();
         // The sparks (FUN_001D5878, the same frame), one 1/60 step a 60 Hz frame.
         self.spark_carry += real_dt;
         while 1.0 / 60.0 <= self.spark_carry {
@@ -10810,6 +10796,30 @@ impl Game {
             renderer.set_dynamic_triangles(device, dl, &discs);
         }
         reflections
+    }
+
+    /// Flag 8's smoke (FUN_001C0698, in the game's draw, so once per local player's view, FUN_0051A4C8): each live
+    /// object's spawns on the ring's front quarter, carried by the owner's body velocity (the system velocity +0x28:
+    /// owner +4 → +0x68 → +0xC → +0x40, the chain the holder FUN_002DAEC8 integrates as the car's velocity). Each spawn
+    /// draws its angle's `rand()` and then the emitter's own spawn draws, interleaved on the shared seed as the loop
+    /// at 0x1C0B70 does.
+    fn roar_smoke_spawn(&mut self) {
+        let Some(e) = &mut self.roar_smoke else { return };
+        let views = 1 + self.local_chase.len();
+        for o in (0..views).flat_map(|_| self.explosions.objects.iter().flatten()) {
+            let owner = match (&self.world, o.owner) {
+                (Some(world), Some(i)) => {
+                    let chassis = if i == 0 { self.car.as_ref().map(|c| c.chassis) } else { self.opponents.get(i - 1).map(|o| o.car.chassis) };
+                    chassis.and_then(|h| world.physics.bodies.get(h)).map(|b| b.linvel()).unwrap_or(Vec3::ZERO)
+                }
+                _ => Vec3::ZERO,
+            };
+            for _ in 0..o.shockwave_smoke_count() {
+                e.position = o.shockwave_smoke_at(sound::GameRand::shared().next());
+                e.velocity = owner;
+                e.spawn(1, &mut sound::GameRand::shared());
+            }
+        }
     }
 
     fn sync(&mut self, renderer: &mut Renderer, device: &wgpu::Device, queue: &wgpu::Queue, aspect: f32) {
@@ -12674,6 +12684,12 @@ impl Game {
                 self.hud_arrow_matrix = Some(m);
             }
             renderer.set_visible(*id, target.is_some());
+        }
+        // A draw with no tick since the last (the pause, a held replay, the editor's pause: App_UpdateWorld leaves at
+        // 0x1A387C, the draw at 0x1A2AF4 still runs) spawns flag 8's smoke itself, after this frame's particle sprites
+        // (the library's draw 0x511C74 comes before the explosions' 0x511CE0); none in the front end (0x511CD8).
+        if self.smoke_draws.draw() && self.fe_view.is_none() {
+            self.roar_smoke_spawn();
         }
     }
 

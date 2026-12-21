@@ -273,10 +273,47 @@ FUN_001C0698.
 Ported: each pool object's fireball sprites, flare (`Explosions::draws`) and flag 8's ring
 (`Explosion::shockwave_ring`: the exported `fx_shockwave_roar_2.glb`, two passes with U slid by ±0.15 a second) in
 their own layers, object by object, without fog (2026-12-20; before, one shared fogged layer each), between the snow
-and the sparks; the sound (`GameAudio::play_explosion`) and the smoke (`shockwave_smoke`, the `roarPtx` emitter on
-`fx_smoke_particle`), spawned once per local player's view since the draw runs in each (FUN_0051A4C8 → FUN_005116C0).
-Roar's update FUN_00510500 copies the car's matrix to its object while Roar is active, so the ring follows the car.
-Left: GU-160.
+and the sparks; the sound (`GameAudio::play_explosion`) and the smoke (`shockwave_smoke_count` / `shockwave_smoke_at`,
+the `roarPtx` emitter on `fx_smoke_particle`), spawned once per local player's view since the draw runs in each
+(FUN_0051A4C8 → FUN_005116C0), each spawn's angle draw followed by the emitter's own draws on the shared seed (the loop
+at 0x1C0B70; before 2026-12-21 the port drew all the angles first). Roar's update FUN_00510500 copies the car's matrix
+to its object while Roar is active, so the ring follows the car.
+
+**The smoke while paused (traced and ported 2026-12-21, `SmokeDraws`).** The draw runs every frame: FUN_001A2998 calls
+the views' draw FUN_0051A4C8 at 0x1A2AF4 whenever the player list DAT_0061B1E0 exists, with no test of the pause
+(DAT_00619958 +9 gates only FUN_00528BD8 / FUN_001DCCF8 at 0x1A2A88), and FUN_005116C0 skips FUN_001C2D10 at 0x511CD8 only in the front
+end (DAT_00619958 +4 = 7). The update stops (App_UpdateWorld leaves at 0x1A387C), so the objects' clocks, the
+particle library's update and the sparks stand still while each paused draw adds int(30u · π/20) particles a view at
+the unchanged u, until the 128-particle emitter is full, and advances the shared seed. The port spawns an updated
+frame's smoke in its tick right after the objects' update (the game's draw follows that frame's update) and, in a draw
+with no tick since the last (the pause menu, a held replay, the editor's pause), spawns them in the draw after the
+frame's particle sprites are built, so they first show in the next frame as the library's draw (0x511C74) precedes the
+explosions' (0x511CE0). Verified by `roar_smoke_paused_draws` and the unchanged goldens (their shots tick before one
+draw, which adds nothing).
+
+**The smoke's stale translation (traced 2026-12-21, open: GU-160).** FUN_0023F578 fills only the 3 × 3 at sp+0xE0, and
+the loop reads its fourth row sp+0x104..0x10C as the translation (0x1C0C58..0x1C0C68), × 30u. Nothing in FUN_001C0698
+writes those words (its callees' frames lie below it; the buffers it passes out are sp+0, +0x30, +0x70, +0xA0, +0xE0
+and +0x110.. upwards), so every spawn of one call shares the value the stack held on entry: the absolute address
+FUN_005116C0's sp − 0x14C..−0x144 (FUN_001C2D10's frame 0x20, FUN_001C2700's 0x10). The last writer there in the frame
+depends on the running game, by a may-write scan of every static callee (scratch tool, the exe's stores relative to
+each entry sp):
+- an earlier pool object of the same view with flag 4: FUN_001C1190 stores its flare's floats at its sp+0x1D4..0x1DC
+  (0x1C139C / 0x1C13A0 / 0x1C1370);
+- else in FUN_005116C0 before 0x511CE0, latest first: the splashes FUN_00568BF0 and the rain FUN_00564DF0 (only with
+  rain, weather.md; their GS packet helpers' register spills); the particle library's draw FUN_001D9558, whose
+  emitters' vt+0xC FUN_001F5470 reaches the slot through the GS packet helpers' register spills (FUN_00527868 /
+  FUN_00526E60 / FUN_005268F8 `sd s2` / `sd s3`), the roarPtx emitter's own draw among them once it has particles;
+  the unknown callbacks behind FUN_00452460 (0x4524C4) and FUN_00526D00 (0x526D3C); the list DAT_00714230
+  (count DAT_00618A64) of FUN_00401988, whose FUN_00400330 stores a live entry's point (+8..+0x10) at its sp+0x54..0x5C
+  only when the entry's byte +4 is set; the glow lists' FUN_00252520, which stores the pointers manager + 0x34 / + 0x3C
+  / + 0x44 at its sp+0x284..0x28C unless the manager's byte +0x120 is clear (0x252584): as floats those are denormal
+  or below 1e-37, so after it alone the offset is 0 to the FPU;
+- a second local view sees the first view's leftovers instead.
+So the offset is anything from 0 (the glow lists' pointers) to a world point × 30u (a live DAT_00714230 entry, which
+puts the smoke far off) or a spilled register; the port takes it as 0, the value after the glow lists alone. Fixing it
+needs a read of the running game (PINE, the words at the slot or the particles' positions) with Roar started, which
+needs pad input.
 
 **Jolt (traced 2026-12-13).** JoltThreshold (vehDamage +0x24) has one reader, the contact callback FUN_002D2CC8
 (0x2D3134..0x2D3248), after the scrape and before the response: with s = |summed impulse| (FUN_004A3B30) × 0.33333

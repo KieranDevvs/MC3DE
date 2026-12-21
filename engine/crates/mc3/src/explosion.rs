@@ -494,26 +494,50 @@ impl Explosion {
         Some((m, (((((1.0 - f) * 0.25 * 255.0) as i32 & 0xFF) + 1) >> 1) as u8))
     }
 
-    /// Flag 8's smoke (FUN_001C0698) while u < 2: int(30u · 2π · 0.25 · 0.1) spawns of the `roarPtx` emitter, each at
-    /// (−z) turned by a = (2r − 1) · π/4 about the y row (FUN_0023F578), × 30u, + the origin: the front quarter of a
-    /// ring of radius 30u. r = `rand()` / 32768 on the shared seed DAT_006D5558. The turn's translation words are
-    /// never written (stale stack, GU-160: taken as 0).
-    pub fn shockwave_smoke(&self, rand: &mut impl FnMut() -> u32) -> Vec<Vec3> {
+    /// Flag 8's smoke (FUN_001C0698) while u < 2: int(30u · 2π · 0.25 · 0.1) spawns of the `roarPtx` emitter a draw
+    /// (none from u = 2 or without flag 8).
+    pub fn shockwave_smoke_count(&self) -> usize {
         if self.flags & 8 == 0 || 2.0 <= self.t {
-            return Vec::new();
+            return 0;
         }
-        let radius = self.t * 30.0;
-        let n = (radius * std::f32::consts::TAU * 0.25 * 0.1) as i32;
+        (self.t * 30.0 * std::f32::consts::TAU * 0.25 * 0.1).max(0.0) as usize
+    }
+
+    /// One spawn of flag 8's smoke (FUN_001C0698's loop, 0x1C0B70..): (−z) turned by a = (2r − 1) · π/4 about the y
+    /// row (FUN_0023F578), × 30u, + the origin: the front quarter of a ring of radius 30u. `rand` is this spawn's
+    /// `rand()` on the shared seed DAT_006D5558, drawn before the emitter's own spawn (vt+0x18) draws, so the caller
+    /// interleaves them per spawn as the loop does. The turn's translation words sp+0x104..0x10C are never written
+    /// (FUN_0023F578 fills the 3 × 3 only): they hold whatever an earlier draw of the frame left at that stack
+    /// address (GU-160, damage.md "Explosion draws"), taken as 0.
+    pub fn shockwave_smoke_at(&self, rand: u32) -> Vec3 {
+        let r = (rand & 0x7FFF) as f32 * (1.0 / 32768.0);
+        let a = (r + r - 1.0) * std::f32::consts::FRAC_PI_4;
         let (y, z) = (self.rotation.col(1), self.rotation.col(2));
-        (0..n.max(0))
-            .map(|_| {
-                let r = (rand() & 0x7FFF) as f32 * (1.0 / 32768.0);
-                let a = (r + r - 1.0) * std::f32::consts::FRAC_PI_4;
-                let axis = y.normalize_or_zero();
-                let turned = if axis == Vec3::ZERO { -z } else { Mat3::from_axis_angle(axis, a) * -z };
-                turned * radius + self.origin
-            })
-            .collect()
+        let axis = y.normalize_or_zero();
+        let turned = if axis == Vec3::ZERO { -z } else { Mat3::from_axis_angle(axis, a) * -z };
+        turned * (self.t * 30.0) + self.origin
+    }
+}
+
+/// Which draws spawn flag 8's smoke (FUN_001C0698 runs in the view draw FUN_005116C0 → FUN_001C2D10, 0x511CE0, which
+/// FUN_001A2998 calls at 0x1A2AF4 every frame with the player list DAT_0061B1E0, paused or not; only the front end,
+/// DAT_00619958 +4 = 7, skips it at 0x511CD8). The port spawns an updated frame's in its tick, right after the
+/// objects' update (the game's draw follows that frame's update); a draw with no tick since the last (the pause,
+/// a held replay, the editor's pause) spawns its own, with the clock unchanged, as the game's paused draws do.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SmokeDraws {
+    ticked: bool,
+}
+
+impl SmokeDraws {
+    /// A tick spawned the frame's smoke.
+    pub fn ticked(&mut self) {
+        self.ticked = true;
+    }
+
+    /// The frame's draw: true when it spawns the smoke itself (no tick since the last draw).
+    pub fn draw(&mut self) -> bool {
+        !std::mem::take(&mut self.ticked)
     }
 }
 
@@ -859,17 +883,35 @@ mod tests {
         assert_eq!(Explosion { t: 0.0, ..o }.shockwave_ring().unwrap().1, 32);
         assert!(Explosion { t: 5.0, ..o }.shockwave_ring().is_none());
         assert!(Explosion { flags: 7, ..o }.shockwave_ring().is_none());
-        let mut k = 0u32;
-        let pts = o.shockwave_smoke(&mut || {
-            k += 8000;
-            k
-        });
-        assert_eq!(pts.len(), 4);
-        for p in pts {
-            let d = p - o.origin;
+        assert_eq!(o.shockwave_smoke_count(), 4);
+        for k in 1..=4u32 {
+            let d = o.shockwave_smoke_at(k * 8000) - o.origin;
             assert!((d.length() - 30.0).abs() < 1e-3 && d.y.abs() < 1e-4 && -d.z >= d.x.abs() - 1e-3, "{d:?}");
         }
-        assert!(Explosion { t: 2.0, ..o }.shockwave_smoke(&mut || 0).is_empty());
+        // r = 0 and r → 1 are the quarter's edges, ±45° off −z; r = 0.5 is straight ahead.
+        let edge = o.shockwave_smoke_at(0) - o.origin;
+        assert!((edge - Vec3::new(30.0, 0.0, -30.0) * std::f32::consts::FRAC_1_SQRT_2).length() < 1e-3, "{edge:?}");
+        assert!((o.shockwave_smoke_at(0x4000) - o.origin - Vec3::new(0.0, 0.0, -30.0)).length() < 1e-3);
+        // Only the low 15 bits are the draw (the exe's & 0x7FFF).
+        assert_eq!(o.shockwave_smoke_at(0x4000), o.shockwave_smoke_at(0x1_C000));
+        assert_eq!(Explosion { t: 2.0, ..o }.shockwave_smoke_count(), 0);
+        assert_eq!(Explosion { flags: 7, ..o }.shockwave_smoke_count(), 0);
+        assert_eq!(Explosion { t: 1.99, ..o }.shockwave_smoke_count(), 9);
+    }
+
+    /// The smoke's draws (GU-160): an updated frame spawns in its tick, a draw with no tick since (paused) spawns its
+    /// own, and a run of ticks before one draw (the headless shots) adds nothing at the draw.
+    #[test]
+    fn roar_smoke_paused_draws() {
+        let mut d = SmokeDraws::default();
+        assert!(d.draw());
+        assert!(d.draw());
+        d.ticked();
+        assert!(!d.draw());
+        assert!(d.draw());
+        d.ticked();
+        d.ticked();
+        assert!(!d.draw());
     }
 
 }

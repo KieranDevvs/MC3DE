@@ -1364,10 +1364,17 @@ values below are interim placeholders that keep the engine runnable; each must b
       while Roar is active (FUN_00510500); flag 2's spark count follows the game step; the smoke spawns once per local
       view. The shared voice restarts as vt+0x10 FUN_0044B1B0 does; its bank is `Hud_MC3_LM` only in a network game
       (FUN_004B7218, M-04). The fireballs' 64 · 8 `rand()` draws are taken at the port's world load (the game's
-      FUN_001C2B28 runs in its race load). Left, all in flag 8's smoke FUN_001C0698: FUN_0023F578 never writes the
-      turn's translation words (sp+0x104..0x10C, stale stack, scaled by the radius 30u), taken as 0 (they need a read
-      of the running game with Roar or Pulse started: pad input); the smoke spawns with the 1/60 step after the
-      objects' update, so none is added while paused, where the game's draw adds some. Pulse (G-10, 2026-12-14): the blast's u16 +0xA copy of the car instance's +0xA (FUN_002F5DF8) is the instance flags, whose bit 0 only marks what the level's reset removes (FUN_004E1448), so the blast meets its own car too (its centre 0.1 m below the car's origin lies inside the hull, where no face is lit); the two `Fx::Tick` moves run where the port handles the holders' requests (FUN_002DAEC8 in the owners' update, 0x1A3900, after the blast pool's: the moves touch only the centre and the update only time and radius, so the order does not matter, and a new blast meets the next step at its first radius in both). Live check pending (PCSX2): Roar's ring and smoke beside the car. Live check pending
+      FUN_001C2B28 runs in its race load). The paused smoke (2026-12-21, damage.md "The smoke while paused",
+      `SmokeDraws`): the draw runs every frame (0x1A2AF4, no pause test; only the front end skips it at 0x511CD8), so a
+      draw with no tick since the last spawns the smoke at the unchanged clock; each spawn's angle draw now precedes
+      the emitter's own draws on the shared seed (the loop at 0x1C0B70); verified by `roar_smoke_paused_draws` and the
+      unchanged goldens. Left, in flag 8's smoke FUN_001C0698: FUN_0023F578 never writes the turn's translation words
+      (sp+0x104..0x10C, × the radius 30u), taken as 0. Traced 2026-12-21 (damage.md "The smoke's stale translation"):
+      nothing in FUN_001C0698 writes them, so they hold the entry stack at FUN_005116C0's sp − 0x14C..−0x144, whose last
+      writer depends on the running game: an earlier flag-4 pool object's flare (FUN_001C1190), the rain and splashes,
+      the particle library's emitter draws (GS helpers' register spills), callbacks, a live DAT_00714230 entry's point
+      (FUN_00400330) or the glow lists' pointers (FUN_00252520: denormal, 0 to the FPU), and a second view the first's
+      leftovers. Not static; it needs a read of the running game with Roar started (pad input). Pulse (G-10, 2026-12-14): the blast's u16 +0xA copy of the car instance's +0xA (FUN_002F5DF8) is the instance flags, whose bit 0 only marks what the level's reset removes (FUN_004E1448), so the blast meets its own car too (its centre 0.1 m below the car's origin lies inside the hull, where no face is lit); the two `Fx::Tick` moves run where the port handles the holders' requests (FUN_002DAEC8 in the owners' update, 0x1A3900, after the blast pool's: the moves touch only the centre and the update only time and radius, so the order does not matter, and a new blast meets the next step at its first radius in both). Live check pending (PCSX2): Roar's ring and smoke beside the car. Live check pending
       (PCSX2): a gas pump knocked over beside the car (a small push: 30000 with the blast 5 m down gives about A · S /
       d² ≈ 2.4 kN on a 2 m² face).
 - [x] GU-159 A user race's opponents (G-07, `userraces::to_race` / `RacerAi`, `Arcade::race_setup`; opened 2026-12-14;
