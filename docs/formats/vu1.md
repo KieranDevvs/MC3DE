@@ -305,11 +305,11 @@ local player, DAT_00619B10 +0x4C = 1), so the cars of the same view (passes 0x10
   +0x48 set (C = its vec3, the map's centre), record +0xA0 (distance) < D = 75 (DAT_00615B28), fewer than 128 and
   record flag 0x20 clear: f = clamp(+0xA0 / D, 0, 1); colour = record colour 1 (+0x10..+0x1C) as bytes with alpha
   ((a · (1 − f) · 255) & 0xFF + 1) >> 1; with u = normalise(glow +0x64 − C) and w = normalise(mcGlow +0xD4 (the
-  camera) − C), h = normalise(u + w) (the half vector: the reflecting normal); the basis FUN_002410D8 / FUN_00240E80
-  of the look from the camera at C gives rows r0 (+0x100), r1 (+0xE8 side) and the vector t = h in that basis
-  (+0x7C..+0x74, normalised by its length L): centre x = −t.x / L · (1 − |h · r0|) · 2 (DAT_00615B1C), y = t.y / L ·
-  (1 − |h · r1|) · 1.5 (DAT_00615B20), z 0; size +0x120CC = 0.1 + (0.05 − 0.1) · f (DAT_00615B24); UV bytes 0, 0.
-  Not ported (GU-126); the basis rows are inferred from the stack names and want a check before porting.
+  camera) − C), h = normalise(u + w) (the half vector: the reflecting normal); M = FUN_002410D8(C − camera) (camera.md: z
+  = −d normalised, x = normalise(z.z, 0, −z.x), y = z × x; rows at +0x00 / +0x0C / +0x18), and t = h in M's frame
+  (FUN_00240E80, its inverse; length L): centre x = −t.x / L · (1 − |h · M.x|) · 2 (DAT_00615B1C), y = t.y / L ·
+  (1 − |h · M.z|) · 1.5 (DAT_00615B20), z 0; size +0x120CC = 0.1 + (0.05 − 0.1) · f (DAT_00615B24); UV bytes 0, 0.
+  Not ported (GU-126).
 - **Sampling.** The target's texture object (FUN_002B9070, vtable 0x6271F8) has TEX0 PSMCT32 with TCC 1 and TFX 0
   (modulate), TEX1 0x121 (bilinear, level 0) and CLAMP 0 (repeat).
 
