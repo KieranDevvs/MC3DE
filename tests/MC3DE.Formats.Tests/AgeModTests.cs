@@ -150,6 +150,8 @@ public class PropLoadTests
         // Body point: the trash can's bound has no CG flag, so it pivots at its base (its inertia 18.7 is about the
         // base); the table's flagged CG is at 0.6 m.
         Assert.Equal(System.Numerics.Vector3.Zero, trash.Offset);
+        // The level lists a prop by its bound's sphere centre (+0x20): the trash can's is its box's centre.
+        Assert.True(System.Numerics.Vector3.Distance((trash.BoundMin + trash.BoundMax) / 2, trash.Centre) < 0.001f);
         // Boxes carry one material id at +0x1A0: 14, `prop`, like the capsules.
         Assert.All(archetypes.SelectMany(x => x.Shapes).Where(x => x.Type == 2), x => Assert.Equal(14u, x.Material));
         Assert.Equal(0.6f, archetypes.Single(x => x.Name == "a_prop_table_01x").Offset.Y, 0.001f);

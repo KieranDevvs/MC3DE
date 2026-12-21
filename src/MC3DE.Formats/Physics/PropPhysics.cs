@@ -39,6 +39,10 @@ public sealed record PropArchetype(string Name, int Kind, float Mass, Vector3 In
     public Vector3 BoundMin { get; init; }
     public Vector3 BoundMax { get; init; }
 
+    /// <summary>The bound's sphere centre (+0x20), in the prop frame: the point the level lists the object's cell by
+    /// (FUN_004E0980 → FUN_0046BCD0 through the instance matrix). Mostly the AABB's centre, not always.</summary>
+    public Vector3 Centre { get; init; }
+
     /// <summary>The prop type's +0x60 is set (a local frame; on the disc only `a_prop_breakwin_02x`). The base
     /// activation FUN_00388FB0 then skips its player-distance check (FUN_0038EFD0).</summary>
     public bool TypeFrame { get; init; }
@@ -127,6 +131,7 @@ public static class PropPhysics
         {
             BoundMin = V3(data, bound + 0x08),
             BoundMax = V3(data, bound + 0x14),
+            Centre = V3(data, bound + 0x20),
             Composite = data[bound + 4] == 16,
             TypeFrame = type + 0x64 <= data.Length && U32(data, type + 0x60) != 0,
         };

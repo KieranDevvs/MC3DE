@@ -1319,6 +1319,7 @@ static string PropPhysicsJson(IGameArchive archive, IReadOnlyList<MC3DE.Formats.
             ["queries_frozen"] = a.QueriesWhileFrozen, ["composite"] = a.Composite,
             ["bound_min"] = new System.Text.Json.Nodes.JsonArray(a.BoundMin.X, a.BoundMin.Y, a.BoundMin.Z),
             ["bound_max"] = new System.Text.Json.Nodes.JsonArray(a.BoundMax.X, a.BoundMax.Y, a.BoundMax.Z),
+            ["centre"] = new System.Text.Json.Nodes.JsonArray(a.Centre.X, a.Centre.Y, a.Centre.Z),
             ["type_frame"] = a.TypeFrame,
             ["sounds"] = new System.Text.Json.Nodes.JsonArray((a.Sounds ?? []).Select(x => (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject
             {

@@ -5662,6 +5662,10 @@ impl Game {
             Ok(mut p) => {
                 log::info!("race props: {} bodies", p.len());
                 p.set_effects(|k| self.prop_fx_race.get(&k.1).cloned());
+                // In the one level with the city's props (DAT_00619EEC), added after them.
+                if let Some(c) = &self.props {
+                    p.set_level(c.level());
+                }
                 self.race_props = Some(p);
             }
             Err(e) => log::warn!("race prop bodies: {e:#}"),
@@ -7307,8 +7311,12 @@ impl Game {
         // FUN_001C2AF8 right after (0x1A3CB0): every explosion object freed.
         self.explosions.clear();
         let Some(world) = &mut self.world else { return };
-        for p in [&mut self.props, &mut self.race_props].into_iter().flatten() {
+        // The race props' list (+8, in its order) first, then the library's (+4, from its last class and instance).
+        if let Some(p) = &mut self.race_props {
             p.reset_all(world);
+        }
+        if let Some(p) = &mut self.props {
+            p.reset_library(world);
         }
         if let Some((pg, _)) = &mut self.prop_glows {
             pg.to_rest(!self.local_controls.is_empty(), |_| true);
@@ -7504,6 +7512,9 @@ impl Game {
         match props::Props::load(&path, world, &self.city) {
             Ok(mut p) => {
                 p.set_effects(|k| self.prop_fx_city.get(&k).cloned());
+                if let Some(r) = &mut self.race_props {
+                    r.set_level(p.level());
+                }
                 self.props = Some(p);
                 // FUN_001D0288 with the props' reset (the level reset at 0x1A3CC8).
                 self.light_trails.level_reset();
@@ -8593,7 +8604,7 @@ impl Game {
             }
             // The level's prop objects for the walkers' obstacle table: the city's, then the race's, each with its
             // place in the level query's order (`peds::table_order`).
-            let mut props: Vec<Option<peds::TableProp>> = Vec::new();
+            let mut props: Vec<peds::TableProp> = Vec::new();
             if let Some(w) = &self.world {
                 for set in [&self.props, &self.race_props].into_iter().flatten() {
                     props.extend(set.ped_obstacles(w));
@@ -9666,6 +9677,12 @@ impl Game {
                     }
                 }
             }
+            // The world substep's start (FUN_004E9820: vt+0x40 sets the level's +9, then the sleep pass iterates the
+            // active records): the records freed since the last iteration leave the array (`Records::sweep`). The
+            // tyres' activations above ran before it, outside the step (list A); the blasts and contacts below are in it.
+            if let Some(p) = self.props.as_ref().or(self.race_props.as_ref()) {
+                p.level().lock().unwrap().sweep();
+            }
             // The blasts against the props (F-17): activation past the threshold and −F at each contact for this
             // step (FUN_004EACC0 → FUN_004DDE20), taken back after it.
             if self.explosions.live_blasts().next().is_some() {
@@ -9916,10 +9933,14 @@ impl Game {
                     p.contact_sounds(world, &cars);
                     self.prop_sounds.extend(p.take_sounds().into_iter().map(|e| (source, e)));
                     // The same callback breaks an active prop with break parts into them (city.md "Break parts"), and
-                    // hands a window back to the level inactive.
+                    // takes a window out of the level (FUN_004E2288) until the props' reset.
                     p.break_parts(world);
                     p.hand_back(world);
                 }
+            }
+            // The parts the shared 16-part pool recycled, whichever set made the new ones.
+            for p in [&mut self.props, &mut self.race_props].into_iter().flatten() {
+                p.drop_evicted(world);
             }
             // The level step's end (vt+0x44 FUN_004E7218): the step's list changes linked, the moved records re-listed.
             let mut sets: Vec<&mut props::Props> = [&mut self.props, &mut self.race_props].into_iter().flatten().collect();

@@ -2353,7 +2353,8 @@ areas' pools re-picked by FUN_002195D8) and FUN_00402170 resets cops whose recor
 with FUN_004111B0(…, 0), state 1; also the props (FUN_003920C8), FUN_0038D330 and the peds. Traced 2026-12-14: the
 props' reset FUN_003920C8 (also from the play start 0x1A3C78 and the finishing camera FUN_003DF2B8) sets the library
 DAT_00617F68's +0x90 = 22500 and +0x8C = the square of DAT_0065BDB0[min(local players, 4) − 1], runs vt+0x50 on the
-library list (+8, FUN_00393DF0) and on the race props' 0x1D type lists (+4, FUN_00392C88, which then resets the
+race props' list (+8, FUN_00393DF0, forward; corrected 2026-12-21, it had read "library list") and then on the city
+library's 0x1D type lists (+4, FUN_00392C88: class 28 down to 0, each list from its last element; it then resets the
 16-entry part pool FUN_00394010) and clears +0x0C..+0x8B. vt+0x50 FUN_00388318 files the prop again (FUN_0038D608:
 the cells, +8 bit 7 set), builds its placement from the packed instance (FUN_00388480: x +0x64, y = +0x62 · 0.01 − 200,
 z +0x68, the angles of +0x6C) and sets it (vt+0x54), puts it back in the level inactive (state 2; an active record

@@ -361,10 +361,20 @@ DAT_006194A8.
 - **Query order** (FUN_004E68E8 / FUN_004E6A40 / FUN_004E6608; ported, `peds::table_order`, GU-118): the 50 m grid
   cells of the box centre ± 30 (+0x78, no margin), rows of z outer, x inner; in each cell the active list A, the
   inactive list, the state-3 table and the active list B (empty outside the step), each newest first (every link is
-  at the head). An object's cell is that of its bound centre +0x2C through its matrix (FUN_004E0980). Props enter
-  inactive at their cell's head through the reset FUN_00388318; an activation goes to list B and, at the step's end
-  (FUN_004E7218, the active records in activation order), to A's head, a deferred sleep to the inactive list's head;
-  an active record whose cell changed is re-linked at its new cell's head (FUN_004E4840).
+  at the head). An object's cell is that of its bound's sphere centre +0x20 through its matrix (FUN_004E0980 →
+  FUN_0046BCD0; the radius +0x38 only matters beyond the grid's edge). The session start's re-grid FUN_002C1268
+  re-adds every object sorted by address, so an inactive cell list runs from the highest address down: the
+  library's instances in reverse (class, index) order, the race props (allocated after the library) ahead of them.
+  The reset FUN_00388318 re-lists a prop inactive at its cell's head (the race props' list forward, then the library
+  from its last class and instance down, FUN_003920C8); an activation within the step goes to list B and, at the
+  step's end (FUN_004E7218, over the active records' array +0x98), to A's head, a deferred sleep to the inactive
+  list's head; an activation before the step (a tyre's push from the car update) goes straight to A's head; an
+  active record whose cell changed is re-linked at its new cell's head (FUN_004E4840). The array keeps a record's
+  entry after its free; the next iteration (FUN_004E4B58) replaces it with the last entry, and a freed record is
+  reused last-in first-out (`props::Records`). The pedestrians query after the world step (FUN_001A3784: the step
+  at 0x1A38C8, the pedestrians at 0x1A399C), so list B is empty for them. A prop that leaves the level (broken,
+  disabled, a window's hand-back) is not found by a refill, but a table that holds it still reads it (the pointer
+  stays until the refill).
 - **Members** (FUN_00468ED0): the object grid's 3 × 3 cells round the walker; each member less than 3 m above it with
   gap = distance² − (0.5 + radius)² (vt+0x18) below the best so far (from FLT_MAX) and in the path (FUN_00469198 with
   its radius) is the blocker. Velocities (vt+0x10): cars and traffic their body's +0x40 (0x51B848, 0x22AB50), train

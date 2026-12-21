@@ -31,14 +31,18 @@ pub const STOP_CHANCE: u32 = 15;
 pub const TABLE_LEN: usize = 20;
 pub const TABLE_D2: f32 = 900.0;
 
-/// A level prop object for the obstacle table (`Props::ped_obstacles`): its position +0x34, the avoidance's size and
-/// its place in the level query's order: its cell (z, x; `props::level_cell`), its list (the active list A or the
-/// inactive one) and the count of its last link at that list's head (newest first).
+/// A level prop object for the obstacle table (`Props::ped_obstacles`): its identity (the object the table points
+/// to), its position +0x34, the avoidance's size and its place in the level query's order: its cell (z, x;
+/// `props::level_cell`), its list (the active list A or the inactive one) and the count of its last link at that
+/// list's head (newest first). One out of the level (`listed` false: broken, disabled or handed back) is not found by
+/// a refill, but a table that took it before still reads it where it is.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TableProp {
+    pub id: u64,
     pub at: Vec3,
     pub size: f32,
     pub cell: (i32, i32),
+    pub listed: bool,
     pub active: bool,
     pub link: u64,
 }
@@ -48,18 +52,17 @@ pub struct TableProp {
 /// grid cells of the box `at` ± 30, z (+0x10A) outer and x (+0x108) inner, and FUN_004E6608 runs each cell's lists for
 /// the mask 0x0E: the active list A (bit 1), the inactive list (bit 2), the state-3 table (bit 3, empty in play) and
 /// the active list B (bit 1, empty outside the step), each newest first.
-pub fn table_order(props: &[Option<TableProp>], at: Vec3) -> Vec<usize> {
+pub fn table_order(props: &[TableProp], at: Vec3) -> Vec<u64> {
     let r = TABLE_D2.sqrt();
     let (z0, x0) = crate::props::level_cell(at - Vec3::new(r, 0.0, r));
     let (z1, x1) = crate::props::level_cell(at + Vec3::new(r, 0.0, r));
     let mut found: Vec<(usize, &TableProp)> = props
         .iter()
         .enumerate()
-        .filter_map(|(k, o)| o.as_ref().map(|o| (k, o)))
-        .filter(|(_, o)| (z0..=z1).contains(&o.cell.0) && (x0..=x1).contains(&o.cell.1))
+        .filter(|(_, o)| o.listed && (z0..=z1).contains(&o.cell.0) && (x0..=x1).contains(&o.cell.1))
         .collect();
     found.sort_by_key(|&(k, o)| (o.cell, !o.active, std::cmp::Reverse(o.link), k));
-    found.into_iter().filter(|(_, o)| o.at.distance_squared(at) < TABLE_D2).map(|(k, _)| k).take(TABLE_LEN).collect()
+    found.into_iter().filter(|(_, o)| o.at.distance_squared(at) < TABLE_D2).map(|(_, o)| o.id).take(TABLE_LEN).collect()
 }
 /// The animation slots' indices by `.cal` row (the packs' 16-byte slots, FUN_00462C30 matches the index): rows 0..14
 /// are 0..14, then 16, 17, 15, 20, 21, 18, 19, 22.
@@ -614,9 +617,10 @@ pub struct Peds {
     pub peds: Vec<Ped>,
     /// The polygons' pedestrian counts (the 3-byte records' first byte; zeroed by the reset FUN_0045E7C8).
     pub counts: Vec<u8>,
-    /// The obstacle table (root +0xDC → 20 records, FUN_00464E78) as indices into `update`'s `props`, and the count of
-    /// walkers that ran the avoidance in the last update (DAT_006194A8), which gates the table's refill.
-    pub table: Vec<usize>,
+    /// The obstacle table (root +0xDC → 20 records, FUN_00464E78) as the props' identities (`TableProp::id`: it keeps
+    /// the object pointers until its next refill), and the count of walkers that ran the avoidance in the last update
+    /// (DAT_006194A8), which gates the table's refill.
+    pub table: Vec<u64>,
     avoiders: u32,
     /// DAT_006194A0: the pedestrians in a fence reaction.
     pub fences: u32,
@@ -1033,7 +1037,7 @@ impl Peds {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn update(&mut self, dt: f32, zones: &[Zone], grid: (f32, f32), objects: &[(Vec3, f32, Vec3)], camera: Vec3, player: Option<Vec3>, props: &[Option<TableProp>], senses: &Senses, rand: &mut impl FnMut() -> u32, frames: &impl Fn(usize, usize) -> Option<(usize, bool)>, root: &impl Fn(usize, usize, usize) -> Option<Vec3>) {
+    pub fn update(&mut self, dt: f32, zones: &[Zone], grid: (f32, f32), objects: &[(Vec3, f32, Vec3)], camera: Vec3, player: Option<Vec3>, props: &[TableProp], senses: &Senses, rand: &mut impl FnMut() -> u32, frames: &impl Fn(usize, usize) -> Option<(usize, bool)>, root: &impl Fn(usize, usize, usize) -> Option<Vec3>) {
         if self.pack.pool == 0 {
             return;
         }
@@ -1154,7 +1158,9 @@ impl Peds {
             }
         }
         self.avoiders = 0;
-        let table: Vec<(Vec3, f32)> = self.table.iter().filter_map(|&k| props.get(k).copied().flatten()).map(|o| (o.at, o.size)).collect();
+        // Each record read through its object (its position now, even out of the level). A break part freed by a reset
+        // is gone here; the game's pointer would read the freed pool entry (not modelled).
+        let table: Vec<(Vec3, f32)> = self.table.iter().filter_map(|&id| props.iter().find(|o| o.id == id)).map(|o| (o.at, o.size)).collect();
         // FUN_00464040 → FUN_00464298 per threat: the pedestrians in a 3 × 3 block of grid cells (20 m) whose
         // FUN_0046A1A0 passes are alerted (FUN_00463DD0: mode 2 unless 3). A moving car's block leans along its
         // direction (FUN_004FF5B0: per axis c − 2..c below −0.5, c..c + 2 above 0.5, else c − 1..c + 1); a stopped
@@ -1629,21 +1635,25 @@ mod tests {
 
     #[test]
     fn the_table_takes_the_query_order_within_its_cells_and_range() {
-        let prop = |x: f32, z: f32, active: bool, link: u64| Some(TableProp { at: Vec3::new(x, 0.0, z), size: 1.0, cell: crate::props::level_cell(Vec3::new(x, 0.0, z)), active, link });
+        let mut next = 0;
+        let mut prop = |x: f32, z: f32, active: bool, link: u64| {
+            next += 1;
+            TableProp { id: next - 1, at: Vec3::new(x, 0.0, z), size: 1.0, cell: crate::props::level_cell(Vec3::new(x, 0.0, z)), listed: true, active, link }
+        };
         let props = [
             prop(60.0, 10.0, false, 1), // cell (0, 1)
             prop(45.0, 10.0, false, 2), // cell (0, 0), inactive, older
             prop(40.0, 10.0, false, 3), // cell (0, 0), inactive, newer
             prop(30.0, 10.0, true, 1),  // cell (0, 0), active
             prop(45.0, -10.0, false, 9), // cell (−1, 0): the row before
-            None,
+            TableProp { listed: false, ..prop(44.0, 10.0, false, 10) }, // out of the level
             prop(45.0, 45.0, false, 4), // 36 m away: in the box, out of range
             prop(80.0, 10.0, true, 5),  // 35 m away
         ];
         assert_eq!(table_order(&props, Vec3::new(45.0, 0.0, 10.0)), [4, 3, 2, 1, 0]);
         // At most 20, the first in order.
         let many: Vec<_> = (0..30).map(|k| prop(10.0, 10.0, false, k)).collect();
-        assert_eq!(table_order(&many, Vec3::new(10.0, 0.0, 10.0)), (10..30).rev().collect::<Vec<usize>>());
+        assert_eq!(table_order(&many, Vec3::new(10.0, 0.0, 10.0)), (18..38).rev().collect::<Vec<u64>>());
     }
 
     #[test]

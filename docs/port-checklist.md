@@ -2877,26 +2877,61 @@ values below are interim placeholders that keep the engine runnable; each must b
         (+0x108) inner, clamped; FUN_004E6608 runs each cell record (level +0xE8, 10 bytes, index ix · (nz + 1) + iz + 4,
         FUN_004E07F8) as active list A ([0], bit 1), inactive ([1], bit 2), static ([4], bit 0, not in the mask),
         state-3 ([2], bit 3, empty in play) and active list B ([3], bit 1). Every link is at the list's head
-        (FUN_004E29B0, FUN_004E2E20, FUN_004E24D8), so a cell runs newest first. An object's cell is its bound centre
-        +0x2C through the instance matrix (FUN_004E0980 → FUN_0046BCD0, radius +0x38; the instance +0x34 and 0 without a
-        bound), 50 m cells from floor(min / 50) · 50, so `props::level_cell` is the global floor. The props enter
-        inactive through the reset FUN_00388318 (vt+0x88 FUN_004E39C8 when not yet listed; else vt+0x54 FUN_004E6C88 →
-        vt+0xEC FUN_004E6CE0 for an active one, then vt+0x28 FUN_004E4A18 → FUN_004E48A0, re-linked only when its cell
-        changed); an activation in the step (+9, vt+0x40 FUN_004E9530) goes to list B; the step's end vt+0x44
-        FUN_004E7218 runs the active records in the array +0x98's order (vt+0x38 / vt+0x3C FUN_004E4B28 / FUN_004E4B58):
-        a deferred sleep (+0x13) to inactive at its cell's head, a list-B record to A's head (FUN_004E27C0 +
-        FUN_004E29B0), then FUN_004E4840 re-links one whose cell changed. Ported as each body's cell and link count
-        (`Props::settle` after the contact callbacks and after the 60 settle steps). Remaining guesses: the load's links
-        follow the export's body order and the reset's the port's body order (the library list +8 / FUN_00393DF0 order
-        not compared); the array +0x98's swap-removal and its other members (the cars) are not modelled, so the step's
-        end runs the props in activation order; the cell point is the archetype's `offset` (bound +0x2C only when flag
-        +7 is set, `PropPhysics`; otherwise the origin) without the radius +0x38; break parts enter list B in the order
-        made and a window's hand-back links it inactive at the step's end (their level calls not traced); the ped update
-        FUN_00465060 is taken to run outside the world step, so list B is empty.) A member's "lower
+        (FUN_004E29B0, FUN_004E2E20, FUN_004E24D8), so a cell runs newest first. An object's cell is its bound's sphere
+        centre +0x20 through the instance matrix (resolved 2026-12-21: FUN_004E0980 → FUN_0046BCD0 adds 32 to the
+        bound pointer and loads the unaligned quad there, `mtsab a0, 0` / `qfsrv`, so not +0x2C; the matrix is the
+        packed 4 × 3 at instance +0x10, position +0x34). The radius +0x38 goes to FUN_004E07F8 only for the edge test
+        (cell 3 beyond the grid by more than it, else clamped), and the grid is the city's box ± 50, so it never
+        applies to a prop. Verified on the San Diego race save state (`rival_icons.p2s`, 0:07 into the race): all 3,869
+        listed objects sit in the cell of bound +0x20 (3,863 for +0x2C, 3,854 for the origin). The export now carries
+        +0x20 as `centre` (`PropArchetype.Centre`); an older export falls back to the box's centre, which equals +0x20
+        on 2,349 of the disc's 2,367 library archetypes. 50 m cells from floor(min / 50) · 50, so `props::level_cell`
+        is the global floor. Load order (resolved 2026-12-21): the session start's re-grid FUN_002C1268 (0x1A3CF8, after
+        the props' reset at 0x1A3C78) removes every level object, frees the records in order (so the free list's head
+        is the last), sorts the objects by address (FUN_00431C70 with FUN_002C0E90: pointer, then +4, then the flag
+        byte) and adds them again (inactive vt+0x88, static vt+0x84, active vt+0x78), so each inactive cell list runs
+        from the highest address down. The library's instances lie in (class, index) order in all 72 `_props.pck`
+        libraries on the disc (the library fixup FUN_00394240 walks classes 0..28 in element order), which is the
+        export's order; in the save state 877 inactive cells run strictly descending, none ascending, and the 14 mixed
+        ones are the free cell and cells with later traffic cars. The race props (FUN_003D6240 → FUN_00392068 →
+        FUN_003939B0, stored at their line index in the manager's +8 list) were above the library in that state: one
+        observation, taken as their allocation after it. The reset (resolved 2026-12-21): FUN_003920C8 runs the race
+        props' list +8 forward (FUN_00393DF0), then the library +4 (FUN_00392C88: class lists 28 → 0, each from its
+        last element), then frees the 16-part pool (FUN_00394010); race.md had +8 / +4 swapped. `Props::reset_all` /
+        `reset_library` in that order. The props enter inactive through the reset FUN_00388318 (vt+0x88 FUN_004E39C8
+        when not yet listed; else vt+0x54 FUN_004E6C88 → vt+0xEC FUN_004E6CE0 for an active one, then vt+0x28
+        FUN_004E4A18 → FUN_004E48A0, re-linked only when its cell changed); an activation in the step (+9, vt+0x40
+        FUN_004E9530 at each substep's start in FUN_004E9820) goes to list B; the step's end vt+0x44 FUN_004E7218 (the
+        end of FUN_004F24E8) runs the active records in the array +0x98's order: a deferred sleep (+0x13) freed and
+        inactive at its cell's head, a list-B record to A's head (FUN_004E27C0 + FUN_004E29B0), then FUN_004E4840
+        re-links one whose cell changed. The array (resolved 2026-12-21, `props::Records`): FUN_004E29B0 appends a
+        record's index when its bitmap bit (+0x9C) is clear; nothing removes it at the free (FUN_004E24D8 pushes the
+        record on cell 0's free list, a stack that FUN_004E1EE0 pops); the iteration FUN_004E4B58, meeting a freed
+        record (cell < 2), clears its bit and moves the last entry into its place. A tyre's push (FUN_004F1E88 from the
+        car update) activates before the step, so straight into list A; a contact pair or blast (FUN_004EACC0) in it.
+        Verified on the save state's array [95, 94, 93, 92, 91, 90, 87, 88, 85, 86, 83, 84] (six racers, then a
+        newsstand's parts after three breaks, the free head 89), which the model reproduces (unit test). Break parts
+        (resolved 2026-12-21): FUN_003889D0 → FUN_004DF788 adds each part with vt+0x78 in the part order (list B in the
+        step), then the parent leaves (vt+0x1C FUN_004E2210 → vt+0x20 FUN_004E2288); each part takes an entry of the
+        library's 16-part pool (FUN_00394078), recycling the oldest in use when full (FUN_003940F8 → FUN_0038B5F0:
+        unfiled and removed with vt+0x20), shared by the city and race props. The window hand-back (resolved
+        2026-12-21): the tail of FUN_003889D0 for a kind-3 archetype with +0x92 = 1 sets +0x2F = 2, clears +8 bit 7 and
+        calls vt+0x20 FUN_004E2288, a removal (record freed at once, state 6, id −1), not an inactive link: the window
+        is out of the level until the reset adds it again (vt+0x88); the port had kept it as an inactive collider. The
+        disabled path (FUN_00388FB0, no player within 150 m) leaves the level too (vt+0x1C). The ped update (resolved
+        2026-12-21): FUN_001A3784 runs the world step at 0x1A38C8 and the pedestrians (FUN_001A3670 → FUN_0045E880 →
+        FUN_00465060) at 0x1A399C after it, so the query runs outside the step and list B is empty, as the port has
+        it. Remaining guesses: the traffic's records (FUN_00217BC8 / FUN_00218380 vt+0xD0 for a cab and trailer, the
+        release's vt+0x54 / vt+0x20, the loose parts' vt+0x104 / vt+0x54) share the array and the free list but are not
+        modelled, so after a traffic activation a prop can take a different record (which decides whether a freed and
+        reused record keeps its slot); how vt+0x104 takes a state-1 record deferred in the same step is not traced (the
+        port keeps it active, `Records::undefer`); a break part freed by a reset drops out of a stale table, where the
+        game's pointer would read the freed pool entry.) A member's "lower
         address" test (member ≤ own + 4, which skips the facing test for moving members) compares pedestrians by pool
         instance (exact since 2026-12-21) and counts the cars, traffic and trains as higher (their heap and pool
-        addresses not modelled); a broken
-        prop leaves the stale table (the game keeps the pointer until the next refill); (resolved: a walker idled by a failed
+        addresses not modelled); (resolved 2026-12-21: a broken, disabled or handed-back prop stays in a table that took
+        it until the next refill, as the game keeps the object pointer: the table holds the props' identities and reads
+        each where it is, `TableProp::listed` keeping it out of a refill); (resolved: a walker idled by a failed
         detour stays idle until a restart, as in the game: FUN_0045FD20 never changes the timer mode, and its only
         walk-clip callers are the reaction slots FUN_00461BC0 (0x461BCC), the reaction end FUN_00461698 (0x4616B8, skipped
         once after the hurry +0x192), the idle-mode timer (0x463D80, mode 0) and the avoidance's queued walk (0x468D20),
