@@ -1085,6 +1085,8 @@ impl PedAssets {
 }
 
 struct CutsceneActor {
+    idle: Option<cutscene::StarterIdle>,
+    released: bool,
     name: String,
     scene: Scene,
     skin: mc3_assets::skin::Skin,
@@ -1150,7 +1152,7 @@ fn skinned_actor(name: &str, glb: &std::path::Path, tune_root: &std::path::Path,
         None => mc3_assets::overlay::read_to_string(lib.join(&m.name)).map_or(Vec3::ONE, |t| cutscene::first_pass_lit_scale(&t)),
     }).collect();
     let lifts = scene.materials.iter().map(|m| m.rider.as_ref().map_or(0.0, |r| mc3_render::rider::shade(r, r.modulate2x).ambient_lift)).collect();
-    Ok(CutsceneActor { name: name.to_string(), scene, skin, model: None, lit_scales, placed_rig: None, lifts, head: None })
+    Ok(CutsceneActor { idle: None, released: false, name: name.to_string(), scene, skin, model: None, lit_scales, placed_rig: None, lifts, head: None })
 }
 
 /// A rider's novelty head draw: which (`Cheats::head`, DAT_00619D68), the exported heads' folder, the rider rig's
@@ -5473,7 +5475,7 @@ impl Game {
     /// bike's FUN_002E97A8 does and calls the same class draws, without the bike's car chrome (FUN_002C6628), so
     /// `rider_chrome` reads the record's own +0x80..+0x8C (DAT_006D4CC0, read at 0x3C05E0).
     fn load_cutscene_actors(&mut self, tune_root: &std::path::Path) {
-        self.cutscene_actors.clear();
+        self.stale_ped_models.extend(self.cutscene_actors.drain(..).filter_map(|a| a.model));
         let Some(cs) = &self.cutscene else { return };
         let riders = mc3_assets::overlay::read_to_string(tune_root.join("vehicle").join("customdata").join("customriders.txt")).unwrap_or_default();
         let assets = tune_root.parent().unwrap_or(tune_root);
@@ -5492,7 +5494,13 @@ impl Game {
                 log::info!("cutscene actor {}: no decal.pck record {slot}, first passes only", a.name);
             }
             match skinned_actor(a.name, &glb, tune_root, inputs.as_ref()) {
-                Ok(actor) if a.values.len() >= 3 + 3 * actor.skin.joints.len() => {
+                Ok(mut actor) if a.values.len() >= 3 + 3 * actor.skin.joints.len() => {
+                    if let Some((city, _, _)) = &self.variant {
+                        match cutscene::StarterIdle::load(tune_root, city, a.name, actor.skin.joints.len()) {
+                            Ok(idle) => actor.idle = Some(idle),
+                            Err(e) => log::info!("cutscene actor {}: no starter idle ({e:#})", a.name),
+                        }
+                    }
                     log::info!("cutscene actor {} = rider {slot}", a.name);
                     self.cutscene_actors.push(actor);
                 }
@@ -7954,6 +7962,22 @@ impl Game {
             }
             if cs.ended {
                 log::info!("cutscene {} ended", cs.name);
+                // ENDSCENE (FUN_0026C8E0) transfers the cast to the pedestrian update.
+                let views = cs.actors();
+                for actor in self.cutscene_actors.iter_mut().filter(|a| !a.released) {
+                    actor.released = true;
+                    if let (Some(idle), Some(view)) = (&mut actor.idle,
+                        views.iter().find(|v| v.name == actor.name)) {
+                        let world = glam::Mat4::from_cols(view.rows[0].extend(0.0), view.rows[1].extend(0.0),
+                            view.rows[2].extend(0.0), view.position.extend(1.0));
+                        if let Some(root) = actor.skin.pose(view.values).ok().and_then(|pose| pose.first().copied()) {
+                            idle.place(world, root);
+                            log::info!("starter {} released at {:?}", actor.name, idle.position);
+                            continue;
+                        }
+                    }
+                    actor.idle = None;
+                }
                 self.cutscene = None;
             }
         }
@@ -8570,7 +8594,7 @@ impl Game {
         }
         // The pedestrians (FUN_0045E880 → FUN_00469700), with one view zone per player (0x1A3670 → FUN_0045E938):
         // its car instance's matrix, or the camera's without a car (FUN_0051B808).
-        if self.peds.is_some() {
+        if self.peds.is_some() || self.cutscene_actors.iter().any(|a| a.released) {
             let mut zones = Vec::new();
             match (&self.world, &self.car) {
                 (Some(w), Some(c)) => {
@@ -8590,6 +8614,18 @@ impl Game {
                     }
                 }
             }
+            // FUN_00469A90's second loop (0x469BB8..6C): dedicated starters
+            // leave the grid without using a walker slot or touching the spawn count.
+            self.cutscene_actors.retain_mut(|actor| {
+                if !actor.released { return true; }
+                if let Some(idle) = actor.idle.as_mut().filter(|i| peds::Zone::retains(&zones, i.position)) {
+                    idle.advance();
+                    return true;
+                }
+                log::info!("starter {} retired", actor.name);
+                self.stale_ped_models.extend(actor.model);
+                false
+            });
             let assets = self.ped_assets.as_ref();
             let frames = |group: usize, slot: usize| assets.and_then(|a| a.clip(group, slot)).map(|c| (c.frames.len(), c.looping));
             let mut lcg = engine_sound::Lcg::default();
@@ -10874,18 +10910,25 @@ impl Game {
         }
         // The cutscene actors (FUN_00460350 for a cutscene-driven instance): pose from the frame's values
         // (FUN_00458C88, root = values 0..2), placed by the actor's matrix (+0xF0); hidden once the scene ends.
+        let (ped_proj, ped_view, camera_eye) = self.camera_matrices(aspect);
+        let ped_vp = ped_proj * ped_view;
         for actor in &mut self.cutscene_actors {
-            let view = self.cutscene.as_ref().and_then(|cs| cs.actors().into_iter().find(|a| a.name == actor.name).map(|a| (a.values.to_vec(), a.rows, a.position)));
             let id = *actor.model.get_or_insert_with(|| renderer.add_model(device, queue, &actor.scene));
-            let Some((values, rows, position)) = view else {
-                renderer.set_visible(id, false);
-                continue;
+            let (pose, rows, position) = if actor.released {
+                let Some(idle) = &actor.idle else { renderer.set_visible(id, false); continue };
+                (idle.pose(&actor.skin), idle.rows, idle.position)
+            } else {
+                let Some(view) = self.cutscene.as_ref().and_then(|cs| cs.actors().into_iter().find(|a| a.name == actor.name)) else {
+                    renderer.set_visible(id, false);
+                    continue;
+                };
+                (actor.skin.pose(view.values), view.rows, view.position)
             };
-            // The re-placer starts these in the pedestrian renderer (FUN_0045EC18).
-            // Cutscene bit 6 forces LOD 0 and bypasses frustum rejection, but not
-            // the occlusion test at 0x4604AC. Its centre is the unraised translation.
+            // Type 1 still forces LOD 0. Only the cutscene flag bypasses the frustum.
             renderer.set_site(id, Site::Pass8(8));
-            let visible = !self.occluder_view.occluded(position, 2.0);
+            let centre = if actor.released { position + Vec3::Y } else { position };
+            let visible = (!actor.released || sphere_in_frustum(&ped_vp, centre, 2.0))
+                && !self.occluder_view.occluded(centre, 2.0);
             renderer.set_visible(id, visible);
             if !visible { continue; }
             // Bit 4 suppresses the walker update, not the initial bit-3 refresh
@@ -10897,7 +10940,7 @@ impl Game {
                 })),
                 _ => None,
             };
-            if let Ok(pose) = actor.skin.pose(&values) {
+            if let Ok(pose) = pose {
                 for (mi, mesh) in actor.scene.meshes.iter().enumerate() {
                     for (pi, prim) in mesh.primitives.iter().enumerate() {
                         if actor.skin.weights.get(mi).and_then(|w| w.get(pi)).is_some_and(|w| w.len() == prim.vertices.len()) {
@@ -10928,8 +10971,6 @@ impl Game {
         for id in self.stale_ped_models.drain(..) {
             renderer.set_visible(id, false);
         }
-        let (ped_proj, ped_view, camera_eye) = self.camera_matrices(aspect);
-        let ped_vp = ped_proj * ped_view;
         if let (Some(p), Some(a)) = (&mut self.peds, &mut self.ped_assets) {
             let mut used: Vec<Vec<usize>> = a.bodies.iter().map(|l| vec![0; l.len()]).collect();
             for ped in p.peds.iter_mut().filter(|q| peds::lod(camera_eye, q.position) <= 2) {
@@ -11008,12 +11049,6 @@ impl Game {
                     }
                 }
             }
-        }
-        if self.cutscene.is_none() && !self.cutscene_actors.is_empty() && self.cutscene_actors.iter().all(|a| a.model.is_some()) {
-            for a in &self.cutscene_actors {
-                renderer.set_visible(a.model.unwrap(), false);
-            }
-            self.cutscene_actors.clear();
         }
         let (proj, view, eye) = self.camera_matrices(aspect);
         self.last_view_proj = Some(proj * view);

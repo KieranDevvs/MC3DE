@@ -442,6 +442,27 @@ pub fn sun_reflection(sun: Vec3, eye: Vec3, eye_z_y: f32, color2: Vec4, road: (f
 #[cfg(test)]
 mod tests {
     #[test]
+    fn rival_icons_lamp_star_matches_the_program_21_packet() {
+        // GU-128: view 0 entry 24 in the rival_icons capture. The two colours
+        // have different intensities and the fixed star ignores the distance scale.
+        let e = Entry {
+            colors: [Vec4::new(0.64, 0.70, 1.0, 0.8235), Vec4::new(1.0, 1.0, 1.0, 0.8235), Vec4::ZERO, Vec4::ZERO],
+            position: Vec3::ZERO, star: 3.15, star2: 0.0, soft: 2.1, star_raise: 0.1,
+            soft_raise: 0.0, cone: 5.0, cone_raise: -2.2, intensity: 1.0, fixed: true, flags: 0x0b,
+        };
+        let cond = Condition {
+            star_mul: Vec4::new(1.0, 1.0, 1.0, 0.555), soft_mul: Vec4::new(1.0, 1.0, 1.0, 0.366),
+            soft_scale: 1.125, ..Condition::default()
+        };
+        let star = glowstar(std::slice::from_ref(&e), &cond, Vec3::X, Vec3::Y);
+        let halo = soft(&[e], &[], &cond, Vec3::X, Vec3::Y);
+        assert_eq!(star[0].colors[0], [81.0, 89.0, 127.0, 58.0].map(|b| b / 128.0));
+        assert_eq!(halo[0].colors[0], [127.0, 127.0, 127.0, 38.0].map(|b| b / 128.0));
+        assert_eq!(star[0].corners[0].x, -3.15);
+        assert_eq!(halo[0].corners[0].x, -2.1 * 1.125);
+    }
+
+    #[test]
     fn point_sprites_take_program_21s_halved_rgb_and_full_size() {
         // EE bytes 255 / 127 / 0, then program 21's `muli.xyz` by 0.5 truncated (0x51..0x6F); alpha (127 + 1) >> 1.
         assert_eq!(gs_sprite(Vec4::new(1.0, 0.5, 0.0, 0.5)), [127.0 / 128.0, 63.0 / 128.0, 0.0, 64.0 / 128.0]);

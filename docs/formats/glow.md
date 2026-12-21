@@ -958,3 +958,26 @@ state's GS registers read PMODE 0x8067, DISPFB1 0x11000, DISPFB2 0x80000011000, 
 DISPLAY2 0x1FE9FF02048292. The screen is therefore circuit 1 × 128 / 255 + circuit 2 × 127 / 255: each line mixed
 with the next, the lower one 0.4 pixel to the right. Ported under the PS2 look (post.wgsl `ps2_display`; the
 sub-pixel shift as a linear mix, an inference).
+
+## GU-128 lamp brightness after GU-179
+
+The old quarter-size experiment predates the program 21 RGB fix. Rechecked the rival_icons
+freeway lamp against the software GS dump, block 0x800 (PSMCT32, 512 by 448). The hidden,
+muted sd_midnight_clear run used sd_drag_easy_firstrace_race01, a Jetta, racer 0 parked at
+(-675.34, 0.02, -253.87, 104.7) and player at (-679.88, 0.02, -252.95, -77.7), three frames
+before capture. Resize 640 by 480 bilinearly to 512 by 448. Take square means independently
+around each peak (PS2 241,101 and PC 238,101). This checks brightness, not camera alignment.
+
+| Half-width in pixels | GS RGB | PC RGB |
+|---:|---|---|
+| 0 | 225 218 240 | 219 216 239 |
+| 2 | 174 167 186 | 181 174 190 |
+| 4 | 136 124 135 | 140 127 137 |
+| 6 | 108 95 102 | 112 98 104 |
+| 12 | 71 58 60 | 75 62 64 |
+| 20 | 50 40 39 | 55 45 44 |
+
+The largest channel difference is seven levels. The earlier GU-179 port capture differs by at most
+one level from the current build at these radii. Keep the traced scale and colour. The regression
+test `rival_icons_lamp_star_matches_the_program_21_packet` uses entry 24 and the recorded condition
+blend to check the star and soft quad sizes and the expected post-VU colour bytes separately.

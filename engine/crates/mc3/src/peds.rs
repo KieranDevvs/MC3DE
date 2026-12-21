@@ -292,6 +292,11 @@ impl Zone {
         self.d2(i, p) <= RADII[i] * RADII[i]
     }
 
+    /// Both loops of FUN_00469A90 keep a released instance inside any player's outer circle.
+    pub fn retains(zones: &[Zone], position: Vec3) -> bool {
+        zones.iter().any(|zone| !zone.outside(2, (position.x, position.z)))
+    }
+
     /// vt+0x20 FUN_005012B8: the point outside circle `i`.
     fn outside(&self, i: usize, p: (f32, f32)) -> bool {
         RADII[i] * RADII[i] < self.d2(i, p)
@@ -1069,7 +1074,7 @@ impl Peds {
         let mut i = 0;
         while i < self.peds.len() {
             let p = &self.peds[i];
-            if zones.iter().all(|z| z.outside(2, (p.position.x, p.position.z))) {
+            if !Zone::retains(zones, p.position) {
                 let p = self.peds.swap_remove(i);
                 Self::leave(&mut self.counts, &p);
                 // FUN_00465BE8: back on the free list, keeping its state.

@@ -110,6 +110,59 @@ pub struct ActorView<'a> {
     pub position: Vec3,
 }
 
+/// A dedicated starter instance (the second pedestrian pool, +0xC0 = 1).
+/// The scene releases it to idle, not to the walking polygon allocator.
+pub struct StarterIdle {
+    frames: Vec<Vec<i16>>,
+    pub frame: usize,
+    pub position: Vec3,
+    pub rows: [Vec3; 3],
+}
+
+impl StarterIdle {
+    pub fn load(tune: &Path, city: &str, name: &str, bones: usize) -> Result<Self> {
+        let name = name.to_ascii_lowercase();
+        anyhow::ensure!(name.contains("starter"), "not a starter");
+        let group = if name.contains("_m") { "racestarter_mped01.cal" } else { "racestarter_fped01.cal" };
+        let list = mc3_assets::overlay::read_to_string(tune.join("ped").join(city).join(group))?;
+        let row = list.lines().map(|line| line.split_whitespace().collect::<Vec<_>>())
+            .find(|w| w.first().is_some_and(|key| key.eq_ignore_ascii_case("idle"))).context("missing idle slot")?;
+        anyhow::ensure!(row.len() >= 5 && row[2..5] == ["no", "yes", "no"], "unsupported starter idle flags");
+        let file = tune.parent().context("missing asset root")?.join("ped/anim").join(format!("{}.anim", row[1].to_ascii_lowercase()));
+        let anim = anim1::parse(&mc3_assets::overlay::read(file)?)?;
+        anyhow::ensure!(!anim.frames.is_empty() && anim.values_per_frame >= 3 + bones * 3, "starter skeleton mismatch");
+        // FUN_005B61D0: convert the CAL's ANI1 to the pedestrian clip representation.
+        let frames = anim.frames.iter().map(|f| f[..3 + bones * 3].iter().enumerate().map(|(i, &v)| {
+            let scale = if i < 3 { 50.0 } else { std::f32::consts::PI };
+            (v * 32767.0 / scale) as i32 as i16
+        }).collect()).collect();
+        Ok(Self { frames, frame: 0, position: Vec3::ZERO, rows: [Vec3::X, Vec3::Y, Vec3::Z] })
+    }
+
+    // FUN_00460350 at 0x4606E0..7A8 saves the posed root's world Z and translation
+    // less its local animated height (0x458D60..84, 0x460738..44). FUN_0045FA50 flattens and reverses Z for type 1.
+    pub fn place(&mut self, world: glam::Mat4, root: glam::Mat4) {
+        let world_root = world * root;
+        self.position = world_root.w_axis.truncate();
+        self.position.y -= root.w_axis.y;
+        if self.position.y.abs() < 0.0001 { self.position.y = 0.0; }
+        let facing = -world_root.z_axis.truncate() * Vec3::new(1.0, 0.0, 1.0);
+        self.rows = crate::peds::rows(facing);
+    }
+
+    pub fn advance(&mut self) {
+        self.frame += 1;
+        if self.frame >= self.frames.len() { self.frame = usize::from(self.frames.len() > 1); }
+    }
+
+    pub fn pose(&self, skin: &mc3_assets::skin::Skin) -> Result<Vec<glam::Mat4>> {
+        let raw = &self.frames[self.frame];
+        let root = Vec3::new(raw[0] as f32, raw[1] as f32, raw[2] as f32) * crate::peds::ROOT_SCALE;
+        let rotations: Vec<_> = raw[3..].chunks_exact(3).map(|r| crate::peds::bone_rotation(r[0], r[1], r[2])).collect();
+        skin.pose_rotations(root, &rotations)
+    }
+}
+
 /// The `rider.ppf` slot of a rider name in `tune/vehicle/customdata/customriders.txt` (`riders { name count … }`: the
 /// slots are the names' counts in order; the race starters are slots 56..69, e.g. `DETstarter02_m` = 62, F-51).
 pub fn rider_slot(customriders: &str, name: &str) -> Option<usize> {
@@ -464,6 +517,33 @@ mod tests {
         // basecolor 128 under modulate2x: 1; a missing basecolor is 255.
         assert_eq!(first_pass_lit_scale("#if PS2\ntexcombine modulate2x\nbasecolor 128 64 0 255\n#endif\n"), Vec3::new(128.0, 64.0, 0.0) / 128.0);
         assert_eq!(first_pass_lit_scale("#if PS2\ntexcombine modulate2x\n#endif\n"), Vec3::splat(255.0 / 128.0));
+    }
+
+    #[test]
+    fn released_starter_uses_the_city_idle_and_leaves_all_views() {
+        use crate::peds::Zone;
+        let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets");
+        if !assets.join("tune/ped").is_dir() { return; }
+        let skin = mc3_assets::skin::Skin::load(assets.join("../engine/riders/rider_62.glb"));
+        for city in ["sd", "atlanta", "detroit", "tokyo"] {
+            for name in ["DETstarter02_m", "SANstarter00_f"] {
+                let mut idle = StarterIdle::load(&assets.join("tune"), city, name, 34).unwrap();
+                if let Ok(skin) = &skin {
+                    assert!(idle.pose(skin).unwrap().iter().all(|m| m.is_finite()));
+                }
+                idle.place(glam::Mat4::from_translation(Vec3::new(10.0, 0.00001, 150.0)),
+                    glam::Mat4::from_translation(Vec3::Y * 0.95535));
+                assert_eq!(idle.position, Vec3::new(10.0, 0.0, 150.0));
+                assert_eq!(idle.rows[2], -Vec3::Z);
+                let near = Zone::new(Vec3::X * 10.0, Vec3::Z);
+                let far = Zone::new(Vec3::X * 500.0, Vec3::Z);
+                assert!(Zone::retains(&[far, near], idle.position));
+                assert!(!Zone::retains(&[far], idle.position));
+                idle.frame = idle.frames.len() - 1;
+                idle.advance();
+                assert_eq!(idle.frame, 1);
+            }
+        }
     }
 
     #[test]

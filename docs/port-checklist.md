@@ -2251,6 +2251,8 @@ values below are interim placeholders that keep the engine runnable; each must b
         at a quarter of its size, the port's flare matches the PS2 halo across r 0..20 (interim GU-179; resolved the
         same day: program 21's RGB halving, the flare at ± w and the inset UVs, within 3..5 levels at r 0..20). The halo now
         matches; what remains of this entry is the frame-buffer glow comparison itself.
+        Rechecked B3 of the Astra handoff against the software GS frame (glow.md). The pre-GU-179
+        disagreement is obsolete. The current r 4 mean is (140, 127, 137), PS2 (136, 124, 135).
         Resolved 2026-12-21 (the chain against the PS2's own buffers, glow.md "GS rounding and the check against the
         PS2"): the same state under the software renderer (`-datapath scratch/pcsx2sw`), saved over PINE with the view
         draw's calls after 0x511C18 (0x511C30..0x511D68) replaced by nops so the frame and the work buffers keep the
@@ -2430,7 +2432,7 @@ values below are interim placeholders that keep the engine runnable; each must b
         21): GU-180 moves the rims' texgen coordinates but resolves none of the choices below; GU-179 touches no rim,
         pedestrian or train draw.
       - Remaining (2026-12-21): AA1 sharp tips and rim-specific evidence (below, shared with
-        GU-126); the pedestrians' FUN_0026C8E0 and mid-session pool reuse; the cutscene actors'
+        GU-126); mid-session pedestrian pool reuse; the cutscene actors'
         passes without `basecolor` (the inherited state). (Resolved 2026-12-21: the body `default_shiny`'s fold, below.)
       - Resolved 2026-12-20: the spin-blur pick and the rim's level (GU-112).
       - Drawn since 2026-12-13: `more_chrome_wheel` over `__specular__` (144 instances: pass 2 lays the 64 × 64 copy,
@@ -2577,14 +2579,15 @@ values below are interim placeholders that keep the engine runnable; each must b
         FUN_0045F350) and 4 / 6 cleared by FUN_0045FA50(…, 0) (FUN_0026C8E0, FUN_0045EC18). Ported (`Ped::light`,
         `peds::rig_point` / `rig_due`, main.rs `sync`); verified by tracing and unit tests, not live. A re-placed actor
         refreshes its rig on first draw via bit 3 even with +0x19A clear (0x45EC94, 0x45ED04,
-        0x45F6EC, 0x460624). See peds.md. Mid-session pool reuse unverified. Remaining: FUN_0026C8E0 (actors handed to the walkers' idle at the scene's end) is not ported. Its caller,
+        0x45F6EC, 0x460624). See peds.md. Mid-session pool reuse unverified. Ported FUN_0026C8E0 for race starters. Its caller,
         traced statically 2026-12-21: it is vt+0x14 of the cutscene singleton (vtable 0x625518 at object +0xC, built by
         FUN_0026C628 → FUN_0026C660, stored at DAT_006163C8; base FUN_003116F0 registers the event factories by name:
         `CAMERA`, `ENTITYANIM`, `ENTITYPOS`, `SETVISIBILITY`, `MODIFYSCENE`, `ENDSCENE`, …), called by FUN_00315138, vt+0xC
         of the `ENDSCENE` event (factory FUN_005BEBF8, vtable 0x628420), which sets the event's +4 and calls its owner's
         vt+0x14. So at a scene's `ENDSCENE` each actor (+0x10 list, count +0x14) gets FUN_0045FA50(actor, 0) and
-        FUN_0045FD20(actor, 4, 0); slot 4 starts idle immediately at rate 1 (peds.md). The engine still hides
-        actors at the end. The lifetime of a released pool entry remains unverified.
+        FUN_0045FD20(actor, 4, 0); slot 4 starts idle immediately at rate 1 (peds.md). The starter remains until
+        outside every player zone's circle 2 (0x469BB8..0x469C6C). The two-pool distinction, animated
+        root and facing are detailed in peds.md. Tests cover the four cities, both groups and split views.
         The cutscene actors (ported 2026-12-13): a `cast.ian`
         actor is a pedestrian instance; its `rider.ppf` body's colour scale is each template's first-pass mem 42
         (`cutscene::first_pass_lit_scale`), a pass without `basecolor` taken at 255 (the state the pass inherits is

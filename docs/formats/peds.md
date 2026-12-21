@@ -244,8 +244,31 @@ At ENDSCENE the listener FUN_0026C8E0 calls FUN_0045FA50(actor, 0), then FUN_004
 FUN_00462C30 looks up that slot on the type's group. A different clip starts immediately, since the last
 argument is zero (FUN_00463420 calls FUN_004633B0, resetting time and clearing the pending clip).
 An already active idle keeps its phase and drops the pending clip (0x45FDC0..C4).
-The port still hides the cast at scene end. The listener does not establish how long a released actor
-survives in the pedestrian pool or which of those idle frames reach the screen.
+Race starters use the dedicated second pool (FUN_00465DB0 calls FUN_0045F778 with 1 at 0x465EC0).
+The cutscene draw saves the world root Z row and translation at +0x12C and +0x138 (0x4606E0..7A8).
+Subtract the local animated root height (FUN_00458C88 writes skeleton +4's translation at 0x458D60..84,
+read at 0x460738..44), then snap heights within 0.0001 of zero to zero. FUN_0045FA50 clears the
+vertical facing component and reverses the vector for type 1 (0x45FB38..68). FUN_0045F990 installs
+that position and facing. Type 1 keeps LOD zero at 0x46038C but now takes the normal frustum test.
+
+FUN_0045E880 calls FUN_00469700, which calls FUN_00469A90 at 0x469724. Its second loop
+(0x469BB8..0x469C6C) walks pool +8, count +0xC, stride 0x1A0.
+Bit 6 skips the test. Otherwise it tests x and z against circle 2 for every view (vt+0x20,
+FUN_005012B8). Only outside all views does it call FUN_0045F720 (0x469C5C), leaving the grid and
+disabling the draw node (0x45F760). No timer, free-list push or spawn-count change. The earlier
+loop handles ordinary walkers. The second update list at root +0xC0 is root +0x98 plus 0x28
+(0x4650E4). It advances the idle after bit 4 clears (0x4609B0, 0x460B54).
+
+The port uses `cutscene::StarterIdle` and `Zone::retains` for the rendered starter cast. It derives the
+root from the final scene sample, including headless runs without intermediate draws. The hardware
+uses the last drawn pose, which may differ if an end event is skipped or the actor was occluded.
+The port retires the renderer model on removal and keeps starter bookkeeping separate from
+walker slots. Mid-session reuse of the game's pool and non-starter cast assets remain separate work.
+
+Headless check with `detroit_dawn_clear`, `--cutscene racestart_13l_puffy_2c_1`,
+`--cutscene-at 0,300,0,0,0,-1 --simulate 955` (isolated above the level). The starter released at
+(-0.500, 300.000, 10.242) and was visible in idle with `--cam 0,301,15,0,0`. With the camera
+500 m farther along X the same actor retired immediately after release.
 
 ### Walking (traced 2026-12-13, X-11)
 

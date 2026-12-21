@@ -155,6 +155,11 @@ instance with FUN_00465DB0; other names take the part before `_` as the body typ
 matrix (+0x0C) at the 12 floats at +0xF0 and poses it with FUN_00458C88(+0x158, skeleton, 1): the fast path's
 rotations from value 3 on and the root position from values 0..2 (FUN_00458FD8). The engine draws the starter's
 `rider.ppf` slot this way (`mc3::cutscene::Cutscene::actors`, `CutsceneActor` in main.rs).
+On ENDSCENE the rendered race starters switch to their city's male or female CAL idle row.
+The group names come from FUN_0045E968. Read `tune/ped/<city>/racestarter_{m,f}ped01.cal`
+and the named ANI1 in `ped/anim`. Each shipped idle loops without transformed or lateral motion.
+The model stays in slot 8 until outside every player's outer pedestrian circle (peds.md,
+FUN_00469A90). An unavailable idle is logged and the actor hidden on release.
 A starter's type is a rider type (traced 2026-12-21, GU-174): FUN_0046B228 builds `racestarter_mped01` / `_fped01`
 (vtable 0x632D68, slot +0x20 FUN_0046A990 → FUN_0046AA18), whose rider branch looks the entity name + `_0` up in the
 formatted rider names (FUN_002CAB68 → the `decal.pck` record of that slot) and keeps the record's model at +0x2C and
