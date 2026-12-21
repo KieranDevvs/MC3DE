@@ -2083,6 +2083,12 @@ values below are interim placeholders that keep the engine runnable; each must b
           hydraulics held is bit 0x8000.
         - The engine-only inputs pass through live while recording and are not in the stream: camera, music, reset
           and the AI driver. A reset used while recording is therefore not replayed and will desync.
+          Traced 2026-12-21: the game has no reset input. Its car resets are all automatic and replay with the
+          simulation: the wreck / wipeout recovery FUN_002C35F8, the stuck watch's drop (0x512474), the lost hookman
+          follow FUN_003E7B08 and the grid return FUN_003E1F88 (camera.md "Reset flash"); the controller record
+          (FUN_0050F2C8, C+0x28 flags) has no reset bit. The R key (`input.rs`, `Controls::reset`, vehicle.rs
+          `Car::update`) is PC-only. Open, Kieran's call: keep it live while recording (the replay then desyncs), or
+          ignore it while the recorder runs.
         - The keyboard drives the replay with POPUP_SELECT as Cross and POPUP_BACK as Triangle. Circle and Square
           are pad-only.
       - Seeds and reload:
