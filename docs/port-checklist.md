@@ -2390,12 +2390,22 @@ values below are interim placeholders that keep the engine runnable; each must b
         alpha `RimInsertCustomA` / 100 (`vinyl::rim_insert_color`, `Material::set_rim_insert`). No shipped carcfg's
         rim uses the template, so no exported car carries it yet.
       - The pedestrians (program 1's skinned entry, ported 2026-12-13: their own rig, FUN_0045FC40, baked into the
-        skinned vertex colour): the rig is sampled at the pedestrian's position, not less the clip's turned root offset
-        (FUN_00463460, the translation FUN_00460350 subtracts unless flag +0x154 bit 6); it is recomputed every frame,
-        where the game refreshes it only when (+0x19A ≠ 0 and LOD ≠ 2) or flag +0x154 bit 3 (+0x19A and the flag's
-        setters not traced), so a pedestrian beyond 14 m keeps its last rig there. The cutscene actors (ported
-        2026-12-13): a `cast.ian` actor is a pedestrian instance, so it takes the same rig and the same interims, at
-        its matrix's translation (bit 6 set); its `rider.ppf` body's colour scale is each template's first-pass mem 42
+        skinned vertex colour). Resolved 2026-12-21 (peds.md "The light rig"): FUN_00460350 samples the rig at the
+        matrix translation less the clip's root offset (FUN_00463460: a Transformed clip's root x, 0, z at int(frame))
+        turned by the matrix rows, skipped for bit 6 (FUN_0045F918), and recomputes it only past the frustum
+        (FUN_00531C20, sphere (x, y + 1, z) r 2) and occluder (FUN_0039E8E0) tests when (+0x19A ≠ 0 and LOD ≠ 2) or
+        +0x154 bit 3, clearing bit 3. +0x19A is the update slice (FUN_00460988, reset 0 by FUN_0045F350); bit 3 is
+        set only by the start FUN_0045F538 (0x45F6EC) and cleared by the draw (0x460630) and FUN_0045F350's clear;
+        bits 4 / 6 / 7 are set by FUN_0045FA50(…, 1) (actors from FUN_00465CD0 / FUN_00465DB0, kept across
+        FUN_0045F350) and 4 / 6 cleared by FUN_0045FA50(…, 0) (FUN_0026C8E0, FUN_0045EC18). Ported (`Ped::light`,
+        `peds::rig_point` / `rig_due`, main.rs `sync`); verified by tracing and unit tests, not live. So a cutscene
+        actor's rig is never refreshed (bit 4 keeps FUN_00460988 off it, bit 3 is never set): it draws under
+        FUN_002A69E0's reset rig (ambient 0.25, slots black), as ported. A starter (FUN_00465DB0) is reset by FUN_0045F778 →
+        FUN_0045F350 (+0x19A = 0, rig reset) before FUN_0045FA50; interim: for other actors (FUN_00465CD0, pool
+        instances 0, 1, … without a reset) +0x19A = 0 and the reset rig are inferred (the session start resets the
+        pool and the free list hands those instances out last); not checked live. Remaining: FUN_0026C8E0 (actors handed to the walkers' idle at the scene's end; caller not
+        traced) is not ported (the engine hides the actors). The cutscene actors (ported 2026-12-13): a `cast.ian`
+        actor is a pedestrian instance; its `rider.ppf` body's colour scale is each template's first-pass mem 42
         (`cutscene::first_pass_lit_scale`), a pass without `basecolor` taken at 255 (the state the pass inherits is
         not traced). The bike riders (traced 2026-12-13: the car draw FUN_002FD818 copies the car's uploaded rig,
         slot 1 × 0.75, ambient × 5 clamped, `lightrig::rider_rig`) are drawn under it for the player's bike (2026-12-14,

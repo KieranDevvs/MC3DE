@@ -83,7 +83,7 @@ table DAT_007085A8 (FUN_005B7528 at startup: 641 entries, sin(i · π / 256)), i
 interpolated by its low 7 bits / 128 (cosine 128 entries on), as rows (cy·cz, sz, −cz·sy), (sx·sy − cx·sz·cy, cx·cz,
 cx·sz·sy + sx·cy), (sx·sz·cy + cx·sy, −sx·cz, cx·cy − sx·sz·sy): Rx · Rz · Ry for row vectors, not the ANI1 posing
 order Rx · Ry · Rz of FUN_00240040. Only the root bone takes a translation (triplet 0). A cutscene-driven
-pedestrian (+0x154 bit 0, FUN_0045F918) is posed from an ANI1-style clip +0x158 by FUN_00458C88 instead.
+pedestrian (+0x154 bit 6, FUN_0045F918) is posed from an ANI1-style clip +0x158 by FUN_00458C88 instead.
 
 ## `.sanim` (21 files, `cutscene/*/cscamera.sanim`)
 

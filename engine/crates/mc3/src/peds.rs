@@ -7,6 +7,8 @@
 use glam::Vec3;
 use mc3_assets::peds::PedPack;
 
+use crate::lightrig::Rig;
+
 /// FUN_00500F18: a view zone's three circles in the view's frame: circle 0 at (0, 0), circles 1 and 2 at
 /// (0, −56.25); radii 60, 150 and 206.25.
 pub const RADII: [f32; 3] = [60.0, 150.0, 206.25];
@@ -393,6 +395,39 @@ pub struct Ped {
     /// walked to before the main `target` again.
     pub detour: Option<Vec3>,
     pub react: React,
+    /// +0x19A: the last update's slice flag (FUN_00464A48 → FUN_00460988), read by the avoidance and the draw.
+    pub slice: bool,
+    /// +0x154 bit 3: set by the start FUN_0045F538 (0x45F6EC), cleared by the draw FUN_00460350 once it refreshes the
+    /// rig (0x460630); nothing else sets it.
+    pub relight: bool,
+    /// The instance's light rig (+0x30..+0xB0), refreshed by FUN_0045FC40 only as `Ped::light` says.
+    pub rig: Rig,
+}
+
+/// FUN_00460350's rig point: the instance matrix's translation less the clip's root offset (FUN_00463460: a
+/// Transformed clip's root x, 0, z at int(frame), else 0) as a row vector through the matrix's rows, so
+/// p − (x · row 0 + z · row 2). A cutscene-driven instance (+0x154 bit 6, FUN_0045F918) takes the translation.
+pub fn rig_point(position: Vec3, rows: [Vec3; 3], offset: Vec3) -> Vec3 {
+    position - (rows[0] * offset.x + rows[2] * offset.z)
+}
+
+/// FUN_00460350 (0x4605F8..0x460630): the drawn instance's rig is recomputed (FUN_0045FC40) when its update slice
+/// flag +0x19A is set and its LOD is not 2, or when +0x154 bit 3 is set; otherwise it keeps the last one.
+pub fn rig_due(slice: bool, lod: u32, relight: bool) -> bool {
+    (slice && lod != 2) || relight
+}
+
+impl Ped {
+    /// The draw's rig for a pedestrian that reaches the rig step (LOD ≤ 2, its sphere (x, y + 1, z) radius 2 in the
+    /// frustum, FUN_00531C20, and not occluded, FUN_0039E8E0): `compute(lod)` (FUN_0045FC40 at the rig point, n =
+    /// 3 − LOD) when `rig_due`, bit 3 then cleared; else the kept rig.
+    pub fn light(&mut self, lod: u32, compute: impl FnOnce(u32) -> Rig) -> Rig {
+        if rig_due(self.slice, lod, self.relight) {
+            self.rig = compute(lod);
+            self.relight = false;
+        }
+        self.rig
+    }
 }
 
 /// FUN_0045FD20(ped, slot, queue): the rates (the walk without `queue` at the scale, a queued walk starting at the
@@ -1074,7 +1109,9 @@ impl Peds {
                         // FUN_0045F990 / FUN_0045F708: at the point, facing nothing, home polygon both current and next.
 
                         kept.react.back = kept.react.back.map(|_| position);
-                        let mut ped = Ped { instance, position, kind: k, look: self.counters.get(k).copied().unwrap_or(0), slot, frame: 0.0, scale: 1.0, polygon: polygon as u16, next: polygon as u16, target: position, facing: Vec3::ZERO, arrive2: ARRIVE2, rate: 1.0, next_rate: 1.0, pending: kept.pending, idle: kept.idle, timer: kept.timer, velocity: Vec3::ZERO, detour: None, react: kept.react };
+                        let mut ped = Ped { instance, position, kind: k, look: self.counters.get(k).copied().unwrap_or(0), slot, frame: 0.0, scale: 1.0, polygon: polygon as u16, next: polygon as u16, target: position, facing: Vec3::ZERO, arrive2: ARRIVE2, rate: 1.0, next_rate: 1.0, pending: kept.pending, idle: kept.idle, timer: kept.timer, velocity: Vec3::ZERO, detour: None, react: kept.react, slice: false, relight: true, rig: Rig::RESET };
+                        // The instance's old rig (+0x30) and +0x19A stay with it, but bit 3 (FUN_0045F538) refreshes the
+                        // rig at its first drawn frame, before the upload, and this update's slice pass writes +0x19A.
                         // FUN_0045F538 → the walker's start FUN_00467850: target = the position, the first steering,
                         // then the facing towards the target.
                         Self::steer(&self.pack, &mut self.counts, &mut ped, true, rand);
@@ -1141,6 +1178,7 @@ impl Peds {
             let mut p = self.peds[i].clone();
             // FUN_00464A48: the entries in the window get +0x19A (the window's start advancing per entry).
             let slice = self.slices.take(i);
+            p.slice = slice;
             // FUN_004607E8 before the move: the LOD the avoidance's gate reads.
             let level = lod(camera, p.position);
             let near = level < 2;
@@ -1574,7 +1612,7 @@ mod tests {
     }
 
     fn walker(position: Vec3, target: Vec3) -> Ped {
-        Ped { instance: 0, position, kind: 0, look: 0, slot: WALK, frame: 3.0, scale: 1.2, polygon: 0, next: 1, target, facing: (target - position).normalize(), arrive2: ARRIVE2, rate: 1.2, next_rate: 1.0, pending: None, idle: false, timer: 0.0, velocity: Vec3::ZERO, detour: None, react: React::default() }
+        Ped { instance: 0, position, kind: 0, look: 0, slot: WALK, frame: 3.0, scale: 1.2, polygon: 0, next: 1, target, facing: (target - position).normalize(), arrive2: ARRIVE2, rate: 1.2, next_rate: 1.0, pending: None, idle: false, timer: 0.0, velocity: Vec3::ZERO, detour: None, react: React::default(), slice: false, relight: false, rig: Rig::RESET }
     }
 
     #[test]
@@ -1664,6 +1702,38 @@ mod tests {
     }
 
     #[test]
+    fn the_rig_point_takes_off_the_turned_root_offset() {
+        // Facing +x: row 0 = (0, 0, −1), row 2 = (1, 0, 0); the offset (x 0.5, z 2) turns to 0.5 · row 0 + 2 · row 2.
+        let rows = rows(Vec3::X);
+        let p = rig_point(Vec3::new(10.0, 1.0, 20.0), rows, Vec3::new(0.5, 0.0, 2.0));
+        assert!((p - Vec3::new(8.0, 1.0, 20.5)).length() < 1e-6, "{p}");
+        // No offset (a clip without Transformed, or a cutscene-driven instance): the translation.
+        assert_eq!(rig_point(Vec3::new(10.0, 1.0, 20.0), rows, Vec3::ZERO), Vec3::new(10.0, 1.0, 20.0));
+    }
+
+    #[test]
+    fn the_rig_refreshes_on_the_slice_short_of_lod_2_or_on_bit_3() {
+        assert!(rig_due(true, 0, false));
+        assert!(!rig_due(true, 2, false));
+        assert!(!rig_due(false, 0, false));
+        assert!(rig_due(false, 2, true));
+        let lit = |l: u32| Rig { ambient: Vec3::splat(l as f32 + 0.5), ..Rig::RESET };
+        let mut p = walker(Vec3::ZERO, Vec3::X);
+        // Just spawned (bit 3) at LOD 2: refreshed once with n = 1, bit 3 cleared.
+        p.relight = true;
+        assert_eq!(p.light(2, lit).ambient, Vec3::splat(2.5));
+        assert!(!p.relight);
+        // Beyond 14 m on its slice: kept.
+        p.slice = true;
+        assert_eq!(p.light(2, |_| unreachable!()).ambient, Vec3::splat(2.5));
+        // Within 14 m off its slice: kept; on it: refreshed.
+        p.slice = false;
+        assert_eq!(p.light(0, |_| unreachable!()).ambient, Vec3::splat(2.5));
+        p.slice = true;
+        assert_eq!(p.light(0, lit).ambient, Vec3::splat(0.5));
+    }
+
+    #[test]
     fn spawn_points_keep_clear_of_grid_objects_in_their_cell() {
         let peds = Peds::new(pack(), 1);
         let at = Vec3::new(105.0, 0.0, 105.0);
@@ -1700,6 +1770,8 @@ mod tests {
         // The type round robin starts at type 1, and each type's look is its counter + 1.
         assert_eq!((peds.peds[0].kind, peds.peds[0].look), (1, 8));
         assert!(peds.peds.iter().all(|p| p.slot == WALK || p.slot == IDLE));
+        // FUN_0045F538 sets +0x154 bit 3, so the first draw refreshes the rig.
+        assert!(peds.peds.iter().all(|p| p.relight));
         // The spawner never raises a polygon's count, so each pass may spawn there again, up to the limit (GU-118).
         assert!(peds.peds.len() as u32 <= peds.limit);
         // Clocks advance by the rate (the scale).

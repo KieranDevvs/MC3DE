@@ -10782,9 +10782,13 @@ impl Game {
     }
 
     fn sync(&mut self, renderer: &mut Renderer, device: &wgpu::Device, queue: &wgpu::Queue, aspect: f32) {
+        // FUN_0039E818: this view's occluders (before the pedestrians' draw FUN_00460350, which tests them).
+        {
+            let (proj, view, eye) = self.camera_matrices(aspect);
+            self.occluder_view = self.occluders.as_ref().map(|o| occlusion::OccluderView::build(o, eye, proj * view)).unwrap_or_default();
+        }
         // The cutscene actors (FUN_00460350 for a cutscene-driven instance): pose from the frame's values
         // (FUN_00458C88, root = values 0..2), placed by the actor's matrix (+0xF0); hidden once the scene ends.
-        let actor_eye = self.camera_matrices(aspect).2;
         for actor in &mut self.cutscene_actors {
             let view = self.cutscene.as_ref().and_then(|cs| cs.actors().into_iter().find(|a| a.name == actor.name).map(|a| (a.values.to_vec(), a.rows, a.position)));
             let id = *actor.model.get_or_insert_with(|| renderer.add_model(device, queue, &actor.scene));
@@ -10793,16 +10797,13 @@ impl Game {
                 continue;
             };
             renderer.set_visible(id, true);
-            // A `cast.ian` actor is a pedestrian instance (FUN_0045E968), cutscene-driven (+0x154 bit 6), so its draw
-            // FUN_00460350 lights it with FUN_0045FC40's rig at the instance matrix's translation (bit 6: no root
-            // offset), n = 3 − LOD, through program 1's skinned entry: min(rig, 1) × the template's mem 42.
-            let rig = match (&self.light_grid, &self.rig_params) {
-                (Some(grid), Some((params, _))) => {
-                    let q = lightrig::RigParams { tweak_constant: 0.1, tweak_radius: 20.0, ..*params };
-                    Some(lightrig::ped_rig(grid, &q, position, peds::lod(actor_eye, position)))
-                }
-                _ => None,
-            };
+            // A `cast.ian` actor is a pedestrian instance (FUN_0045E968), cutscene-driven (+0x154 bit 6, set with bits 4
+            // and 7 by FUN_0045FA50(…, 1) from FUN_00465CD0 / FUN_00465DB0), drawn by FUN_00460350 through program 1's
+            // skinned entry: min(rig, 1) × the template's mem 42. Its rig (+0x30) is never refreshed: FUN_0045FC40 runs
+            // only with +0x19A or +0x154 bit 3, and bit 4 makes FUN_00460988 skip the instance (+0x19A stays the
+            // reset's 0, FUN_0045F350 0x45F500) while bit 3 is set only by the walkers' start FUN_0045F538. So the rig
+            // is FUN_0045F350's reset FUN_002A69E0 (ambient 0.25, the slots black).
+            let rig = self.light_grid.as_ref().map(|_| lightrig::Rig::RESET);
             if let Ok(pose) = actor.skin.pose(&values) {
                 for (mi, mesh) in actor.scene.meshes.iter().enumerate() {
                     for (pi, prim) in mesh.primitives.iter().enumerate() {
@@ -10834,10 +10835,11 @@ impl Game {
         for id in self.stale_ped_models.drain(..) {
             renderer.set_visible(id, false);
         }
-        let camera_eye = self.camera_matrices(aspect).2;
-        if let (Some(p), Some(a)) = (&self.peds, &mut self.ped_assets) {
+        let (ped_proj, ped_view, camera_eye) = self.camera_matrices(aspect);
+        let ped_vp = ped_proj * ped_view;
+        if let (Some(p), Some(a)) = (&mut self.peds, &mut self.ped_assets) {
             let mut used: Vec<Vec<usize>> = a.bodies.iter().map(|l| vec![0; l.len()]).collect();
-            for ped in p.peds.iter().filter(|q| peds::lod(camera_eye, q.position) <= 2) {
+            for ped in p.peds.iter_mut().filter(|q| peds::lod(camera_eye, q.position) <= 2) {
                 let group = p.pack.types.get(ped.kind).map_or(0, |t| usize::from(t.group.starts_with('f')));
                 let Some(clip) = a.clips.get(group).and_then(|g| g.get(ped.slot)).and_then(|c| c.as_ref()) else { continue };
                 let Some(looks) = a.bodies.get_mut(ped.kind) else { continue };
@@ -10867,14 +10869,23 @@ impl Game {
                 let id = body.models[n];
                 renderer.set_visible(id, true);
                 let [x, y, z] = peds::rows(ped.facing);
-                // The pedestrian's own rig (FUN_0045FC40 at its position, n = 3 − LOD; the manager's tweak constant /
-                // radius are 0.1 / 20 after the first player update) and VU program 1's skinned entry (MSCAL 8, vu1.md
-                // "Program 1"): min(rig, 1) × mem 42, `ped.shadert` basecolor 255 under `modulate` = 128 → × 1, the
-                // normal through the first bone. Baked into the skinned vertices' colour (texture × vertex colour).
+                // The pedestrian's own rig and VU program 1's skinned entry (MSCAL 8, vu1.md "Program 1"): min(rig, 1)
+                // × mem 42, `ped.shadert` basecolor 255 under `modulate` = 128 → × 1, the normal through the first
+                // bone. Baked into the skinned vertices' colour (texture × vertex colour). FUN_00460350 reaches the
+                // rig step only when the sphere (x, y + 1, z) radius 2 is in the frustum (FUN_00531C20) and not
+                // occluded (FUN_0039E8E0); there FUN_0045FC40 (n = 3 − LOD; the manager's tweak constant / radius
+                // 0.1 / 20 after the first player update) runs at the position less the turned root offset
+                // (FUN_00463460) when +0x19A is set and the LOD is not 2, or +0x154 bit 3 (`Ped::light`); otherwise
+                // the instance keeps its last rig.
+                let lod = peds::lod(camera_eye, ped.position);
+                let centre = ped.position + Vec3::Y;
+                let reached = sphere_in_frustum(&ped_vp, centre, 2.0) && !self.occluder_view.occluded(centre, 2.0);
                 let rig = match (&self.light_grid, &self.rig_params) {
                     (Some(grid), Some((params, _))) => {
                         let q = lightrig::RigParams { tweak_constant: 0.1, tweak_radius: 20.0, ..*params };
-                        Some(lightrig::ped_rig(grid, &q, ped.position, peds::lod(camera_eye, ped.position)))
+                        let offset = if clip.transformed { Vec3::new(raw[0] as f32, 0.0, raw[2] as f32) * peds::ROOT_SCALE } else { Vec3::ZERO };
+                        let point = peds::rig_point(ped.position, [x, y, z], offset);
+                        Some(if reached { ped.light(lod, |l| lightrig::ped_rig(grid, &q, point, l)) } else { ped.rig })
                     }
                     _ => None,
                 };
@@ -10914,8 +10925,6 @@ impl Game {
         let (proj, view, eye) = self.camera_matrices(aspect);
         self.last_view_proj = Some(proj * view);
         self.last_eye = eye;
-        // FUN_0039E818: this view's occluders.
-        self.occluder_view = self.occluders.as_ref().map(|o| occlusion::OccluderView::build(o, eye, proj * view)).unwrap_or_default();
         if self.layers_dirty {
             renderer.clear_dynamic_layers();
             if let Some((w, h, rgba)) = &self.env_backdrop {

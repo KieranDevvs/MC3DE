@@ -200,6 +200,36 @@ new position) and the fence state +0xC4 (the kind FUN_00467138 found, stored thr
 fence, 4 an alcove; 8 after FUN_0045F350 0x45F514, the refusal 0x4602A0 and the clear 0x461180, which lowers
 DAT_006194A0 when it was 3). Interims: GU-118.
 
+### The light rig (traced 2026-12-21, GU-127)
+
+The draw FUN_00460350 returns for +0x154 bit 5 or a LOD +0xBC above 2 (bit 6, FUN_0045F918, or +0xC0 = 1 force LOD
+0), then needs the sphere (x, y + 1, z) radius 2 (DAT_00667380) at +0x114 in the camera's frustum (FUN_00531C20 on
+DAT_0070E50C; a cutscene-driven instance goes on regardless, undrawn) and not occluded (FUN_0039E8E0). Past those
+tests, without bit 6, it takes FUN_00463460's root offset (a Transformed slot's root x, 0, z at int(frame) through
+FUN_005B7388, else 0), turns it by the matrix rows +0xF0.. as a row vector and subtracts it from the translation: the
+skeleton's world matrix and the rig point. With bit 6 both are the translation. Then FUN_0045FC40 recomputes the rig
+(+0x30) at that point only when (+0x19A ≠ 0 and LOD ≠ 2) or +0x154 bit 3, and clears bit 3; otherwise the uploaded
+rig (DAT_00615D08 = FUN_002AE2F8) is the last one. So a walker beyond 14 m (LOD 2) keeps the rig of its first drawn
+frame or of its last slice within 14 m.
+
+The flags: +0x19A is the update slice ("Update slices"), written only there (0x4609C0) and by FUN_0045F350 (0,
+0x45F500). +0x154 bit 3 is set only by the start FUN_0045F538 (0x45F6EC), so a spawned walker's first drawn frame
+refreshes; it is cleared by the draw (0x460630) and by FUN_0045F350's clear of +0x154. Bits 4, 6 and 7 are set
+together by FUN_0045FA50(inst, 1) (through the mask setter FUN_0045F868), from the cutscene instance makers
+FUN_00465CD0 / FUN_00465DB0 and from FUN_0045F350 itself when bit 6 or 7 was set before its clear, so a cutscene
+instance keeps them; FUN_0045FA50(inst, 0) (from FUN_0026C8E0, which also queues the idle clip on each of its
+entities, and the re-placer FUN_0045EC18) clears 4 and 6 and sets +0x198 = 1. Bit 4 makes FUN_00460988 skip the
+instance, so a cutscene actor's +0x19A stays 0 and bit 3 is never set: its rig is never recomputed and it is drawn
+under FUN_002A69E0's reset rig (from FUN_0045F350: slots (0, −1, 0) black, ambient 0.25). A starter (FUN_00465DB0, the
+pool's second array root +0x68) is reset first (FUN_0045F778 → FUN_0045F350: +0x19A = 0, the reset rig). For the
+other actors that is inferred: FUN_00465CD0 takes pool instances 0, 1, … (root +0x7C + 1 on) without a reset, which
+the session start resets and the free list hands out last.
+
+Ported: `Ped::slice` (+0x19A, set per update), `Ped::relight` (bit 3, set at spawn), `Ped::rig` and `Ped::light`
+(`rig_due`), the point `peds::rig_point`; main.rs `sync` runs the frustum and occluder tests with this frame's
+camera and occluders (now built before the pedestrians) and draws the cutscene actors under `Rig::RESET`.
+FUN_0026C8E0's hand-over is not ported (the engine hides the actors when the scene ends; its caller is not traced).
+
 ### Walking (traced 2026-12-13, X-11)
 
 Each instance's update FUN_00460988 (unless +0x154 & 0x10) runs the LOD FUN_004607E8, the reaction state machine
