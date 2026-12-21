@@ -7,7 +7,7 @@ printable ASCII (most tune files are the game's `name: value` text format).
 | Type | Files | Bytes | Kind | Example | Status |
 |---|---:|---:|---|---|---|
 | `.pck` | 1,639 | 1,274,605,408 | binary | `flash/bg_arcade.pck` | Partial: car packs (`CarDefinition`, `VehiclePhysics`, `VehicleAudio`, `VehicleBound`), city packs (`ModelLoader`, `CityBounds`), part meshes (`PckMesh`), the city ped packs' walk mesh and clips (`mc3_assets::peds`); car-definition.md, city.md, mesh-pck.md, peds.md, anim.md |
-| `.ppf` | 8 | 269,891,584 | binary | `resources/vehicle/brake.ppf` | Decoded: `Archives/PpfPack.cs`, ppf.md; `rider.ppf` models with their shader classes' passes: `Models/RiderModel.cs`, vu1.md "`skinned_fresnel`"; `shared_tex.ppf` slots 17..20 (the novelty heads, slots without named entries found by their model block): `ModelLoader.HeadPart`, cheats.md "DAT_00619D68" |
+| `.ppf` | 8 | 269,891,584 | binary | `resources/vehicle/brake.ppf` | Decoded: `Archives/PpfPack.cs`, ppf.md; `rider.ppf` models with their shader classes' passes: `Models/RiderModel.cs`, vu1.md "`skinned_fresnel`"; `shared_tex.ppf` slots 17..20 (the novelty heads, slots without named entries found by their model block): `ModelLoader.HeadPart`, cheats.md "DAT_00619D68"; `rim.ppf` rim chrome instances' own colours: `CarDefinition.RimOwnColour`, vu1.md "`light_texgen_dc`" |
 | `.dat` | 94 | 93,956,096 | binary | `vp_350z_04.dat` | Decoded: car packages (Dave archives), `Archives/DaveArchive.cs` |
 | `.rac` | 925 | 37,374,047 | text | `tune/race/atlanta/autox/easy/atl_autox_easy_uptown_race01.rac` | Described in race.md |
 | `.anim` | 1,597 | 18,805,692 | binary | `anim/_frame.anim` | Decoded: ANI1 frames, anim.md, `Anim` |

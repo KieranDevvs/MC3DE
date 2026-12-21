@@ -146,6 +146,9 @@ public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnly
     /// FUN_002FC880 writes the carcfg's `RimChromecolor` (car +0x1310) there every frame (FUN_002F7D10), so the engine
     /// replaces the exported class defaults (1, 1, 1, 0.2) with it. Exported as `extras.mc3.rim` (R-13).</summary>
     public IReadOnlySet<string> RimChrome { get; init; } = new HashSet<string>();
+    /// <summary>Cars: rim chrome keys whose shader instance sets its own colour (r, g, b, lift), which its class draw
+    /// uses in place of the car's `RimChromecolor` (CarDefinition.RimOwnColour); exported as `extras.mc3.rimColour` (GU-127).</summary>
+    public IReadOnlyDictionary<string, Vector4> RimOwnColour { get; init; } = new Dictionary<string, Vector4>();
     /// <summary>Cars: the rims' `davin_speed_reflector_insert` keys, whose `basecolor` the class draw FUN_003BD7E0 sets from
     /// `rim_insert_color_r..a` (class defaults (1, 0.1, 0.1, 1), exported): the car update FUN_002FC880 writes the
     /// carcfg's `RimInsertColor` (car +0x1330) there every frame (FUN_002F7D90), so the engine replaces them. Exported
@@ -892,6 +895,9 @@ public sealed class ModelLoader
         // (1, 1, 1, 0.2) go out and the engine puts the car's `RimChromecolor` in (Model.RimChrome). The other templates
         // keep the base path with their own %0 texture by name (the slot's first texture when none matches).
         var rimKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // GU-127: rim chrome keys whose instance sets its own colour (CarDefinition.RimOwnColour), which the class draw
+        // uses instead of the car's `RimChromecolor`; each such key carries its colour (`~own(...)`).
+        var rimOwnKeys = new Dictionary<string, Vector4>(StringComparer.OrdinalIgnoreCase);
         var rimInsertKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         // GU-112: `look` 0 is the level-0 rim (slow and near); 1..3 the level-1 rim with the spin-blur textures `_m` /
         // `_m_b1` / `_m_b2` (FUN_00304278's level, FUN_003BD4E8's pick; vu1.md "Rim level and spin blur").
@@ -1113,16 +1119,25 @@ public sealed class ModelLoader
                 ks.Add(states);
                 rimKeys.Add(key);
             }
+            string OwnTag(int si) => CarDefinition.RimOwnColour(sdata, si) is { } oc
+                ? FormattableString.Invariant($"~own({oc.X:R},{oc.Y:R},{oc.Z:R},{oc.W:R})") : "";
+            void Own(string key, int si)
+            {
+                if (CarDefinition.RimOwnColour(sdata, si) is not { } oc) return;
+                rimKeys.Remove(key);
+                rimOwnKeys[key] = oc;
+            }
             var keys = part.Mesh.Materials.Select((m, k) =>
             {
                 if (m.ShaderIndex >= binds.Count) return part.MaterialTextures[k];
                 var (template, names) = binds[m.ShaderIndex];
                 if (template is "more_chrome_wheel_hi_lod" or "more_chrome_wheel_hi_lod_aa" && names is [var env, ..] && env is "__envmap__" or "__specular__")
                 {
-                    string key = $"colour:{template}#{env}";
+                    string key = $"colour:{template}#{env}" + OwnTag(m.ShaderIndex);
                     slotKeys[key] = [env];
                     texgenKeys[key] = new Vector4(0.8f, 0.5f, 0.5f, 0.2f);
                     Register(key, template, StatesOf(m.ShaderIndex));
+                    Own(key, m.ShaderIndex);
                     if (!_slotTextures.ContainsKey(key))
                     {
                         var c = CarDefinition.PreviewColour(template);
@@ -1140,12 +1155,13 @@ public sealed class ModelLoader
                 if (template == "tex_overlay_chrome_wheel_hi_lod" && names is [var oenv, ..] && oenv is "__envmap__" or "__specular__"
                     && CarDefinition.SecondLayerTextures(sdata, m.ShaderIndex) is [var overlay, ..] && Named(overlay) is { } otex)
                 {
-                    string key = otex + "@tex_overlay#" + oenv;
+                    string key = otex + "@tex_overlay#" + oenv + OwnTag(m.ShaderIndex);
                     _slotTextures[key] = _slotTextures[otex];
                     maskedKeys[key] = new Vector4(0.8f, 0.5f, 0.5f, 0.2f);
                     if (oenv == "__specular__") maskedSpecular.Add(key);
                     rimOverlayKeys.Add(key);
                     Register(key, template, StatesOf(m.ShaderIndex));
+                    Own(key, m.ShaderIndex);
                     return key;
                 }
                 string? own = names is [var first, ..] ? Named(first) : null;
@@ -1181,13 +1197,14 @@ public sealed class ModelLoader
                 {
                     // The class draw FUN_003BE4D0 binds the second layer as pass 2's texture %1: the map or its reduced
                     // copy, through the same program-17 texgen.
-                    string key = own + "@more_chrome_wheel" + (map == "__specular__" ? "#__specular__" : "");
+                    string key = own + "@more_chrome_wheel" + (map == "__specular__" ? "#__specular__" : "") + OwnTag(m.ShaderIndex);
                     _slotTextures[key] = _slotTextures[own];
                     maskedKeys[key] = new Vector4(0.8f, 0.5f, 0.5f, 0.2f);
                     if (map == "__specular__") maskedSpecular.Add(key);
                     // Pass 1 (the base renderer, `colorwrite a`) writes %0's alpha; pass 2 (normal over ALWAYS, rgba)
                     // lays the lit map by it: the masked draw's states, as masked_chrome's.
                     Register(key, template, "3=0,4=1,9=15");
+                    Own(key, m.ShaderIndex);
                     return key;
                 }
                 // The base renderer's lit templates (`wheel_inner`; `wheel_floating_poly` / `single_pass_wheel`, whose
@@ -1568,6 +1585,7 @@ public sealed class ModelLoader
             ShinyTexture = shinyTextureKeys,
             Brakes = brakeKeys,
             RimChrome = rimKeys,
+            RimOwnColour = rimOwnKeys,
             RimInsert = rimInsertKeys,
             MaterialStates = keyStates.Where(kv => kv.Value.Count == 1 && kv.Value.First() is { Length: > 0 })
                 .ToDictionary(kv => kv.Key, kv => (IReadOnlyDictionary<int, int>)kv.Value.First()!.Split(',').Select(e => e.Split('='))

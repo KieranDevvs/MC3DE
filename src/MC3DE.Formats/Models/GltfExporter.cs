@@ -216,6 +216,9 @@ public static class GltfExporter
             // The rims' chrome: the engine puts the car's `RimChromecolor` in for the class defaults (Model.RimChrome).
             if (key is not null && model.RimChrome.Contains(key) && mat["extras"]?["mc3"] is JsonObject rimMc3)
                 rimMc3["rim"] = true;
+            // GU-127: a rim instance's own colour, drawn in place of the car's.
+            if (key is not null && model.RimOwnColour.TryGetValue(key, out var roc) && mat["extras"]?["mc3"] is JsonObject rocMc3)
+                rocMc3["rimColour"] = new JsonArray(roc.X, roc.Y, roc.Z, roc.W);
             // The rims' inserts: the engine puts the car's `RimInsertColor` in for the class defaults (Model.RimInsert).
             if (key is not null && model.RimInsert.Contains(key) && mat["extras"]?["mc3"] is JsonObject insMc3)
                 insMc3["rimInsert"] = true;

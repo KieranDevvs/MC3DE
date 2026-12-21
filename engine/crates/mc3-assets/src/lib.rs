@@ -1108,6 +1108,7 @@ fn material(m: gltf::Material) -> Result<Material> {
     let mut sweep = None;
     let mut rim = false;
     let mut rim_insert = false;
+    let mut rim_own: Option<[f32; 4]> = None;
     let mut brake = None;
     let mut rider = None;
     if let Some(extras) = m.extras() {
@@ -1141,6 +1142,8 @@ fn material(m: gltf::Material) -> Result<Material> {
         sweep = v["mc3"]["sweep"].as_u64().map(|s| s as u8);
         rim = v["mc3"]["rim"].as_bool().unwrap_or(false);
         rim_insert = v["mc3"]["rimInsert"].as_bool().unwrap_or(false);
+        // GU-127: a rim instance with its own colour, which its class draw uses in place of the car's.
+        rim_own = v["mc3"]["rimColour"].as_array().and_then(|a| Some([a.first()?.as_f64()? as f32, a.get(1)?.as_f64()? as f32, a.get(2)?.as_f64()? as f32, a.get(3)?.as_f64()? as f32]));
         brake = match v["mc3"]["brake"].as_str() {
             Some("caliper") => Some(BrakeShader::Caliper),
             Some("rotor") => Some(BrakeShader::Rotor),
@@ -1229,7 +1232,14 @@ fn material(m: gltf::Material) -> Result<Material> {
     // A rider's first pass overwrites the frame (`ps2blend 0 0 As Cs`, 0x0A) or blends (`visor_normal`, 0x44, alpha
     // test always).
     let pass = rider.as_ref().map(|r| if r.blend1 & 0xFF == 0x0A { Pass::Opaque } else { Pass::Translucent });
-    Ok(Material { name: m.name().unwrap_or_default().to_owned(), base, base_color: pbr.base_color_factor(), layer, uv_scroll, tex_matrix: None, slot, states, pass, sweep, cull: false, rim, rim_insert, brake, rider })
+    let mut material = Material { name: m.name().unwrap_or_default().to_owned(), base, base_color: pbr.base_color_factor(), layer, uv_scroll, tex_matrix: None, slot, states, pass, sweep, cull: false, rim, rim_insert, brake, rider };
+    if let Some(c) = rim_own {
+        // Set once with the instance's colour; `rim` stays false so the car's `RimChromecolor` does not replace it.
+        material.rim = true;
+        material.set_rim_chrome(c);
+        material.rim = false;
+    }
+    Ok(material)
 }
 
 fn to_rgba(img: &gltf::image::Data) -> Result<TextureData> {

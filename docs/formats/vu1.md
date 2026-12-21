@@ -442,7 +442,10 @@ The rim classes (template factory FUN_003B3A10, strcmp → vtable; constructor v
 `subtract_chrome_wheel_hi_lod` shares 0x62EB20; `davin_speed_reflector_insert` (0x62EB78), `wheel_floating_poly`
 (0x62EC30) and `default_shiny_rim(_no_alpha)` (0x62F3C0) are their own. The constructors register
 `rim_chrome_color_r/g/b` = 1 and `rim_chrome_color_a` = 0.2 (indices at +0x41..+0x44); five arguments (hi_lod) or six
-(overlay, `more_chrome_wheel`) give the instance its own colour (+0x30..+0x3C, flag byte +0x40). FUN_003BDC50: the base
+(overlay, `more_chrome_wheel`) give the instance its own colour (+0x30..+0x3C, flag byte +0x40; `more_chrome_wheel`
++0x50..+0x5C, flag +0x60), which the draw uses instead of the registered colour (so the car's `RimChromecolor` does not
+reach it): 500 of `rim.ppf`'s rim instances are flagged, 74 with a non-default colour (`CarDefinition.RimOwnColour`,
+exported as `extras.mc3.rimColour`, GU-127). FUN_003BDC50: the base
 setup FUN_003B5F50; lift = `rim_chrome_color_a` (or +0x3C); the ambient re-uploaded as amb + (1 − amb) · lift
 (FUN_002AE1D0); mem 53 = (0.8, 1, 1, 1); `basecolor` = the colour × 255 with alpha 0x80; FUN_002B2158 draws the
 template; then the ambient and `basecolor` 0x80FFFFFF are restored. FUN_003BE4D0 adds DAT_00615E50 = 2 for the draw and

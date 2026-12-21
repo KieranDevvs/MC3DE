@@ -935,6 +935,23 @@ public static class CarDefinition
     }
 
     /// <summary>
+    /// GU-127: a rim chrome instance's own colour (r, g, b, lift), or null when it takes the registered
+    /// `rim_chrome_color_r..a` (the car's `RimChromecolor`). The class draws read a flag byte and, when it is set, four
+    /// floats before it instead of the parameter indices after it: FUN_003BDC50 (`more_chrome_wheel_hi_lod` / `_aa` /
+    /// `tex_overlay_chrome_wheel_hi_lod`, classes 0x19..0x1B) flag +0x40, colour +0x30..+0x3C; FUN_003BE4D0
+    /// (`more_chrome_wheel`, 0x18) flag +0x60, colour +0x50..+0x5C. The template's colour arguments set them.
+    /// </summary>
+    public static System.Numerics.Vector4? RimOwnColour(byte[] data, int index)
+    {
+        if (ShaderTableObjects(data) is not { } table || index < 0 || index >= table.Objects.Count || table.Objects[index] is not int obj
+            || ShaderInstance(data, obj) is not int k || k + 0x64 > data.Length) return null;
+        int at = (data[k + 4] & 0x7F) switch { 0x18 => 0x50, 0x19 or 0x1A or 0x1B => 0x30, _ => -1 };
+        if (at < 0 || data[k + at + 0x10] == 0) return null;
+        return new(BitConverter.ToSingle(data, k + at), BitConverter.ToSingle(data, k + at + 4), BitConverter.ToSingle(data, k + at + 8),
+            BitConverter.ToSingle(data, k + at + 12));
+    }
+
+    /// <summary>
     /// The shader instance a table entry stands for: the entry itself when it names its template (+0x28 →
     /// "*.shadert"), else the first 16-byte-aligned object within 0x100 bytes after it that does (as
     /// <see cref="ReadShaderBindings"/> finds it). Null when none does.

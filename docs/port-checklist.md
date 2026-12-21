@@ -1907,17 +1907,19 @@ values below are interim placeholders that keep the engine runnable; each must b
         alpha is taken as 0x80, as masked_chrome's.
       - `more_chrome_wheel_hi_lod_aa`'s anti-aliasing toggle (FUN_002AD160(1, 1, 0, 0)) is not modelled.
       - The rims take their car's rig, as every car's materials do (each opponent its own since 2026-12-20).
-      - The instances' own colour arguments (+0x30..+0x3C, byte +0x40) are not read (2026-12-21: `rim.ppf` holds
-        773 references to the `more_chrome_wheel` family; the exporter reads a named shader's template name, record
-        +0x28 (`CityMaterials.TemplateName`), but not its argument list, whose offset in the record is not traced,
-        so whether any shipped rim passes five / six arguments is open. A scan of every vehicle `.pck` and
-        `rim.ppf` for 16-byte-aligned objects whose +0x28 names a `*chrome_wheel*` / `shiny_rim` / `davin_speed`
-        template (as `CarDefinition.ShaderInstance` finds instances) finds only two, in `rim.ppf`: a
-        `more_chrome_wheel_hi_lod` with +0x40 = 0 and a `chrome_wheel_hi_lod` whose +0x30..+0x40 are not floats
-        (another layout), so the rim instances are not found this way yet. Cause: `rim.ppf` is a `pf05` container
-        (`Archives/PpfPack.cs`, ppf.md) of many packs, each with its own base address, so the single-base scan
-        misses them; the next step is the same instance search per pack through `PpfPack`); the carcfg's colour replaces the
-        class default on every rim key. Cars without a carcfg keep the default (1, 1, 1, 0.2).
+      - Resolved 2026-12-21: the instances' own colour arguments. The constructor FUN_003BDA28 (class 0x19; 0x1A / 0x1B
+        alike) sets flag +0x40 = 1 and parses arguments [1..4] into +0x30..+0x3C when the template has five or more,
+        else flag 0; FUN_003BE2A8 / FUN_003BE4D0 (`more_chrome_wheel`, 0x18) keep them at +0x50..+0x5C with flag
+        +0x60. The draws FUN_003BDC50 / FUN_003BE4D0 then use the instance's colour and lift and read the registered
+        `rim_chrome_color_r..a` (where FUN_002F7D10 puts the carcfg's `RimChromecolor`) only when the flag is clear. In
+        `rim.ppf` (per slot, through `PpfPack`) 500 instances are flagged, 74 with a colour other than the default
+        (1, 1, 1, 0.2) (e.g. (0.25, 0.25, 0.25, 0.25), (0.62, 0.06, 0.11, 0.2)). Ported: `CarDefinition.RimOwnColour`;
+        the exporter keys each flagged instance with its colour (`~own(...)`, `extras.mc3.rimColour`, not in
+        `Model.RimChrome`) and the engine sets it once at load (`mc3-assets` `rim_own`), so the car's colour reaches
+        only unflagged rims, as in the game (the 350Z's own stock rim is flagged, with the default). Test
+        `Rim_chrome_instances_with_their_own_colour_keep_it`; 94 cars and the rims re-exported, goldens unchanged.
+        Cars without a carcfg keep the class default on unflagged rims. `davin_speed_reflector_insert`'s instance
+        layout differs (its +0x40 is not a flag) and is not read for own colours.
       - The base renderer (VU program 1, vu1.md "Program 1"; ported 2026-12-13 for `wheel_inner`, `wheel_floating_poly`,
         `single_pass_wheel`): its lit colour takes the +128 alpha byte / 255 into the alpha, which the renderer now
         reads from `_DENT`.w (every rim vertex of those templates holds 255, test

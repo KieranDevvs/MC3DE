@@ -411,8 +411,11 @@ public class CarTests(ITestOutputHelper output)
         output.WriteLine($"{overlay} overlay instances ({vertices} vertices), {shiny} shiny");
         Assert.True(overlay > 0 && shiny > 0 && vertices > 0);
         var model = loader.LoadCar("vp_350z_04.dat");
-        string o = model.RimOverlay.Single(k => k.EndsWith("@tex_overlay#__specular__", StringComparison.Ordinal));
-        Assert.Contains(o, model.RimChrome);
+        // The 350Z's overlay instance passes its own colour arguments (GU-127), the class default, so the car's
+        // `RimChromecolor` does not reach it.
+        string o = model.RimOverlay.Single(k => k.Contains("@tex_overlay#__specular__", StringComparison.Ordinal));
+        Assert.DoesNotContain(o, model.RimChrome);
+        Assert.Equal(new System.Numerics.Vector4(1, 1, 1, 0.2f), model.RimOwnColour[o]);
         Assert.Contains(o, model.MaskedSpecular);
         Assert.Equal(new System.Numerics.Vector4(0.8f, 0.5f, 0.5f, 0.2f), model.MaskedChrome[o]);
         Assert.Equal(new System.Numerics.Vector4(255 / 128f, 255 / 128f, 255 / 128f, 1f), model.RigLit[o]);
@@ -457,6 +460,43 @@ public class CarTests(ITestOutputHelper output)
                 }
             }
         Assert.True(vertices > 0);
+    }
+
+    /// <summary>
+    /// GU-127: rim chrome instances that set their own colour (flag +0x40, or +0x60 on `more_chrome_wheel`), which the
+    /// class draws FUN_003BDC50 / FUN_003BE4D0 use in place of the car's `RimChromecolor`: 2026-12-21's count in
+    /// `rim.ppf` was 500 flagged instances, 74 of them not the class default (1, 1, 1, 0.2). Every flagged key is
+    /// exported with its colour and is not one of the car-coloured keys.
+    /// </summary>
+    [GameFact]
+    public void Rim_chrome_instances_with_their_own_colour_keep_it()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        var loader = new ModelLoader(assets);
+        var pack = loader.Ppf("resources/vehicle/rim.ppf");
+        int flagged = 0, coloured = 0, keys = 0;
+        for (int slot = 0; slot < pack.Slots.Count; slot++)
+        {
+            if (ModelLoader.RebasedSlot(pack, slot) is not { } data || CarDefinition.ShaderTableObjects(data) is not { } table) continue;
+            for (int i = 0; i < table.Objects.Count; i++)
+                if (CarDefinition.RimOwnColour(data, i) is { } c)
+                {
+                    flagged++;
+                    if (c != new System.Numerics.Vector4(1, 1, 1, 0.2f)) coloured++;
+                    Assert.InRange(c.W, 0f, 1f);
+                }
+        }
+        var rims = loader.LoadCar("vp_350z_04.dat", rimsOnly: true);
+        foreach (var (key, _) in rims.RimOwnColour)
+        {
+            Assert.DoesNotContain(key, rims.RimChrome);
+            Assert.Contains("~own(", key);
+            keys++;
+        }
+        output.WriteLine($"{flagged} flagged rim instances, {coloured} not the default, {keys} exported keys");
+        Assert.True(flagged > 400);
+        Assert.True(coloured > 50);
+        Assert.True(keys > 0);
     }
 
     /// <summary>
