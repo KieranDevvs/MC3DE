@@ -37,13 +37,23 @@ fn place(scene: &mut Scene, mut library: Scene, only: Option<u8>) -> Result<()> 
     let mut placed = Vec::new();
     for tip in std::mem::take(&mut library.instances) {
         let Some(n) = index(&tip.name).filter(|n| only.is_none_or(|o| o == *n)) else { continue };
+        // FUN_00304278 draws the first outlet's tip with cull 2 (back) and the mirrored second with cull 1 (front);
+        // the engine culls back faces only, so the second draws a copy wound the other way, which keeps the same faces.
         let mesh = kept.len();
-        kept.push(meshes.get(tip.mesh).context("tip mesh")?.clone());
+        let source = meshes.get(tip.mesh).context("tip mesh")?;
+        kept.push(source.clone());
+        let mut flipped = source.clone();
+        for p in &mut flipped.primitives {
+            for t in p.indices.chunks_exact_mut(3) {
+                t.swap(1, 2);
+            }
+        }
+        kept.push(flipped);
         for &(bumper, outlet, bone, ..) in &rig.tips {
             let Some(world) = usize::try_from(bone).ok().and_then(|b| worlds.get(b)) else { continue };
             let mirror = if outlet == 1 { Mat4::from_scale(Vec3::new(-1.0, 1.0, 1.0)) } else { Mat4::IDENTITY };
             placed.push(Instance {
-                mesh,
+                mesh: mesh + usize::from(outlet == 1),
                 transform: *world * mirror * tip.transform,
                 parts: vec![(OUTLET.into(), bumper), ("ExhaustRear".into(), n)],
                 bone: Some(bone as u16),
@@ -77,13 +87,20 @@ mod tests {
         mount(&mut one, &dir, Some(5)).unwrap();
         let tips: Vec<_> = one.instances.iter().filter(|i| is_tip(&i.name)).collect();
         assert_eq!(tips.len(), car.bone_rig.as_ref().unwrap().tips.len());
-        assert_eq!(one.meshes.len(), car.meshes.len() + 1);
+        assert_eq!(one.meshes.len(), car.meshes.len() + 2);
         for t in &tips {
             let outlet = t.bone.unwrap() as usize;
             let name = one.exhaust_bones.iter().find(|(n, b)| **b == outlet && n.contains("_exhaust")).unwrap().0;
             let bumper = t.parts[0].1;
             assert!(name.starts_with(&format!("b{bumper}_")), "{name}");
             assert_eq!(t.transform.determinant() < 0.0, name.ends_with('1'));
+            // The mirrored copy draws the reversed winding (cull 1 there, back culling here).
+            let first = |m: usize| one.meshes[m].primitives[0].indices[..3].to_vec();
+            let base = tips.iter().find(|u| u.transform.determinant() > 0.0).unwrap().mesh;
+            if t.transform.determinant() < 0.0 {
+                let (a, b) = (first(base), first(t.mesh));
+                assert_eq!(b, vec![a[0], a[2], a[1]]);
+            }
         }
         let mut all = car.clone();
         mount(&mut all, &dir, None).unwrap();

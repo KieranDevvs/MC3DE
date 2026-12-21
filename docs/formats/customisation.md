@@ -902,7 +902,9 @@ The front window, other cars and a race were not checked live, and nothing was c
 `resources/vehicle/exhaust.ppf` holds 64 one-mesh models in the order of the `customexhausts` names. FUN_002FC838
 (0x2FD0B0) puts entry car +0x11E4 (`ExhaustRear`) into model object +0xD4, and the parts draw FUN_00304278 draws it
 before the wheels, only while car +0x11EC (`UseSideExhaust`) is 0. It stands at the two bones +0x2E94 + 8 · rear
-bumper, entry −1 drawing nothing. The second copy's x row is negated, a mirrored tip.
+bumper, entry −1 drawing nothing. The second copy's x row is negated, a mirrored tip. Cull: 2 (back) for the first
+copy and 1 (front) for the mirrored one (traced 2026-12-21), so both show their outer faces; the engine draws the
+second as a winding-reversed copy with back faces culled.
 
 - Materials: `chrome` and `black_matte`, with `aa_chrome` on 29 and 33. Tip 61's chrome binds `__specular__`.
 - Colour: FUN_00302A68 looks up the tip's own `chrome_color_r..a` slots, and FUN_002F7E10 writes `ExhaustChromeColor`

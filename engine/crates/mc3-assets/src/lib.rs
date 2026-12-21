@@ -846,11 +846,12 @@ impl Scene {
     /// `pass` (R-08).
     pub fn resolve_material_states(&mut self, base: gs::RenderState) {
         // The wheel parts (tyre, rim, brake): the parts draw FUN_00304278 sets cull 2 before each, by its eleventh
-        // argument, which its only caller FUN_002FD818 passes as 1 (0x2FE700).
+        // argument, which its only caller FUN_002FD818 passes as 1 (0x2FE700); and the rear exhaust tips (cull 2, the
+        // mirrored copy 1, which `exhaust_tips` draws reversed).
         let wheel: std::collections::HashSet<usize> = self
             .instances
             .iter()
-            .filter(|i| is_wheel_part(&i.name))
+            .filter(|i| is_culled_part(&i.name))
             .flat_map(|i| self.meshes[i.mesh].primitives.iter().map(|p| p.material))
             .collect();
         for (k, m) in self.materials.iter_mut().enumerate() {
@@ -862,9 +863,9 @@ impl Scene {
     }
 }
 
-/// A wheel part's instance: a tyre, rim or brake library model (`tire.ppf#`, `rim.ppf#`, `brake.ppf#`).
-pub fn is_wheel_part(name: &str) -> bool {
-    ["tire.ppf#", "rim.ppf#", "brake.ppf#"].iter().any(|k| name.contains(k))
+/// An instance FUN_00304278 draws culled: a tyre, rim, brake or rear exhaust tip library model.
+pub fn is_culled_part(name: &str) -> bool {
+    ["tire.ppf#", "rim.ppf#", "brake.ppf#", "exhaust.ppf#"].iter().any(|k| name.contains(k))
 }
 
 fn collect_instances(node: &gltf::Node, parent: Mat4, out: &mut Vec<Instance>) {
