@@ -129,18 +129,13 @@ writer. Recommendation at the end.
    (+0x12E4) stays player 1's and is 0 with two players (the reset reads it only with one local player). Verified by
    the unit test `each_local_player_keeps_its_own_splits` and a two-player autocross render (both HUDs show the lap
    times and target).
-9. **Replay with two players** (format traced and ported with X-22: 31-byte packets, every local player's controls
-   written after player 1's, `replay::packet_size`). Open, found 2026-12-21: the two-player replay desyncs. `mc3
-   atlanta_midnight_clear --car vp_350z_04 --players 2 --race <atl_autox_easy_uptown_race01.rac> --replay-check 600
-   --throttle 1 --mute` reports a desync at frame 179 (player 1's y 0.6223892 recorded, 0.62238944 replayed: one ulp)
-   and the stream not at its end; the same run with one player has no desync and ends the stream. Same with or
-   without `--local-car`. Narrowed 2026-12-21 with `MC3_REPLAY_TRACE` (bodies compared per frame): both
-   loads end on the same seeds; the shared seed differs from frame 0 in one- and two-player runs alike (the
-   director's reset draws only in playback, harmless). With the director given a private seed the only difference
-   is player 1's chassis (body 0) linear velocity at frame 178, by about 3e-9 m/s while it is still held on the start
-   line; no other body differs. So some non-body state that player 2's presence feeds into player 1's car step
-   differs between the recording and the replay's reset (candidates: the replay reset's handling of the local
-   racers' car simulation state, or a per-frame value computed from all cars, such as the slipstream).
+9. ~~Replay with two players~~ (done 2026-12-21). Format traced and ported with X-22: 31-byte packets, every local
+   player's controls written after player 1's (`replay::packet_size`). The desync found on 2026-12-21 (player 1's
+   held chassis off by ~3e-9 m/s at frame 178, traced with `MC3_REPLAY_TRACE`) was the pre-race skip: the port
+   skipped it with two local players only while not replaying, but the game's FUN_003ED320 has no replay test
+   (0x3ED3C4: FUN_004B7138 ≥ 2 → FUN_003ED2A8), so the recording skipped and the replay did not. The pad's own skip
+   stays live-only. Verified with `--replay-check 1200`: one player, two players, two players with `--local-car`, in
+   autocross and capture the flag: no desync and the stream ends.
 10. Players 3 / 4: unreachable on the disc (FUN_0034C870 asserts, anchor files only for 1 / 2). `--players 3/4`
     stays a debug option; no task.
 

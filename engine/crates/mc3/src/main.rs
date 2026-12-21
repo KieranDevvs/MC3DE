@@ -7770,8 +7770,10 @@ impl Game {
         // The pre-race's skip (FUN_003ED320 → FUN_003ED2A8): triangle or start, and always with two or more local
         // players: the timer to the end, the pre-race camera to its last frame, the cutscene to its next bookmark and
         // the speech stopped. (FUN_00402390 moves the racers along a `PreRacePath`, which no shipped race has.)
-        if let Some((_, clock)) = self.race.as_mut().filter(|(_, c)| c.state == 2 && !self.replaying) {
-            if controls.skip || !self.local_controls.is_empty() {
+        // The two-player skip has no replay test (FUN_003ED320 0x3ED3C4: FUN_004B7138 ≥ 2), so a two-player replay's
+        // pre-race is skipped as its recording's was; the pad's skip is live input, the replay's own in playback.
+        if let Some((_, clock)) = self.race.as_mut().filter(|(_, c)| c.state == 2) {
+            if (controls.skip && !self.replaying) || !self.local_controls.is_empty() {
                 if clock.timer < clock.pre_race {
                     log::info!("race: pre-race skipped");
                 }

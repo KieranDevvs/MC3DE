@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 406 / 431 items checked (94%)**
+**Progress: 407 / 431 items checked (94%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -6142,7 +6142,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 
 ## 16. Multiplayer (`M`)
  (the rear-view mirror option +0x298, the `rear_mirror` setting, GU-62)
-- [ ] M-01 Local split-screen (2 players), all supported modes (partial 2026-12-07: open 2026-12-08: the racers' world icons are one set for every view, player 0's (race.md "World icons"); `--players N` (session +0x50)
+- [x] M-01 Local split-screen (2 players), all supported modes (partial 2026-12-07: open 2026-12-08: the racers' world icons are one set for every view, player 0's (race.md "World icons"); `--players N` (session +0x50)
       starts players 2..N on FUN_003DC558's start grid (race.md "Reset points": two columns 2.5 m apart, rows 6 m
       back, player 1 moved too). Each extra player is a racer in the race (`OpponentCar::local`): the player's car
       model, paint and tune, its pad's controls through the player's car path (start line, checkpoints, hydraulics,
@@ -6166,8 +6166,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (FUN_004B6BD8's copy, `local_car`; GU-175 resolved); autocross keeps each local player's splits and delta
       (FUN_003F26C8, `Autocross::others`); each view draws its own world icons (FUN_003DB3E8 per view); any local player's start pauses and only that player's resumes (FUN_003EA310, +0x220;
       every pad moves the menus, GU-177); player 2 has its own pad map (options +0x140, `pad2_bindings`) and press
-      edges, and the in-race controls screen edits the pausing player's. Open (multiplayer.md "Gaps"): the
-      two-player replays (2026-12-07: each has its own camFX, the player update's
+      edges, and the in-race controls screen edits the pausing player's. Closed 2026-12-21: every gap in multiplayer.md is done; the last, two-player
+      replays, desynced because the pre-race skip was not taken in the replay (FUN_003ED320 0x3ED3C4 has no replay
+      test), verified by `--replay-check 1200` in autocross and capture the flag. A second physical pad was not
+      driven; pad n is the same gilrs path as pad 1 by index. (2026-12-07: each has its own camFX, the player update's
       DrivingRumble from its speed, its slipstream fire's Shake, applied to its camera or its transition view; no player activates a special ability in
       split-screen — 0x513BE8 takes the IN_ZONE press only when DAT_00619B10 +0x50 is 1 — and the look-back and
       ability time warpers are disabled with several players (FUN_0051C150's enabled flag), as now ported;
