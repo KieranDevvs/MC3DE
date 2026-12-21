@@ -1979,7 +1979,9 @@ values below are interim placeholders that keep the engine runnable; each must b
         a car by sweep first), with instances of one mesh batched together rather than in the city draw lists'
         object order, and every car's glass after every car's body.
       - Cars: the wheel models (tyre, rim, caliper: no sweep) draw unculled and batched by mesh before the body,
-        not wheel by wheel through the sweeps with FUN_00304278's cull 2 / 0 (by its eleventh argument, untraced);
+        not wheel by wheel through the sweeps with FUN_00304278's cull 2 (traced 2026-12-21: its eleventh argument is the
+        constant 1 from FUN_002FD818 at 0x2FE700, so cull 2 always; the same flag skips a wheel's rim and caliper when
+        its x row faces away from the camera, vu1.md "Rim level and spin blur"; neither ported);
         the model +0xD4, drawn first, is the rear exhaust tip (drawn since 2026-12-20, with the same gap). A multi-pass template (no exported states)
         draws culled in the default pass whatever its passes' own `cull` (only `sprocket`, a bike template, sets one).
       - Cars: a material key whose shader instances disagree, or that mixes single- and multi-pass templates, keeps

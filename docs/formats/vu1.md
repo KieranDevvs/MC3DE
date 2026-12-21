@@ -442,7 +442,13 @@ FUN_003BD390 from the base name with three suffix strings) for i = 0 when `rimSp
 (FUN_003B1D88 → FUN_002A7EF8 → FUN_002A7DC0) is the lodgroup level. Per wheel, with a = |spin per frame| (the wheel's
 0x10-byte pose record +0xC) and d the distance from the camera to the wheel: level 0 when a ≤ 0.3926991 (π / 8) and
 d ≤ R, else 1; R = 7 + 7 · (D − 0.305) / 0.406 m, D = car +0x12D8 × FUN_002CA708(car, 0). (Within R the code also asks
-for 2 when d² > 2R², which cannot hold, and tests for 3, which nothing sets: levels 0 and 1 only.) The tyre and the
+for 2 when d² > 2R², which cannot hold: levels 0 and 1 for the rim.) Corrected 2026-12-21: 3 is set, as a skip, not a
+level: with the hub point P (the wheel position plus an offset along the wheel's frame) and v = normalise(P − camera),
+when v · the wheel matrix's x row (`pfVar8[0..2]`) < −0.05 the value is 1, or 3 when FUN_00304278's eleventh argument
+is set, and with 3 the rim (+0xCC) and the caliper (+0xD0) are not drawn at all; the tyre always is. The only caller
+(FUN_002FD818, 0x2FE700 → 440(sp) → 16(sp)) passes the constant 1, which also selects cull 2 for every wheel part
+(DAT_70000060 = 2; 0 would draw them unculled). Which wheel side the skip hides depends on the x row's direction per
+wheel (not traced; inferred: the side facing away from the camera). Not ported. The tyre and the
 caliper always ask for level 0. FUN_003033A0 writes a into the rim's, tyre's and caliper's `rimSpeed`.
 The blur pick FUN_003BD4E8 belongs to `more_chrome_wheel`, `single_pass_wheel` and `wheel_floating_poly`. The packs
 store it resolved: instance +0x38 / +0x3C / +0x40 the `_m` / `_m_b1` / `_m_b2` textures, +0x44 / +0x48 the thresholds
