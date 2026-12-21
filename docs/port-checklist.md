@@ -1996,6 +1996,12 @@ values below are interim placeholders that keep the engine runnable; each must b
         try: a GS dump of this frame (PCSX2's GS debugger) to read the hat's draw directly. Blocked like pad input:
         PCSX2 2.8.2 has no command-line GS dump (`-help`: no such switch), only the hotkey / menu, which needs window
         input this setup cannot send (the computer-use grant cannot name the portable PCSX2; PINE has no such call).
+        Another route tried 2026-12-21: the save state's own GS.bin (zstd; Windows' tar extracts it: a 509-byte header
+        and the 4 MB local memory) should hold the frame. Under the hardware renderer it does not: the display buffer
+        (FBP 0) is all zero and the draw buffer (FBP 64, from 0x80000) one flat (22, 20, 21), the frame staying on the
+        GPU. A state saved under PCSX2's software renderer would carry the real buffers (and so the PS2's own pixel
+        values, free of PCSX2's output path); switching the renderer is a change to the user's PCSX2 settings, so it
+        waits for the user.
       - The same matched frame shows the player's Jetta from behind: PCSX2's paint reads brighter and redder (boot
         lid (50, 44, 43) vs the port's (35, 32, 32); rear panel (47, 21, 21) vs (29, 15, 15)) with its camera a little
         closer. Not a fair paint check yet: the port loaded the stock `vp_jetta_03`, while the state's car may carry
