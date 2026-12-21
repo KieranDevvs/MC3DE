@@ -1065,11 +1065,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       `frame_from`); the sites with the scale written in take the factor directly: `car_window`'s pass 2 (compiled 1),
       `colored_glass`'s pass 2, the emissive lights' pass 2 and carpaint's pass 1 (its first layer, compiled 1). Test
       `fov_scaled_classes_are_named_by_their_template`; goldens within tolerance, the car scenes moving by up to 0.8 % of
-      pixels on the car's reflections. Carbon fibre's passes 2 / 3 too (2026-12-21; inference: the instance's only
+      pixels on the car's reflections. The chrome vinyl (`Renderer::set_decal_color`'s 0.5) is
+      right as it is: it is `car_decal`'s (`Material::is_decal`), whose class draw FUN_003BACE0 makes no call.
+      Carbon fibre's passes 2 / 3 too (2026-12-21; inference: the instance's only
       texture-matrix record is +0x1C, compiled 0.5, the scale those passes cite; the golden cars carry no carbon, so the
       images are unchanged). Still at the compiled scale: carpaint's pass 3 (its layer has no record in the scan; which
-      matrix it reads is not traced), the vinyl chrome
-      (`Renderer::set_decal_color`'s fixed 0.5), and `tire` (lod 0.5; the engine draws no tyre texgen pass). Not yet ported: the engine's car texgen
+      matrix it reads is not traced) and `tire` (lod 0.5; the engine draws no tyre texgen pass). Not yet ported: the engine's car texgen
       passes (scene.wgsl `texgen.y`, the 0.5 literals of the masked / chrome / rubber / glass paths, carpaint's 1) keep
       the compiled scale.
 - [x] GU-172 Car shaders' undrawn second passes (R-11; opened 2026-12-20, found while closing GU-12). The engine
