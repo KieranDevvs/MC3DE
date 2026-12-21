@@ -2145,9 +2145,16 @@ values below are interim placeholders that keep the engine runnable; each must b
           modes 4 / 5, else 0; 0x50A534) and its reset (0x51EA24: 0 in state 3). No reader was found (not in the
           turbo's own functions FUN_002E08B0 / 0B20 / 0CA8 / 12D8 / 12F0 / 14D0 / 1560, nor through any car +0x184
           load), so it has no effect to port. (The director's car flag FUN_00263588 is another bit: +0x0C bit 0.)
-        - The level queries are Rapier's (`ReplayLevel`), the player chassis skipped where the game skips the car:
-          the game's object lists and type masks (0x110C, 0x500, 0x100) are not modelled, so traffic and opponent
-          bodies count in every test. A sphere hit's push-out uses the deepest contact.
+        - The level queries are Rapier's (`ReplayLevel`), the player chassis skipped where the game skips the car.
+          (Resolved 2026-12-21: the object lists and type masks are modelled, `ReplayLevel::seen`. The probe mask
+          DAT_0061B1A8 = 0x110C on the lists DAT_0061B1AC = 0xB serves the sweeps FUN_0050A9F8 / FUN_0050AA30, the
+          finish shot FUN_0051DD38 and the embed test FUN_0051E540: the city, the static props over 1 m (0x910), the
+          racers (8 / 4) and the physical traffic (0x1280; not a hitched 18-wheeler, typed 1, nor a static car, in the
+          inactive list). The visibility segments FUN_0051EAB8 (0x500, lists 5): the city, the 0x910 props and the
+          movable props at rest (0x400). The orbit's clear test FUN_00520438 (0x100, lists 9, 0x5204DC): the city and
+          the 0x910 props. The sweeps now meet the racers, which the old `exclude_dynamic` sweep missed.) Remaining:
+          the crash ragdoll (an active instance) counts in none, as its type flags are not traced; nothing is put in
+          the state-3 list (bit 3). A sphere hit's push-out uses the deepest contact.
         - (Resolved 2026-12-20: while the replay is paused the world step DAT_00618E20 keeps its last value, since
           App_UpdateWorld skips FUN_00433440 when the pause manager's +9 is set (0x1A37BC); the director now reads it
           so, where the port took 0, so the occluded time runs on while an orbit is paused.)

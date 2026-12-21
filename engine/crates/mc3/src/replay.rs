@@ -852,13 +852,24 @@ impl CarView {
 }
 
 /// The level's queries the director makes (DAT_00619EEC +0x18), the player car excluded where the game passes it.
+/// Each meets the objects whose type flags meet its mask, in the object lists it names (list i is bit i: 0 static,
+/// 1 active, 2 inactive, 3 the state-3 records).
 pub trait Scene {
-    /// vt+0x68: a sphere's deepest overlap (the normal out of the surface, the depth), if any.
+    /// vt+0x68 with the probe mask DAT_0061B1A8 = 0x110C on the lists DAT_0061B1AC = 0xB (the camera's embed test
+    /// FUN_0051E540, the finish shot FUN_0051DD38): a sphere's deepest overlap (the normal out of the surface, the
+    /// depth), if any.
     fn sphere(&self, centre: Vec3, radius: f32, skip_car: bool) -> Option<(Vec3, f32)>;
-    /// vt+0x6C: a swept sphere from `from` to `to`; the fraction of the move at the first hit.
+    /// vt+0x6C with the same mask and lists (FUN_0050A9F8 / FUN_0050AA30): a swept sphere from `from` to `to`; the
+    /// fraction of the move at the first hit.
     fn sweep(&self, radius: f32, from: Vec3, to: Vec3) -> Option<f32>;
-    /// vt+0x60: whether the segment hits anything.
+    /// vt+0x60 with mask 0x500 on the lists 5 (the visibility test FUN_0051EAB8, the car skipped): whether the
+    /// segment hits anything.
     fn segment(&self, from: Vec3, to: Vec3) -> bool;
+    /// vt+0x68 with mask 0x100 on the lists 9, the car skipped (the orbit's clear test FUN_00520438, 0x5204DC):
+    /// whether the sphere overlaps anything.
+    fn fixed_sphere(&self, centre: Vec3, radius: f32) -> bool {
+        self.sphere(centre, radius, true).is_some()
+    }
 }
 
 /// One director call's inputs.
@@ -1645,7 +1656,7 @@ impl Director {
             let mut r = None;
             let mut k = 12;
             while k < 0x33 {
-                if f.scene.sphere(c, k as f32, true).is_some() {
+                if f.scene.fixed_sphere(c, k as f32) {
                     break;
                 }
                 r = Some(k as f32);

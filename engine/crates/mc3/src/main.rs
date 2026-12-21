@@ -192,18 +192,52 @@ const PROP_RANK: u32 = 0x10000;
 struct ReplayLevel<'a> {
     world: &'a World,
     car: rapier3d::prelude::RigidBodyHandle,
+    /// Every traffic body (the traffic's colliders share the props' groups).
+    traffic: std::collections::HashSet<rapier3d::prelude::RigidBodyHandle>,
+    /// The physical traffic cars typed 0x1000 (all pools' packed 0x1280; a hitched 18-wheeler is typed 1).
+    traffic_probe: std::collections::HashSet<rapier3d::prelude::RigidBodyHandle>,
+}
+
+impl ReplayLevel<'_> {
+    /// The objects a director test meets, by the type flags and lists (`replay::Scene`): the city (0x900, static), a
+    /// static prop longer than 1 m across the ground (0x910, static; a smaller one is 0x810), the racers (8 / 4,
+    /// active), the physical traffic (0x1280, active; a static one is in the inactive list), and a movable prop at
+    /// rest (0x402 / 0x400, inactive; awake or frozen it is an active record).
+    fn seen(&self, c: &rapier3d::prelude::Collider, mask: u32, lists: u32) -> bool {
+        use vehicle::{GROUP_CAMERA, GROUP_CAR, GROUP_CITY, GROUP_GHOST, GROUP_PROP, GROUP_STATIC_PROP};
+        let g = c.collision_groups().memberships;
+        let body = c.parent();
+        let traffic = body.is_some_and(|b| self.traffic.contains(&b));
+        let (flags, list) = if g.intersects(GROUP_CITY) {
+            (0x900, 0)
+        } else if traffic {
+            if body.is_some_and(|b| self.traffic_probe.contains(&b)) { (0x1280, 1) } else { return false }
+        } else if g.contains(GROUP_STATIC_PROP) {
+            (if g.contains(GROUP_CAMERA) { 0x910 } else { 0x810 }, 0)
+        } else if g.intersects(GROUP_CAR | GROUP_GHOST) {
+            (0xC, 1)
+        } else if g.intersects(GROUP_PROP) && !g.intersects(props::GROUP_ACTIVE) {
+            (0x400, 2)
+        } else {
+            return false;
+        };
+        flags & mask != 0 && lists & (1 << list) != 0
+    }
 }
 
 impl replay::Scene for ReplayLevel<'_> {
     fn sphere(&self, centre: Vec3, radius: f32, skip_car: bool) -> Option<(Vec3, f32)> {
         let skip = if skip_car { self.car } else { rapier3d::prelude::RigidBodyHandle::invalid() };
-        self.world.sphere_hit(centre, radius, skip).then(|| self.world.sphere_contact(centre, radius, skip).unwrap_or((Vec3::Y, 0.0)))
+        self.world.director_sphere(centre, radius, skip, &|c| self.seen(c, 0x110C, 0xB))
     }
     fn sweep(&self, radius: f32, from: Vec3, to: Vec3) -> Option<f32> {
-        self.world.sweep_sphere(from, to - from, radius, self.car)
+        self.world.director_sweep(from, to - from, radius, self.car, &|c| self.seen(c, 0x110C, 0xB))
     }
     fn segment(&self, from: Vec3, to: Vec3) -> bool {
-        self.world.segment_hit(from, to, self.car)
+        self.world.director_segment(from, to, self.car, &|c| self.seen(c, 0x500, 0x5))
+    }
+    fn fixed_sphere(&self, centre: Vec3, radius: f32) -> bool {
+        self.world.director_sphere(centre, radius, self.car, &|c| self.seen(c, 0x100, 0x9)).is_some()
     }
 }
 
@@ -7513,7 +7547,8 @@ impl Game {
     /// `rand()`.
     fn replay_director(&mut self, paused: bool, act: impl FnOnce(&mut replay::Director, &replay::Frame, &mut dyn FnMut() -> u32)) {
         let (Some(r), Some(w), Some(car)) = (self.replay.as_mut(), &self.world, &self.car) else { return };
-        let level = ReplayLevel { world: w, car: car.chassis };
+        let (traffic, traffic_probe) = self.traffic_bodies.as_ref().map_or_else(Default::default, |b| (b.handles().into_iter().collect(), b.active_typed(0x1000).into_iter().collect()));
+        let level = ReplayLevel { world: w, car: car.chassis, traffic, traffic_probe };
         let (race_state, clock, race_type) = self.race.as_ref().map_or((0, 0.0, 0), |(p, c)| (c.state as i32, c.time, p.race_type));
         let f = replay::Frame { car: replay_car(w, car), scene: &level, graph: self.ai_graph.as_ref(), step: self.step, paused, race_state, clock, race_type };
         let mut rand = sound::GameRand::shared();

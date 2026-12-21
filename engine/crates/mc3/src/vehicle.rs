@@ -464,14 +464,6 @@ impl World {
         i as u128 + 1
     }
 
-    /// Sphere sweep for the chase camera's collision: the fraction of `motion` at the first hit, ignoring `skip`.
-    pub fn sweep_sphere(&self, origin: Vec3, motion: Vec3, radius: f32, skip: RigidBodyHandle) -> Option<f32> {
-        let filter = QueryFilter::exclude_dynamic().exclude_rigid_body(skip);
-        let ball = rapier3d::parry::shape::Ball::new(radius);
-        let options = rapier3d::parry::query::ShapeCastOptions { max_time_of_impact: 1.0, stop_at_penetration: true, ..Default::default() };
-        self.physics.cast_shape(&Pose::from_translation(origin), motion, &ball, options, filter).map(|(_, hit)| hit.time_of_impact)
-    }
-
     /// A player camera's sphere test (vt+0x68): (normal, depth).
     pub fn camera_sphere(&self, centre: Vec3, radius: f32, skip: RigidBodyHandle, fixed: bool) -> Option<(Vec3, f32)> {
         self.sphere_contact_in(centre, radius, camera_filter(skip, fixed), &|c| !fixed || camera_fixed(c))
@@ -505,16 +497,24 @@ impl World {
         [first(GROUP_CITY | GROUP_STATIC_PROP, &any), first(GROUP_CAMERA, &not_static), first(GROUP_CAR, &any), first(GROUP_STATIC_PROP, &any)]
     }
 
-    /// Whether a sphere overlaps anything but `skip` (the replay director's query).
-    pub fn sphere_hit(&self, centre: Vec3, radius: f32, skip: RigidBodyHandle) -> bool {
-        let filter = QueryFilter::default().exclude_rigid_body(skip);
-        let ball = rapier3d::parry::shape::Ball::new(radius);
-        self.physics.intersect_shape(Pose::from_translation(centre), &ball, filter).next().is_some()
+    /// The replay director's sphere test (vt+0x68) over the colliders `seen` passes: (normal, depth).
+    pub fn director_sphere(&self, centre: Vec3, radius: f32, skip: RigidBodyHandle, seen: &dyn Fn(&Collider) -> bool) -> Option<(Vec3, f32)> {
+        self.sphere_contact_in(centre, radius, QueryFilter::default().exclude_rigid_body(skip), seen)
     }
 
-    /// Whether the segment `from` → `to` hits anything but `skip` (the replay director's query).
-    pub fn segment_hit(&self, from: Vec3, to: Vec3, skip: RigidBodyHandle) -> bool {
-        let filter = QueryFilter::default().exclude_rigid_body(skip);
+    /// The replay director's swept sphere (vt+0x6C) over the colliders `seen` passes: the fraction at the first hit.
+    pub fn director_sweep(&self, origin: Vec3, motion: Vec3, radius: f32, skip: RigidBodyHandle, seen: &dyn Fn(&Collider) -> bool) -> Option<f32> {
+        let pick = |_: ColliderHandle, c: &Collider| seen(c);
+        let filter = QueryFilter::default().exclude_rigid_body(skip).predicate(&pick);
+        let ball = rapier3d::parry::shape::Ball::new(radius);
+        let options = rapier3d::parry::query::ShapeCastOptions { max_time_of_impact: 1.0, stop_at_penetration: true, ..Default::default() };
+        self.physics.cast_shape(&Pose::from_translation(origin), motion, &ball, options, filter).map(|(_, hit)| hit.time_of_impact)
+    }
+
+    /// The replay director's segment test (vt+0x60) over the colliders `seen` passes.
+    pub fn director_segment(&self, from: Vec3, to: Vec3, skip: RigidBodyHandle, seen: &dyn Fn(&Collider) -> bool) -> bool {
+        let pick = |_: ColliderHandle, c: &Collider| seen(c);
+        let filter = QueryFilter::default().exclude_rigid_body(skip).predicate(&pick);
         self.physics.cast_ray(&Ray::new(from, to - from), 1.0, true, filter).is_some()
     }
 
@@ -538,12 +538,6 @@ impl World {
     pub fn body_segment_hit(&self, from: Vec3, to: Vec3, skip: RigidBodyHandle) -> Option<(f32, Vec3)> {
         let filter = QueryFilter::default().exclude_rigid_body(skip).exclude_sensors();
         self.physics.cast_ray_and_get_normal(&Ray::new(from, to - from), 1.0, true, filter).map(|(_, hit)| (hit.time_of_impact, hit.normal))
-    }
-
-    /// The deepest overlap of a sphere with the static world (the camera's sphere test, collision vt+0x68):
-    /// (normal pointing out of the surface toward the centre, depth).
-    pub fn sphere_contact(&self, centre: Vec3, radius: f32, skip: RigidBodyHandle) -> Option<(Vec3, f32)> {
-        self.sphere_contact_with(centre, radius, QueryFilter::exclude_dynamic().exclude_rigid_body(skip))
     }
 
     /// The deepest penetration of a sphere into the colliders `filter` passes: (the normal out of the geometry, the

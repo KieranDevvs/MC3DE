@@ -1332,6 +1332,14 @@ impl TrafficBodies {
         self.bodies.values().flat_map(|b| std::iter::once(b.handle).chain(b.trailer.as_ref().map(|t| t.handle))).collect()
     }
 
+    /// The physical cars (the level's active list) whose archetype's `TypeFlags` meet `mask`: a hitched 18-wheeler's
+    /// pair carries the default 1 ([`Self::handles_typed`]).
+    pub fn active_typed(&self, mask: u32) -> Vec<RigidBodyHandle> {
+        let plain = self.bodies.values().filter(|b| b.physical.is_some() && b.trailer.is_none() && self.pools.get(b.pool).and_then(|p| p.as_ref()).is_some_and(|(p, _)| p.type_flags & mask != 0)).map(|b| b.handle);
+        let hitched = self.bodies.values().filter(|b| b.physical.is_some() && DEFAULT_TYPE & mask != 0).filter_map(|b| b.trailer.as_ref().map(|t| [b.handle, t.handle])).flatten();
+        plain.chain(hitched).collect()
+    }
+
     /// The bodies whose archetype's `TypeFlags` meet `mask` (the level probes' type mask, FUN_004E8408): a car's is its
     /// pool's packed one, but a physical 18-wheeler's cab and trailer take the trailer object's own two (+0xC8 and
     /// +0x108, FUN_00217F00 / FUN_00218380 → FUN_004DEF50), built by FUN_004D8F48 with the default flags

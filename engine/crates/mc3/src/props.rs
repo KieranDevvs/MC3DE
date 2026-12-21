@@ -593,7 +593,7 @@ pub(crate) fn inactive_groups() -> InteractionGroups {
 }
 
 /// Awake active props: also in `GROUP_ACTIVE`, the movers a frozen prop meets.
-const GROUP_ACTIVE: Group = Group::GROUP_5;
+pub(crate) const GROUP_ACTIVE: Group = Group::GROUP_5;
 pub(crate) fn awake_groups() -> InteractionGroups {
     crate::vehicle::groups(crate::vehicle::GROUP_PROP | GROUP_ACTIVE, Group::ALL)
 }

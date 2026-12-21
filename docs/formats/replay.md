@@ -204,7 +204,12 @@ and the shot is not mode 4 / 5; else from the minimum time when the car is outsi
 0 for camera modes 4 / 5, so those cut at their minimum); and after the maximum. Result: occluded > 0.3 s or cut.
 FUN_0051E540(sel, skipCar): outside modes 4 and 2, a 0.25 m (DAT_0061B194) sphere at the camera (vt+0x68, mask
 0x110C, lists 0xB). Visibility FUN_0051EAB8(P): the car's position + half its bound's top within 100 m of P, and
-segments (vt+0x60, mask 0x500, lists 5, car excluded) both ways clear.
+segments (vt+0x60, mask 0x500, lists 5, car excluded) both ways clear. The mask 0x110C and lists 0xB are data
+(DAT_0061B1A8 / DAT_0061B1AC), shared with the sweeps FUN_0050A9F8 / FUN_0050AA30 and the finish shot FUN_0051DD38;
+the orbit's clear test FUN_00520438 passes mask 0x100 and lists 9 with the car skipped. Met by type: 0x110C the city
+(0x900), the big static props (0x910), the racers (8 / 4) and the traffic (0x1280; only physical ones are in the
+active list); 0x500 the city, 0x910 and the movable props (0x400, at rest in the inactive list); 0x100 the city and
+0x910. Ported as `ReplayLevel::seen` (main.rs).
 
 Next shot FUN_0051E1C0: up to 11 tries, each the deck's next entry (a replay's first shot steps on to a type 0 or 3,
 at most 11 more steps), placed:
