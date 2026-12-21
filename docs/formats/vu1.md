@@ -162,7 +162,9 @@ pass 2 folded over pass 1 when the view drew the map.
     3 at level 0, or below level 2 in a network game, or below level 3 for a cop, else 0. The level here is not the
     mesh LOD's view depth: it is the distance from the view's camera position (FUN_0039D698) to the car's +0xC4
     (inference: its position) against the lodgroup's rewritten distances dist[0..2] (0 while within dist[0], else the
-    first i with d ≤ dist[i], 3 past them). The first upload (0x2FE3BC) is not traced in the same detail. Ported:
+    first i with d ≤ dist[i], 3 past them). The first upload (0x2FE3BC, traced 2026-12-21) takes the same level
+    with the simple rule (3 / 2 at level 0 by +0x1221, else 0) and is always replaced at 0x2FEBEC before any part
+    draws (in between: the rig, fog, cloak copy and clip-plane uploads only), so only the second counts. Ported:
     `envmap::car_mem40`, `envmap::mem40_level`, `Car::mem40_level`, `Renderer::set_car_mem40` (offline: network 0).
   - Eight quads at 0x6BEB80 → mem 43..50: the batch clip planes used at 0x4C.
 - Rereading the per-vertex loop with these names:
@@ -661,7 +663,10 @@ All are 0 in the packs and have no runtime writer, so the lights are always draw
 the map's pass shows), brake and reverse light grey 127, taillight neutral. `emissive_thirdbrakelight` (0x62E7B0,
 setup FUN_003C1E28: grey 127 by `thirdbrake_on`, mem 53 = DAT_00618960) is two passes, program 15 then program 7 over
 the second layer's `__envmap__` with basecolor 255 under `modulate`, normal blend: `default_shiny_rim_no_alpha`'s
-pass. Ported 2026-12-20 (GU-172).
+pass. Ported 2026-12-20 (GU-172). With no mem 40 of their own and bucket 0 of pass 0x100, the program-10 lights
+draw by the last upload, as carbon fibre does (`carbon_fiber_dc` above): pass 2 (0x39A) only when that x has bit 0,
+so x = 3 lays the map and x = 2 / 0 draw the lens alone. Ported 2026-12-21 (GU-126: `envmap::specular2_pass2`, their
+texgen.z set by `Renderer::set_car_mem40`).
 
 **Program 7's texgen (0x160..0x1B4, traced 2026-12-13, R-13).** Program 7 (`noise_cn_pointlight_dc`) tests the
 `texgen` bits 0x30 first (0x15B), as program 6 does, so whatever the `lighting` state the loop runs: the UVs as program

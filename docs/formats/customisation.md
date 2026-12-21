@@ -546,6 +546,10 @@ texture upload path, not traced.
   (0x7F, 0x7F, 0x7F, 0x40). With MODULATE the sprite is the ramp colour at alpha ramp_alpha × 0.5 (stop 0's colour
   at 0.5 in the centre, fading to 0 at the rim), drawn with `m_additiveHilight`'s preset (0, normal blend (Cs − Cd)·As + Cd,
   for all but two pearls, which add Cs·As + Cd).
+- The map's alpha (checked 2026-12-21, GU-126): step 2's 0x80 at every pixel. FUN_0052EF40(1, 0) at 0x2CEBAC stays in
+  force through step 3, FUN_002CE570's centred sprite and the lights (FUN_002CDE70 / FUN_002CD848 set no FBMSK; the
+  only FUN_0052EF40 calls in 0x2C0000..0x2D0000 are 0x2CE904 (1, 0), 0x2CEB6C (0, 1) and 0x2CEBAC (1, 0)), so no
+  sprite writes alpha, and carpaint's pass 1 samples As = 0x80 (`paint::paint_map` keeps it).
 - So the paint map before the lights is: `m_paintColor1` everywhere, with the centred sprite blending in up to 50 %
   of the gradient's stop-0 colour (the highlight) towards the middle. Enamel (inset 0, an empty sprite) is the flat
   `m_paintColor1`. Then, with `m_additivePaint` (1 for every job: additive), the nearby city lights are added.

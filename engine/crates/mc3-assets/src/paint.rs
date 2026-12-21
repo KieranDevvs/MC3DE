@@ -185,7 +185,8 @@ fn modulate(t: f32, v: u8) -> f32 {
 /// Step 3 fills every pixel with the ramp's texel (0, 0) × 0x7F; step 4 draws the ramp as a centred sprite (inset
 /// from the paint type, UVs over the whole image, bilinear: TEX1 MMAG = 1) with vertex colour (0x7F, 0x7F, 0x7F, 0x40),
 /// normal blend (Cs − Cd)·As + Cd (additive Cs·As + Cd with `m_additiveHilight`). The reflected city lights
-/// (FUN_002CDE70, additive) are not included.
+/// (FUN_002CDE70, additive) are not included. The alpha is step 2's 0x80 everywhere: FBMSK(1, 0) (0x2CEBAC) masks it
+/// for step 3, step 4 and the lights (GU-126).
 pub fn paint_map(job: &PaintJob) -> Vec<u8> {
     let pal = job.palette();
     let img = ramp();
@@ -384,5 +385,18 @@ mod tests {
         assert!(g[(128 * 256 + 128) * 4] < 253 && g[(128 * 256 + 128) * 4] > 220, "{:?}", &g[(128 * 256 + 128) * 4..][..4]);
         assert_eq!(ramp()[0], 255);
         assert_eq!(ramp()[32 * 64 + 32], 0);
+    }
+
+    #[test]
+    fn paint_map_alpha_stays_0x80_under_the_sprites_and_lights() {
+        // FUN_002CE830 writes alpha 0x80 alone (FBMSK(0, 1) at 0x2CEB6C), then FBMSK(1, 0) at 0x2CEBAC keeps it through
+        // the fill, the centred ramp sprite and the lights (no other FBMSK writer in 0x2C0000..0x2D0000), so
+        // carpaint's pass 1 reads As = 0x80 everywhere (GU-126).
+        for paint_type in 0..6 {
+            let job = PaintJob { paint_type, color1: [0.2, 0.6, 0.9], additive_hilight: paint_type == 2, ..PaintJob::default() };
+            let mut map = paint_map(&job);
+            add_lights(&mut map, &job, &[PaintLight { centre: [0.1, -0.2], half: 0.5, alpha: 0x80 }]);
+            assert!(map.chunks(4).all(|p| p[3] == 0x80), "type {paint_type}");
+        }
     }
 }

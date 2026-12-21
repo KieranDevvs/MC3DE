@@ -301,6 +301,14 @@ pub fn carbon_mem40(car: u32, carpaint_since_tyre: bool) -> u32 {
     if carpaint_since_tyre { car } else { 3 }
 }
 
+/// Whether program 10 (`specular2_dc`) kicks its pass 2 for mem 40.x `x` (0x39A: bit 0; with x & 3 = 0 the batch ends
+/// after pass 1, and pass 3 is never kicked). The emissive lights' setups (FUN_003C2200 / FUN_003C15F0 / FUN_003C0980 /
+/// FUN_003C0FA0) upload no mem 40 and draw in bucket 0 of pass 0x100, so their x is carbon fibre's
+/// ([`carbon_mem40`]): pass 2 for 3 (the player's car at level 0, or after a tyre), not for 2 or 0.
+pub fn specular2_pass2(x: u32) -> bool {
+    x & 1 != 0
+}
+
 /// Two normal-blended draws ((Cs − Cd)·As + Cd), the second over the first, as one normal-blended fragment: the
 /// colour and alpha that give c2·a2 + (c1·a1 + Cd·(1 − a1))·(1 − a2) for any Cd (scene.wgsl folds `car_window`'s
 /// passes this way).
@@ -356,6 +364,17 @@ mod tests {
         // Carbon fibre after a tyre with no carpaint since: 3.
         assert_eq!(carbon_mem40(0, false), 3);
         assert_eq!(carbon_mem40(2, true), 2);
+    }
+
+    #[test]
+    fn emissive_lights_lay_the_map_only_with_mem40_bit_0() {
+        // An opponent without a vinyl at level 0 uploads 2: pass 1 only, unless a tyre drew last (3).
+        assert!(!specular2_pass2(carbon_mem40(car_mem40(0, false, false, false), true)));
+        assert!(specular2_pass2(carbon_mem40(car_mem40(0, false, false, false), false)));
+        // The player's car (vinyl) at level 0 uploads 3; any car past level 0 uploads 0.
+        assert!(specular2_pass2(carbon_mem40(car_mem40(0, true, false, false), true)));
+        assert!(!specular2_pass2(carbon_mem40(car_mem40(1, true, false, false), true)));
+        assert!(!specular2_pass2(0) && !specular2_pass2(2) && specular2_pass2(3));
     }
 
     #[test]

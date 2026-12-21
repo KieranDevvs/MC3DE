@@ -1020,8 +1020,9 @@ fn shade_layers(in: VertexOut) -> vec4<f32> {
     // The emissive lights' program 10 pass 2 (flags bit 25, GU-172), when the view drew the map: `__envmap__` at 0.5 ·
     // (0.8 · clip.xy + n_c.xy) + 0.5 (the template's matrix, scale 0.5, slide 0.5) × 127 / 128 by its alpha × the
     // vertex's ⌊255 · F⌋ / 128, normal-blended over pass 1 (ALPHA 0x44) and folded with it as `car_window`'s
-    // (`envmap::emissive_alpha`, `fold_normal`).
-    if ((material.flags & 33554432u) != 0u && camera.time.z > 0.5) {
+    // (`envmap::emissive_alpha`, `fold_normal`). Only with mem 40.x bit 0 (texgen.z, `Renderer::set_car_mem40`,
+    // `envmap::specular2_pass2`): the class uploads no mem 40, so the car's x or the tyre's 3 (GU-126).
+    if ((material.flags & 33554432u) != 0u && camera.time.z > 0.5 && (u32(material.texgen.z + 0.5) & 1u) != 0u) {
         // GU-173: the lights' class draws set the reflection layer's scale to lod 1 × the view's factor.
         let e = textureSample(env_tex, env_sampler, camera.view.x * (0.8 * in.clip_xy + in.clip_n.xy) + 0.5);
         let a2 = clamp(e.a * in.fresnel, 0.0, 1.0);

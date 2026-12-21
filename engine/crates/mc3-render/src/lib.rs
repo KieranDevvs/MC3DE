@@ -525,8 +525,8 @@ struct GpuModel {
     brake_params: Vec<(mc3_assets::BrakeShader, wgpu::Buffer, MaterialParams)>,
     /// The trim materials (`set_trim_lift`).
     trim_params: Vec<wgpu::Buffer>,
-    /// The carbon fibre materials and whether a carpaint material drew after the last tyre before them
-    /// (`carpaint_since_tyre`, `set_car_mem40`).
+    /// The carbon fibre and emissive-light materials (both draw by the last mem 40 upload) and whether a carpaint
+    /// material drew after the last tyre before them (`carpaint_since_tyre`, `set_car_mem40`).
     carbon_params: Vec<(wgpu::Buffer, bool)>,
     /// Per material: its thumbnail variants (PS2 look only), or None.
     thumbs: Vec<Option<ThumbVariants>>,
@@ -707,6 +707,8 @@ impl ModelBuilder {
                     Layer::Rig { texgen: Some(t), .. } => t,
                     Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Window { params }, .. } => params,
                     Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Carbon { uv }, .. } => [uv[0], uv[1], 3.0, 0.0],
+                    // The emissive lights: texgen.z the mem 40.x they draw with (3 until `set_car_mem40`).
+                    Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Emissive, .. } => [0.0, 0.0, 3.0, 0.0],
                     Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Masked { texgen, .. }, .. } => texgen,
                     Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Shiny { .. }, .. } => crate::envmap::SHINY_TEXGEN,
                     Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Caliper { .. }, .. } => [0.8, 3.0, 0.5, 0.0],
@@ -742,7 +744,10 @@ impl ModelBuilder {
                     None => (params, layer),
                 };
                 let window = matches!(m.layer, Layer::Rig { extra: mc3_assets::RigPasses::Window { .. }, .. });
-                let carbon = matches!(m.layer, Layer::Rig { extra: mc3_assets::RigPasses::Carbon { .. }, .. });
+                // The materials that draw by the car's mem 40.x (texgen.z, `set_car_mem40`): carbon fibre (program 12)
+                // and the emissive lights (program 10), whose classes upload none (GU-126).
+                let carbon = matches!(m.layer, Layer::Rig { extra: mc3_assets::RigPasses::Carbon { .. }, .. }
+                    | Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Emissive, .. });
                 let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("material params"),
                     contents: bytemuck::bytes_of(&params),
@@ -968,8 +973,8 @@ impl Renderer {
         }
     }
 
-    /// The car's mem 40.x this frame (`envmap::car_mem40`): its carbon fibre materials draw with it, or with the tyre
-    /// class's 3 when no carpaint drew after the last tyre (`envmap::carbon_mem40`).
+    /// The car's mem 40.x this frame (`envmap::car_mem40`): its carbon fibre and emissive-light materials draw with it,
+    /// or with the tyre class's 3 when no carpaint drew after the last tyre (`envmap::carbon_mem40`).
     pub fn set_car_mem40(&self, queue: &wgpu::Queue, id: ModelId, x: u32) {
         let Some(model) = self.models.get(id.0) else { return };
         for (buffer, since) in &model.carbon_params {

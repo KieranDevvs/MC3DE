@@ -2379,6 +2379,9 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-127 Rim chrome interims (R-13; opened 2026-12-13): the rims' chrome classes are drawn as vu1.md
       "`light_texgen_dc`" traces them (program 17's texgen, the class draw's lift and colour, the carcfg's
       `RimChromecolor` through FUN_002FC880 / FUN_002F7D10), with these choices, closed 2026-12-20 with the last two traced (the changed images not compared with the PS2 game):
+      - Checked 2026-12-21 against GU-180 (the ×4 guard band in program 17's and the other texgens) and GU-179 (program
+        21): GU-180 moves the rims' texgen coordinates but resolves none of the choices below; GU-179 touches no rim,
+        pedestrian or train draw.
       - Resolved 2026-12-20: the spin-blur pick and the rim's level (GU-112).
       - Drawn since 2026-12-13: `more_chrome_wheel` over `__specular__` (144 instances: pass 2 lays the 64 × 64 copy,
         `extras.mc3.maskedMap`, flags bit 17), `davin_speed_reflector_insert` (program 1's lit branch with `basecolor`
@@ -2475,13 +2478,25 @@ values below are interim placeholders that keep the engine runnable; each must b
         FUN_003B6558 binds the environment map and uploads mem 53 = (0.4, 0.5, 1, 1.5) itself (vu1.md "The trains"),
         folded over pass 1 in `fs_train`; interims: the GS clamps after each pass where the fold clamps once, with no
         map drawn the pass is left out, and the train material is taken to be built by the shader factory FUN_003B3800
-        as every named template is (the `.type` loader's factory call is not traced). The instance colour (state 0x0E) is the defaults table 0x615D10's
-        0x80FFFFFF (reset once before slot 6); the lamps' glows (FUN_002546B8, drawn first when +0x71) are not
-        checked for a state 0x0E write.
+        as every named template is (the `.type` loader's factory call is not traced; lead 2026-12-21: nothing calls
+        FUN_003B3800 directly, its only pointer is the slot 0x62E534 of the table at 0x62E528, whose address is built
+        at 0x2AFCB8 / 0x2AFD28 / 0x2AFDA8, 0x2B2260 / 0x2B2528 / 0x2B27F8 and 0x2B3C54 / 0x2B3F0C / 0x2B41CC (inference:
+        the shader-library code beside the template parser FUN_002B0AC0); which of them the `.type` path reaches is
+        still to trace). The instance colour (state 0x0E) is the defaults table 0x615D10's
+        0x80FFFFFF (reset once before slot 6). (Resolved 2026-12-21: the lamps' glows (FUN_002546B8, run first when
+        +0x71) write no state 0x0E: FUN_002546B8 only faces and queues glow records (FUN_00250770, FUN_002541B0,
+        FUN_00251AA8 → FUN_002514F0, with FUN_00240E80 / FUN_002410D8 maths) and none of them touches the scratchpad
+        state block (no 0x7000xxxx access in the decompiles at depth 2) or draws; the glow passes draw the records
+        later, so the train's state 0x0E stays 0x80FFFFFF, as ported.)
 - [ ] GU-126 Car environment map interims (`mc3_render::envmap`, `Renderer::draw_env_map`, R-11; opened 2026-12-13):
       the map is ported as vu1.md "The environment map" traces it (the camera from the view's car back at the eye,
       the intensity alpha, the sky hat's second mesh, the backdrop) and carpaint's pass 3 and the cloak's env pass
       sample it, with these choices, closed 2026-12-20 with the last two traced (the changed images not compared with the PS2 game):
+      - Checked 2026-12-21 against GU-180 (7aa6b558, the ×4 guard band in every VU1 texgen) and GU-179 (580ca2d3,
+        program 21's halved RGB): GU-180 moves the coordinates every class below samples the map at (clip.xy and
+        n_c.xy × 0.25 in `scene_vertex`) but changes no pass, alpha or depth choice listed here; GU-179 makes
+        `glow::gs_sprite` halve the RGB as `glow::env_glow` already did, so the glows' bullet and the sprite path now
+        agree (both program 21, vu1.md "Program 21") and the map's glows are unchanged.
       - (Resolved 2026-12-20: pass 8's city objects are drawn (FUN_00563C58): the building slot +0x14 of the view's
         second visibility lists, within 100 m, at most 0x80 objects, with their textures' thumbnails, into a depth target
         the sky is tested against; only with one local player. Needs cities exported since then: the parts carry
@@ -2527,8 +2542,14 @@ values below are interim placeholders that keep the engine runnable; each must b
         the drive change only on the car (about 1000 to 2800 pixels, nearly all by 1 level, two or three by up to 66
         where the alpha crosses a test), within tolerance; the fly scenes are identical. The other vertex colours stay
         perspective-correct.)
-      - Pass 1's As is taken as 1 (the paint map's alpha is 0x80 where `paint_map` fills it; the ramp sprite's
-        alpha write is not modelled), so the carpaint draw is opaque under its normal blend.
+      - (Resolved 2026-12-21: pass 1's As is 1, so the carpaint draw is opaque under its normal blend, as drawn. The
+        paint map's alpha is 0x80 at every pixel: FUN_002CE830 writes it alone with the `none` sprite (FUN_0052EF40(0,
+        1) at 0x2CEB6C, colour 0x80000000, preset 0xE), then FUN_0052EF40(1, 0) at 0x2CEBAC masks the alpha (FBMSK
+        0xFF000000) for the fill, FUN_002CE570's centred ramp sprite and the lights (FUN_002CDE70 / FUN_002CD848);
+        the only FBMSK writers in 0x2C0000..0x2D0000 are those two and 0x2CE904 (also (1, 0), before them). The
+        vertex alpha is mem 42.w = 0x80 (the template sets no `basecolor`; GU-42's neutral 0x80FFFFFF, the rig's w
+        row 1 clamped, × 128 exactly through `ftoi0`), so As = 0x80 · 0x80 >> 7 = 0x80. Unit test
+        `paint_map_alpha_stays_0x80_under_the_sprites_and_lights`; customisation.md "Resolved".)
       - The chrome classes' colours are the pack registry's (`chrome_color_*`, `side_exhaust_chrome_color_*`, the
         class defaults the packs hold) or the instance's own: the car's per-frame update FUN_002FC880 writes registry
         slots through setters (FUN_002F76B8 slot +0x94 from car +0x29C +0x38, FUN_002F78A0 slot +0x96, …). Traced
@@ -2581,10 +2602,27 @@ values below are interim placeholders that keep the engine runnable; each must b
         (vu1.md "`carbon_fiber_dc`"). `envmap::car_mem40` / `mem40_level` / `carbon_mem40`, `Car::mem40_level`,
         `Renderer::set_car_mem40` (per car per frame, from the batch order: inference, as `rgb_only`). Verified by unit
         tests (the rule, the level and the batch walk) and the goldens, unchanged by it (the golden car is the player's at level 0, x = 3 either way).
-        Remaining: the first upload at 0x2FE3BC is not traced in the same detail (the port uses the pass-0x100 value);
-        network is taken as 0 (M-04 parked).) The specular pass reads the frame alpha pass 1 wrote (Ad); the port takes
-        it from the same fragment. The emissive lights' program 10 pass 2 (GU-172) has the same condition (their setups
-        upload no mem 40) and is still drawn on every car.
+        Resolved 2026-12-21: the first upload (0x2FE3BC..0x2FE4F8) is the simple rule (level 0: 3 with +0x1221, else
+        2; past level 0: 0; no cop or network test) at the same level, and it never reaches a car draw: between it and
+        0x2FEBEC the function only aims the rig (FUN_002FB1B8 stores, outside the garage), uploads it (the hook
+        DAT_00615D08 = FUN_002AE2F8) and the fog (FUN_00257D78 → FUN_002AE4F8, mem 0x20), the cloak's frame copy
+        (sprite FUN_0052AFB0 and mem 0x33), the extra planes (mem 832 / 833) and the clip planes (0x6BEB80), and the only
+        UNPACKs to mem 40 in the executable are the seven listed above (`ori …, 0x4028` at 0x2FE3C0, 0x2FEBF0, 0x3B6C44,
+        0x3B7C64, 0x3B80C0, 0x3BEC9C, 0x3BF174), so the port's use of the pass-0x100 value is exact. The network
+        branch (FUN_004B7218, session +0x108) is out of scope while M-04 is deferred: the port has no network
+        session, so `network` is passed false; reopen with M-04. The specular pass's Ad: pass 1 writes its As with
+        `alphafunc always` and `colorwrite rgba` wherever its z test passes, and passes 2 and 3 are the same
+        triangles at the same z, so Ad at a pass-2 pixel is that fragment's own pass-1 As (where an earlier triangle
+        of the batch is hidden by a later one, its pass 2 fails the same z test), as the port folds it; the one
+        difference is two triangles of one batch at exactly equal z (inference, not checked live). The emissive
+        lights (GU-172) are ported to the same rule: their setups (FUN_003C2200 / FUN_003C15F0 / FUN_003C0980 /
+        FUN_003C0FA0) upload no mem 40 and they draw in bucket 0 of pass 0x100, so program 10 kicks pass 2 (0x39A)
+        only for x & 1, i.e. with carbon fibre's x (`envmap::specular2_pass2`; their texgen.z joins
+        `Renderer::set_car_mem40`, scene.wgsl flags bit 25). An opponent without a vinyl at level 0 (x = 2) and every
+        car past level 0 now draws the lights' pass 1 alone unless a tyre drew after the last carpaint; the player's
+        car at level 0 (x = 3) is unchanged. Unit test `emissive_lights_lay_the_map_only_with_mem40_bit_0`; the 8
+        goldens pass and are byte-identical to renders of the same build with the condition removed (each golden car is
+        the player's at level 0); not compared with PCSX2.
       - `masked_chrome` (vu1.md "`masked_chrome`", drawn since 2026-12-13): the two passes are one fragment of pass 2's
         colour with As = pass 1's Ad, normal-blended with z written. Where pass 1's texel alpha is 0 its alpha test fails
         and the frame keeps an earlier alpha (whatever the draws before it wrote), which pass 2 then blends by; the
