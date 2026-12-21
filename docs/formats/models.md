@@ -97,9 +97,14 @@ failalpha 0, smoothshade 1. The scene loop FUN_0024A810 copies it in before the 
 2..6 and 8 (per pass); the car draw FUN_002FD4A8 copies it per car. A material's draw (the base shader's vt+0x28
 FUN_002B3B30 for templated shaders, the shader classes' FUN_002B2158 / FUN_002B2418 for named ones such as
 `ambient_body` FUN_003B8D00) saves the states of its template's mask (template +8, or the record's +0x2C), replays each
-pass's stream and draws, then restores exactly those states: a material draws with the renderer's state plus its own
-and leaves nothing behind (carpaint's FUN_003B6DC8 is the exception: it only marks states 3, 4 and 9 for resend, so
-its list's alphafunc ALWAYS stays for the car's later pass-0x100 materials; GU-126).
+pass's stream and draws, then restores exactly those states to the values it saved: a material draws with the
+state it finds plus its own and leaves that state behind. Carpaint's FUN_003B6DC8 is the exception: it restores
+nothing and only marks states 3, 4 and 9 for resend, so its list's alphafunc ALWAYS stays for the car's later
+pass-0x100 materials (and a later material with a test of its own restores the ALWAYS, not the defaults). The tyre
+class's draw FUN_003BF000 copies the defaults (FUN_002A4EF0), saves the whole block (states 0..0x14) and restores
+that copy, so after a tyre the block holds the defaults. Each car's pass 0x100 starts from the defaults: its paint
+map FUN_002CE830 ends in FUN_002A4EF0 (0x2CEC98) before the parts draw (GU-126; checked in the gu128_onoff `x_off`
+save's DMA list, vu1.md "Blend").
 
 - **Traffic** (`<city>_traffic.pck` root +0x120 → the renderer: mask 0x34, slot 5, vtable 0x624DA8; begin FUN_00222860,
   draw FUN_0024A668 → FUN_0022AEC8 per car): the cars are posed and drawn in pass 0x20, where the begin sets lighting,
@@ -141,9 +146,16 @@ write Cs. The exporter writes each single-pass template's first-pass stream as t
   with the sweeps' cull back, "Car draw sweeps"; `Scene::resolve_material_states`). Carpaint (R-11) replays its instance list `01 01 06 02 03 00 09 0F 04 01` (lighting dir,
   depthfunc 2, blend set 0, colorwrite rgba, alphafunc always; corrected 2026-12-21, GU-126: the earlier `01 01 03 00
   09 07` is `colored_glass`'s / `licenseplate`'s; `gs::CARPAINT_STATES` → `Pass::TypeBlendAlways`, culled) without
-  restoring them: over the defaults only the alpha test changes (`gs::CARS_AFTER_CARPAINT`), which would turn
-  `aa_trim` / `aa_chrome` (NOTEQUAL 0 from the defaults) into Cs writes of every texel and `licenseplate` into a blend
-  of every texel with depth when drawn after a carpaint (`carpaint_leftovers`); not applied to those passes yet (GU-126).
+  restoring them: over the defaults only the alpha test changes (`gs::CARS_AFTER_CARPAINT`), which turns `aa_trim` /
+  `aa_chrome` (NOTEQUAL 0 from the defaults) into Cs writes of every texel (`Pass::TypeOpaque`, the AA1 edge draw
+  untested) and `licenseplate` into a blend of every texel with depth (`Pass::TypeBlendAlways`) when drawn after a
+  carpaint; likewise the few sweep-0 keys with no test of their own (two cars' `lit_textured_damage` trim with
+  `blendset normal` / `colorwrite rgb`, the body `drop_shadow` keys, the Ninja's `wheel_inner`) when their batch
+  follows the first carpaint. Applied since 2026-12-21 (GU-126): `Scene::resolve_material_states` also resolves each
+  material over the base with carpaint's list (`Material::pass_after_carpaint`), and the renderer takes it for the
+  pass-0x100 batches after the car's first carpaint batch in its draw order (`after_carpaint`; the wheel models and
+  the glass sweeps keep the defaults' test). In the 350Z's detroit scene 21 `licenseplate`, 11 `aa_chrome` and 7
+  `aa_trim` batches change pass and no golden pixel changes (inference: no visible texel of theirs has As = 0).
   The 350Z: `lit_textured` (normal, GEQUAL 32 → AREF 16, failalpha rgbaonly) blends with depth where As ≥ 16 / 128
   and without elsewhere; `aa_trim` / `aa_chrome` (alphablend 0 over NOTEQUAL 0) write Cs and drop As = 0;
   `black_matte`, `chrome`, `carbon_fiber` (`ps2blend 0 0 As Cs`, ALWAYS) write Cs; `car_window`, `car_decal`,

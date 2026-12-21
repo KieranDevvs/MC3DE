@@ -188,8 +188,20 @@ pass 2 folded over pass 1 when the view drew the map.
   the player's Jetta): each follows an A+D packet ALPHA 0x44, TEST 0x50003 (ATE, ALWAYS, ZTST GEQUAL), FRAME 0x80040
   (FBMSK 0). The class draw FUN_003B6DC8 restores nothing: it only invalidates states 3, 4 and 9 (cache −1, dirty
   bits 0x218, 0x3B6E58..0x3B6E98), so ALWAYS stays for the car's later pass-0x100 materials that set no alpha test
-  (in the save `masked_chrome`'s pass 1 is sent TEST 0x50003 after the carpaint; not applied to the port's other
-  passes yet, `gs::CARS_AFTER_CARPAINT`, GU-126).
+  (`gs::CARS_AFTER_CARPAINT`, applied per batch since 2026-12-21, GU-126; models.md "Who sets what"). Checked draw by
+  draw over the Jetta's whole pass-0x100 list (EE 0x10C0CC..0x1176FC; GS PRMODE, TEST, FRAME and TEX0 per MSCAL):
+  - 0x10C0CC: the car opens with a full flush (ALPHA 0x44, TEST 0x5000F = NOTEQUAL 0, PRMODE 0x78, FRAME 0x80040):
+    the paint map FUN_002CE830 ends in the defaults copy FUN_002A4EF0 (0x2CEC98) before the parts draw.
+  - The exhaust and wheel parts: their chrome / matte draws (ALPHA 0x0A) set ALWAYS themselves; each tyre (setup
+    FUN_003BEAF0, draw FUN_003BF000, both opening with FUN_002A4EF0) is a full flush with TEST 0x5000F again, and the
+    draw restores the defaults it copied (all 0x15 states). No masked template (FBMSK 0x00FFFFFF) draws before the
+    first carpaint in this save.
+  - 0x10E2BC on: the 14 carpaint uploads, each after TEST 0x50003; then every later body draw: `lit_textured`'s
+    own TEST 0x5110B (GEQUAL, AREF 0x10, AFAIL 1, FBMSK 0xFF000000), `masked_chrome`'s pass 1 resent 0x50003 after
+    it (the restore brings back the saved ALWAYS, not the defaults), `aa_trim`'s three AA1 draws (PRMODE 0xB8, ALPHA
+    0x1_0000_0044) under ATST ALWAYS (0x51103: AREF / AFAIL left by an earlier pass, inert under ALWAYS). TEST
+    0x5000F never comes back before the car's last draw (0x1176FC; the next renderer follows).
+  - The Jetta has no `aa_chrome` or plate draw in this list that could be told apart; they follow the same rule.
 
   All passes share this state; only TEX0 / TEX1 / CLAMP / MIPTBP1 change.
 - **Lighting (`lighting dir`, traced 2026-12-02).** The object light rig (FUN_00258750, city.md: directions
@@ -497,9 +509,16 @@ save's DMA list the Jetta's `masked_chrome` pass 1 (FRAME FBMSK 0x00FFFFFF, `col
 (ALWAYS) after its carpaint, then pass 2 ALPHA 0x54 with the map. So pass 1 writes At = 0 at the holes and pass 2
 blends there by Ad = 0: the frame colour is kept, as the port draws it (pass 2's colour by As = pass 1's At), and the
 save's frame alpha shows pass 2's As (48, the map's) over the whole badge quad. The destination-alpha draw tried
-earlier (blending the holes by the alpha under the body) is therefore not the PS2's and stays removed. Not covered:
-a masked template drawn before the car's first carpaint (the wheel models and the +0xD4 parts draw first), whose
-holes would keep the earlier frame alpha; the port takes 0 there too (GU-126).
+earlier (blending the holes by the alpha under the body) is therefore not the PS2's and stays removed. Masked
+templates drawn before the car's first carpaint (settled 2026-12-21, GU-126): the walk starts from the car defaults,
+never a previous car's leftover, because the paint map FUN_002CE830 ends in FUN_002A4EF0 (0x2CEC98) before every
+car's parts draw, the tyre draw FUN_003BF000 restores the defaults it copied, and no exhaust or wheel part carries
+carpaint (all 94 car exports: every carpaint material is on the body, sweep 0). Such a draw would run NOTEQUAL 0 with
+AFAIL KEEP, dropping the holes, but none needs it: the masked templates the wheel parts draw first set their pass 1's
+test themselves (`more_chrome_wheel` ALWAYS, `sprocket` GEQUAL 200 and `brake_rotor` GEQUAL 2 with `failalpha
+rgbaonly`; `tex_overlay_chrome_wheel_hi_lod` and `more_chrome_wheel_hi_lod` ALWAYS, from the shaderlib texts), and
+`masked_chrome`, the only one without, is bucket 1 in every pack (803 body primitives; the two `grill_04` keys
+without a sweep are single-pass with their own ALWAYS), so it always follows the body's carpaint.
 
 ## `light_texgen_dc` (program 17): the rims' chrome (traced 2026-12-13, R-13)
 

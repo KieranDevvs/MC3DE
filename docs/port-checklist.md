@@ -2787,8 +2787,11 @@ values below are interim placeholders that keep the engine runnable; each must b
         (ALWAYS) after the carpaint, then pass 2 ALPHA 0x54 with the map (TEX0 TBP 0x3BC0); the frame alpha reads 48,
         pass 2's As, over the whole badge quad. The destination-alpha draw tried earlier, which put a textured rectangle on
         the 350Z's rear in detroit_garage_street, is not the PS2's and stays removed. The body alpha it would have used is
-        carpaint's pass 3, below.) Interim: a masked template drawn before the car's first carpaint (the +0xD4 parts and
-        the wheel models draw first) runs NOTEQUAL 0 and keeps the frame alpha at its holes; the port takes 0 there too.
+        carpaint's pass 3, below.) (Resolved 2026-12-21: a masked template drawn before the car's first carpaint inherits
+        the car defaults, not the previous car's leftover: the paint map FUN_002CE830 ends in FUN_002A4EF0 at 0x2CEC98
+        before every car's parts draw, and the tyre draw FUN_003BF000 restores the defaults it copies. None needs them:
+        the wheel parts' masked templates set their pass 1's test themselves (shaderlib texts) and `masked_chrome` is
+        bucket 1 in every pack, after the carpaint; vu1.md "`masked_chrome`".)
       - (Resolved 2026-12-21: the car body's frame alpha. Carpaint's state list is `01 01 06 02 03 00 09 0F 04 01`
         (lighting dir, depthfunc 2, blend set 0, colorwrite rgba, alphafunc always) in every car pack's `carpaint.shadert`
         instance (pass record at shader +8, its +0; read from the save's EE memory and the packs), not `01 01 03 00 09 07`
@@ -2808,10 +2811,25 @@ values below are interim placeholders that keep the engine runnable; each must b
         3's opacity): detroit / sd / tokyo_garage_street fail against their stored baselines on the 350Z's body (85,374 /
         85,567 / 85,656 pixels changed, up to 80 / 68 / 111 levels; darker, flatter paint, no change outside the car),
         atlanta_drive_4s changes 48,618 pixels and passes; not re-stored, the body not compared with a PCSX2 frame yet.)
-      - Traced, not applied: carpaint's left-over ALWAYS also reaches the later pass-0x100 materials that set no alpha test
-        (`aa_trim` / `aa_chrome` would write every texel, `licenseplate` blend every texel with depth; `gs::
-        CARS_AFTER_CARPAINT`, test `carpaint_leftovers`). The port still resolves them over `RenderState::CARS`.
-      - Remaining (2026-12-21): the left-over ALWAYS (above), and a whole-map comparison with PCSX2. The one usable save (rival_icons) gives the map's
+      - (Resolved 2026-12-21: carpaint's left-over ALWAYS reaches the later pass-0x100 materials that set no alpha
+        test. A material's draw restores the values it saved, so the ALWAYS survives materials with a test of their
+        own; each car starts from the defaults (the paint map's FUN_002A4EF0, above), and a tyre's draw restores them.
+        Checked draw by draw in the gu128_onoff `x_off` save's DMA list (EE 0x10C0CC..0x1176FC, the Jetta's pass 0x100;
+        `scratch/gu126lo/walk.py` / `car.py`, not committed): TEST 0x5000F at the car's start and at each tyre, 0x50003
+        at every carpaint and for every later draw without a test of its own (`masked_chrome` pass 1 resent 0x50003
+        after `lit_textured`'s 0x5110B; `aa_trim`'s three AA1 draws, PRMODE 0xB8, ATST ALWAYS); 0x5000F never comes back
+        before the car's last draw. Ported: `Material::pass_after_carpaint` (resolved over the base with
+        `gs::CARPAINT_STATES`) taken by the renderer for the pass-0x100 batches after the car's first carpaint batch
+        (`after_carpaint`): `aa_trim` / `aa_chrome` write every texel (`TypeOpaque`, the AA1 edges untested),
+        `licenseplate` and the sweep-0 keys without a test (two cars' `lit_textured_damage`, the body `drop_shadow`
+        keys, the Ninja's `wheel_inner`) blend every texel with depth when they follow it. Verified by unit tests
+        (`carpaint_leftovers`, `the_x_off_saves_test_registers_decode_as_the_states`,
+        `swept_materials_and_wheel_parts_take_the_cull`, `carpaint_leaves_its_alpha_test_for_the_rest_of_the_pass`)
+        and the goldens, all within tolerance and pixel-identical to a build without it (in the 350Z's detroit
+        scene 21 plate, 11 `aa_chrome` and 7 `aa_trim` batches change pass; no visible texel of theirs has As = 0,
+        inference); local Jetta and Eclipse garage renders likewise identical. The batch order stands for the game's
+        walk order within a sweep (inference, as `rgb_only`).)
+      - Remaining (2026-12-21): a whole-map comparison with PCSX2. The one usable save (rival_icons) gives the map's
         formats, depth scale, intensity alpha and the sky's depth test (above), but the port cannot put its car and
         camera where the save's are, and the garage map (props, 100° camera) and a 350Z's badges need states reached by
         pad input. The sub-step depth differences and the frame alpha's range above 0x80 (GU-128) stay as noted.

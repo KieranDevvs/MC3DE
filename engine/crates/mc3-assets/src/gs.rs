@@ -71,8 +71,16 @@ impl RenderState {
     /// depthfunc 2, blend set 0, colorwrite rgba, alphafunc always) and restores nothing; it only marks states 3, 4 and
     /// 9 for resend (0x3B6E58..0x3B6E98: their cached values set to −1, dirty bits 0x218). Blend set 0, depthfunc 2
     /// and colorwrite 0xF are the defaults', so the frame alpha write is unchanged; the alpha test is not: ATST ALWAYS
-    /// stays for the rest of the car's pass 0x100 (the gu128_onoff save: `masked_chrome`'s pass 1 after the Jetta's
-    /// carpaint is sent TEST 0x50003). Not applied to the passes yet (`carpaint_leftovers`; GU-126).
+    /// stays for the rest of the car's pass 0x100. A later material's draw saves the block, replays its own stream and
+    /// restores what it saved (models.md "Who sets what"), so the ALWAYS comes back after a material with a test of its
+    /// own. Nothing resets it before the next car: its paint map FUN_002CE830 ends in the defaults copy FUN_002A4EF0
+    /// (0x2CEC98), which also opens the first car's walk; the tyre class's draw FUN_003BF000 copies the defaults, saves
+    /// the block and restores that copy, so after a tyre the block holds the defaults again (GU-126). Checked draw by
+    /// draw in the gu128_onoff save `x_off`'s DMA list (EE 0x10C0CC..0x1176FC, the player's Jetta): TEST 0x5000F
+    /// (NOTEQUAL) at the car's start and at each tyre, 0x50003 (ALWAYS) at every carpaint and for every later draw that
+    /// sets no test (`masked_chrome` pass 1 after `lit_textured`'s GEQUAL is sent 0x50003 again, `aa_trim`'s AA1
+    /// draws ATST ALWAYS). Applied per batch from the car's draw order (`Material::pass_after_carpaint`,
+    /// `Scene::resolve_material_states`).
     pub const CARS_AFTER_CARPAINT: RenderState = RenderState { blend: 0, atst: ALWAYS, colorwrite: 0xF, ..RenderState::CARS };
 
     /// The trains (slot 6, FUN_0022FF80, pass mask 0x20): the loop's defaults; the begin FUN_0022FFD8 and the car
@@ -301,10 +309,28 @@ mod tests {
         for s in [LIT_TEXTURED, BLACK_MATTE, CAR_WINDOW, EMISSIVE_HEADLIGHT] {
             assert_eq!(RenderState::CARS.with(s).pass_and_cull(), RenderState::CARS_AFTER_CARPAINT.with(s).pass_and_cull());
         }
-        // Those that keep the defaults' NOTEQUAL 0 take the left-over ALWAYS after a carpaint (GU-126, not applied):
-        // `aa_trim` / `aa_chrome` would write every texel, `licenseplate` blend its As = 0 texels with depth.
+        // Those that keep the defaults' NOTEQUAL 0 take the left-over ALWAYS after a carpaint (GU-126): `aa_trim` /
+        // `aa_chrome` write every texel, `licenseplate` blends its As = 0 texels too, with depth.
         assert_eq!(RenderState::CARS_AFTER_CARPAINT.with(AA_TRIM).pass_and_cull(), (Some(Pass::TypeOpaque), true));
+        assert_eq!(RenderState::CARS_AFTER_CARPAINT.with(AA_CHROME).pass_and_cull(), (Some(Pass::TypeOpaque), true));
         assert_eq!(RenderState::CARS_AFTER_CARPAINT.with(LICENSEPLATE).pass_and_cull(), (Some(Pass::TypeBlendAlways), true));
+        // The sweep-0 cases that set no test (`lit_textured_damage` with `blendset normal` / `colorwrite rgb`, the
+        // body's `drop_shadow` with `colorwrite rgb` alone) likewise.
+        assert_eq!(RenderState::CARS.with(&[(9, 7)]).pass_and_cull(), (Some(Pass::TypeBlend), true));
+        assert_eq!(RenderState::CARS_AFTER_CARPAINT.with(&[(9, 7)]).pass_and_cull(), (Some(Pass::TypeBlendAlways), true));
+    }
+
+    #[test]
+    fn the_x_off_saves_test_registers_decode_as_the_states() {
+        // GS TEST as the flush FUN_002AD1D8 builds it: ATE 1 | ATST << 1 | AREF << 4 | AFAIL << 12 | ZTE << 16 |
+        // ZTST GEQUAL << 17. The save's car draws carry 0x5000F (the defaults' NOTEQUAL 0), 0x50003 (carpaint's ALWAYS)
+        // and 0x5110B (`lit_textured`: GEQUAL, AREF 16, failalpha 1).
+        let test = |s: RenderState| 1 | (s.atst as u32) << 1 | s.gs_aref() << 4 | (s.afail as u32) << 12 | 1 << 16 | 2 << 17;
+        assert_eq!(test(RenderState::CARS), 0x5000F);
+        assert_eq!(test(RenderState::CARS_AFTER_CARPAINT), 0x50003);
+        assert_eq!(test(RenderState::CARS_AFTER_CARPAINT.with(LIT_TEXTURED)), 0x5110B);
+        // `masked_chrome` and `aa_trim` set no test: after the carpaint they are sent ALWAYS.
+        assert_eq!(test(RenderState::CARS_AFTER_CARPAINT.with(AA_TRIM)) & 0xF, 0x3);
     }
 
     #[test]

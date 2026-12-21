@@ -369,6 +369,26 @@ fn carpaint_since_tyre(ordered: &[usize], batches: &[Batch], material: impl Fn(u
     out
 }
 
+/// Which of `ordered`'s batches draw after a carpaint batch of their car's pass-0x100 walk (GU-126): carpaint's draw
+/// FUN_003B6DC8 leaves its list's ATST ALWAYS in the state block (`gs::CARS_AFTER_CARPAINT`), and every later
+/// material's draw restores what it saved, so the ALWAYS stays until the car ends. The walk starts from the defaults:
+/// the car's paint map FUN_002CE830 ends in FUN_002A4EF0 (0x2CEC98) before the parts draw FUN_00304278, so a previous
+/// car's leftover never reaches this one, and the wheel models drawn first see the defaults. A tyre's class draw
+/// FUN_003BF000 copies the defaults, saves the block and restores that copy, so it would clear a leftover; no wheel
+/// part carries carpaint, so the batches before the body's first carpaint keep the defaults' test. The glass sweeps
+/// (pass 0x400) start over from FUN_002FD4A8's defaults. Checked in the gu128_onoff `x_off` save's DMA list: TEST
+/// 0x5000F at the Jetta's start and its tyres, 0x50003 from its first carpaint to its last part. The game's order is
+/// the batch order here (as `rgb_only`, inference: primitive order within a sweep).
+fn after_carpaint(ordered: &[usize], batches: &[Batch], carpaint: impl Fn(usize) -> bool) -> Vec<bool> {
+    let mut out = vec![false; batches.len()];
+    let mut seen = false;
+    for &b in ordered.iter().filter(|&&b| !glass_sweep(batches[b].sweep)) {
+        out[b] = seen;
+        seen |= carpaint(b);
+    }
+    out
+}
+
 /// Which of `ordered`'s batches draw with `colorwrite rgb` (GU-128). A material's draw replays its own states and
 /// restores them after (models.md "Who sets what"), so its own `colorwrite` (state 9) applies to it alone; carpaint's
 /// draw FUN_003B6DC8 is the exception and leaves its own states behind for the rest of the car's pass 0x100
@@ -873,6 +893,8 @@ impl ModelBuilder {
         let mut order: Vec<usize> = (0..scene.instances.len()).collect();
         order.sort_by_key(|&i| (scene.instances[i].pass, scene.instances[i].mesh));
         let mut batches = Vec::new();
+        // Per batch: its pass came from its material's states (a `Pass::Default` instance), for `after_carpaint`.
+        let mut from_states = Vec::new();
         let mut i = 0;
         while i < order.len() {
             let (mesh, pass) = (scene.instances[order[i]].mesh, scene.instances[order[i]].pass);
@@ -892,6 +914,7 @@ impl ModelBuilder {
                 let material = scene.materials.get(primitives[primitive].material);
                 let (cull, sweep) = material.map_or((false, None), |m| (m.cull, m.sweep));
                 let aa1 = material.is_some_and(|m| m.aa1()) && primitives[primitive].edges.is_some();
+                from_states.push(scene.instances[order[i]].pass == Pass::Default && material.is_some_and(|m| !m.states.is_empty()));
                 batches.push(Batch { primitive, pass, cull, sweep, rgb_only: false, frame_alpha: false, aa1, instances: i as u32..j as u32, bounds: std::cell::Cell::new(bounds) });
             }
             i = j;
@@ -899,6 +922,14 @@ impl ModelBuilder {
         let car = scene.materials.iter().any(|m| m.sweep.is_some());
         let mut ordered: Vec<usize> = (0..batches.len()).collect();
         ordered.sort_by_key(|&b| (draw_order(batches[b].sweep), batches[b].primitive, batches[b].instances.start));
+        if car {
+            let after = after_carpaint(&ordered, &batches, |b| scene.materials.get(primitives[batches[b].primitive].material).is_some_and(|m| matches!(m.layer, Layer::CarPaint { .. })));
+            for (b, batch) in batches.iter_mut().enumerate() {
+                if after[b] && from_states[b] {
+                    batch.pass = scene.materials.get(primitives[batch.primitive].material).and_then(|m| m.pass_after_carpaint).unwrap_or(Pass::Default);
+                }
+            }
+        }
         let rgb = rgb_only(&ordered, &batches, |b| {
             let m = scene.materials.get(primitives[batches[b].primitive].material)?;
             Some((matches!(m.layer, Layer::CarPaint { .. }), m.states.iter().rev().find(|s| s.0 == 9).map(|s| s.1)))
@@ -4238,7 +4269,7 @@ mod mip_tests {
         let m = |extra: RigPasses, rim: bool| Material {
             name: "m".into(), base: None, base_color: [1.0; 4],
             layer: Layer::Rig { scale: [1.0; 4], morph: false, texgen: None, tinted: false, opaque: false, extra },
-            uv_scroll: [0.0; 2], tex_matrix: None, slot: None, states: Vec::new(), pass: None, sweep: None, cull: false,
+            uv_scroll: [0.0; 2], tex_matrix: None, slot: None, states: Vec::new(), pass: None, pass_after_carpaint: None, sweep: None, cull: false,
             rim, rim_insert: false, brake: None, rider: None, vu15: None,
         };
         let masked = |lit| RigPasses::Masked { texgen: [0.0; 4], specular: false, lit, overlay: false };
@@ -4309,6 +4340,30 @@ mod mip_tests {
         let since = super::carpaint_since_tyre(&ordered, &batches, |b| Some(mats[b]));
         assert_eq!((since[&9], since[&5], since[&8], since[&1], since[&7]), (true, true, false, false, true));
         assert!(!since.contains_key(&6) && !since.contains_key(&4));
+    }
+
+    #[test]
+    fn carpaint_leaves_its_alpha_test_for_the_rest_of_the_pass() {
+        // GU-126: the x_off save's order: a wheel part (no sweep), a sweep-0 part before the body's carpaint, the
+        // carpaint, a sweep-0 part after it, `licenseplate` (1), `aa_trim` (3), then the glass (5, 6: pass 0x400).
+        let batch = |sweep: Option<u8>| super::Batch {
+            primitive: 0,
+            pass: super::Pass::Default,
+            cull: true,
+            sweep,
+            rgb_only: false,
+            frame_alpha: false,
+            aa1: false,
+            instances: 0..1,
+            bounds: std::cell::Cell::new((glam::Vec3::ZERO, glam::Vec3::ZERO)),
+        };
+        let batches = [batch(None), batch(Some(0)), batch(Some(0)), batch(Some(0)), batch(Some(1)), batch(Some(3)), batch(Some(5)), batch(Some(6))];
+        let carpaint = [false, false, true, false, false, false, false, false];
+        let ordered: Vec<usize> = (0..batches.len()).collect();
+        let after = super::after_carpaint(&ordered, &batches, |b| carpaint[b]);
+        assert_eq!(after, [false, false, false, true, true, true, false, false]);
+        // A car without carpaint keeps the defaults' test throughout.
+        assert!(super::after_carpaint(&ordered, &batches, |_| false).iter().all(|&a| !a));
     }
 
     #[test]

@@ -185,6 +185,10 @@ pub struct Material {
     /// The pass its states resolve to over the drawing renderer's (`Scene::resolve_material_states`); the renderer
     /// draws the material's primitives of a `Pass::Default` instance there.
     pub pass: Option<Pass>,
+    /// Cars: the pass its states resolve to when a carpaint precedes it in the car's pass-0x100 walk, over the states
+    /// carpaint's draw leaves behind (`gs::CARS_AFTER_CARPAINT`: its ATST ALWAYS; GU-126). The renderer takes it per
+    /// batch from the car's draw order (`mc3_render` `after_carpaint`).
+    pub pass_after_carpaint: Option<Pass>,
     /// Cars: the model draw sweep that draws it (`extras.mc3.sweep`: its shader's draw bucket, instance +4 bits 7..11;
     /// FUN_002A98C8 draws a material only in the sweep of its bucket). Body sweeps 0..4 draw in the game's pass 0x100
     /// (FUN_00304278), the glass sweeps 5 / 6 in pass 0x400 (FUN_003033E8); models.md "Car draw sweeps".
@@ -846,7 +850,7 @@ impl Scene {
         // Primitives without a material get a shared untextured one.
         if scene.meshes.iter().flat_map(|m| &m.primitives).any(|p| p.material == usize::MAX) {
             let fallback = scene.materials.len();
-            scene.materials.push(Material { name: "fallback".into(), base: None, base_color: [0.63, 0.63, 0.67, 1.0], layer: Layer::None, uv_scroll: [0.0; 2], tex_matrix: None, slot: None, states: Vec::new(), pass: None, sweep: None, cull: false, rim: false, rim_insert: false, brake: None, rider: None, vu15: None });
+            scene.materials.push(Material { name: "fallback".into(), base: None, base_color: [0.63, 0.63, 0.67, 1.0], layer: Layer::None, uv_scroll: [0.0; 2], tex_matrix: None, slot: None, states: Vec::new(), pass: None, pass_after_carpaint: None, sweep: None, cull: false, rim: false, rim_insert: false, brake: None, rider: None, vu15: None });
             for p in scene.meshes.iter_mut().flat_map(|m| &mut m.primitives) {
                 if p.material == usize::MAX {
                     p.material = fallback;
@@ -894,6 +898,9 @@ impl Scene {
         for (k, m) in self.materials.iter_mut().enumerate() {
             let (pass, cull) = base.with(&m.states).pass_and_cull();
             m.pass = pass.filter(|_| !m.states.is_empty());
+            // Carpaint's draw FUN_003B6DC8 restores none of its list (`gs::CARPAINT_STATES`), so a material drawn after
+            // one in the same pass starts from the base with that list applied (GU-126).
+            m.pass_after_carpaint = base.with(&gs::CARPAINT_STATES).with(&m.states).pass_and_cull().0.filter(|_| !m.states.is_empty());
             // The cull of a material drawn by a sweep (the car's own materials) or by the wheel parts draw.
             m.cull = cull && (m.sweep.is_some() || wheel.contains(&k));
         }
@@ -1274,7 +1281,7 @@ fn material(m: gltf::Material) -> Result<Material> {
     // A rider's first pass overwrites the frame (`ps2blend 0 0 As Cs`, 0x0A) or blends (`visor_normal`, 0x44, alpha
     // test always).
     let pass = rider.as_ref().map(|r| if r.blend1 & 0xFF == 0x0A { Pass::Opaque } else { Pass::Translucent });
-    let mut material = Material { name: m.name().unwrap_or_default().to_owned(), base, base_color: pbr.base_color_factor(), layer, uv_scroll, tex_matrix: None, slot, states, pass, sweep, cull: false, rim, rim_insert, brake, rider, vu15 };
+    let mut material = Material { name: m.name().unwrap_or_default().to_owned(), base, base_color: pbr.base_color_factor(), layer, uv_scroll, tex_matrix: None, slot, states, pass, pass_after_carpaint: None, sweep, cull: false, rim, rim_insert, brake, rider, vu15 };
     if let Some(c) = rim_own {
         // Set once with the instance's colour; `rim` stays false so the car's `RimChromecolor` does not replace it.
         material.rim = true;
@@ -1325,7 +1332,7 @@ mod data_tests {
     fn body_chrome_takes_the_car_colours() {
         let make = |name: &str, extra: RigPasses| {
             let masked = matches!(extra, RigPasses::Masked { .. });
-            Material { name: name.into(), base: None, base_color: [1.0; 4], layer: Layer::Rig { scale: if masked { [1.0; 4] } else { [0.0, 255.0 / 128.0, 0.0, 1.0] }, morph: false, texgen: (!masked).then_some([0.8, 0.5, 0.5, 1.0]), tinted: false, opaque: true, extra }, uv_scroll: [0.0; 2], tex_matrix: None, slot: Some("__envmap__".into()), states: Vec::new(), pass: None, sweep: None, cull: false, rim: false, rim_insert: false, brake: None, rider: None, vu15: None }
+            Material { name: name.into(), base: None, base_color: [1.0; 4], layer: Layer::Rig { scale: if masked { [1.0; 4] } else { [0.0, 255.0 / 128.0, 0.0, 1.0] }, morph: false, texgen: (!masked).then_some([0.8, 0.5, 0.5, 1.0]), tinted: false, opaque: true, extra }, uv_scroll: [0.0; 2], tex_matrix: None, slot: Some("__envmap__".into()), states: Vec::new(), pass: None, pass_after_carpaint: None, sweep: None, cull: false, rim: false, rim_insert: false, brake: None, rider: None, vu15: None }
         };
         let set = |name: &str| {
             let mut m = make(name, RigPasses::None);
@@ -1348,7 +1355,7 @@ mod data_tests {
 
     #[test]
     fn aa1_classes_are_the_three_anti_aliased_templates() {
-        let m = |name: &str| Material { name: name.into(), base: None, base_color: [1.0; 4], layer: Layer::None, uv_scroll: [0.0; 2], tex_matrix: None, slot: None, states: Vec::new(), pass: None, sweep: None, cull: false, rim: false, rim_insert: false, brake: None, rider: None, vu15: None };
+        let m = |name: &str| Material { name: name.into(), base: None, base_color: [1.0; 4], layer: Layer::None, uv_scroll: [0.0; 2], tex_matrix: None, slot: None, states: Vec::new(), pass: None, pass_after_carpaint: None, sweep: None, cull: false, rim: false, rim_insert: false, brake: None, rider: None, vu15: None };
         for name in [
             "colour:aa_trim#__metalflake__",
             "colour:aa_chrome#__envmap__",
@@ -1365,7 +1372,7 @@ mod data_tests {
 
     #[test]
     fn fov_scaled_classes_are_named_by_their_template() {
-        let m = |name: &str| Material { name: name.into(), base: None, base_color: [1.0; 4], layer: Layer::None, uv_scroll: [0.0; 2], tex_matrix: None, slot: None, states: Vec::new(), pass: None, sweep: None, cull: false, rim: false, rim_insert: false, brake: None, rider: None, vu15: None };
+        let m = |name: &str| Material { name: name.into(), base: None, base_color: [1.0; 4], layer: Layer::None, uv_scroll: [0.0; 2], tex_matrix: None, slot: None, states: Vec::new(), pass: None, pass_after_carpaint: None, sweep: None, cull: false, rim: false, rim_insert: false, brake: None, rider: None, vu15: None };
         assert_eq!(m("colour:chrome#__envmap__").fov_lod(), Some(1.0));
         assert_eq!(m("colour:more_chrome_wheel_hi_lod#__specular__~own(1,1,1,0.2)").fov_lod(), Some(1.0));
         assert_eq!(m("resources/vehicle/rim.ppf#143@6040@more_chrome_wheel#__specular__").fov_lod(), Some(1.0));
@@ -1376,7 +1383,7 @@ mod data_tests {
 
     #[test]
     fn rim_chrome_takes_the_car_colour() {
-        let mut m = Material { name: "m".into(), base: None, base_color: [1.0; 4], layer: Layer::Rig { scale: [255.0 / 128.0, 255.0 / 128.0, 255.0 / 128.0, 1.0], morph: false, texgen: Some([0.8, 0.5, 0.5, 0.2]), tinted: false, opaque: true, extra: RigPasses::None }, uv_scroll: [0.0; 2], tex_matrix: None, slot: Some("__envmap__".into()), states: Vec::new(), pass: None, sweep: None, cull: false, rim: true, rim_insert: false, brake: None, rider: None, vu15: None };
+        let mut m = Material { name: "m".into(), base: None, base_color: [1.0; 4], layer: Layer::Rig { scale: [255.0 / 128.0, 255.0 / 128.0, 255.0 / 128.0, 1.0], morph: false, texgen: Some([0.8, 0.5, 0.5, 0.2]), tinted: false, opaque: true, extra: RigPasses::None }, uv_scroll: [0.0; 2], tex_matrix: None, slot: Some("__envmap__".into()), states: Vec::new(), pass: None, pass_after_carpaint: None, sweep: None, cull: false, rim: true, rim_insert: false, brake: None, rider: None, vu15: None };
         // `gold` (1, 0.85, 0.55, 0.5): basecolor bytes (255, 216, 140) / 128, lift 0.5.
         m.set_rim_chrome([1.0, 0.849999, 0.549999, 0.5]);
         assert_eq!(m.layer, Layer::Rig { scale: [255.0 / 128.0, 216.0 / 128.0, 140.0 / 128.0, 1.0], morph: false, texgen: Some([0.8, 0.5, 0.5, 0.5]), tinted: false, opaque: true, extra: RigPasses::None });
@@ -1398,7 +1405,7 @@ mod data_tests {
     #[test]
     fn rim_insert_takes_the_car_colour() {
         // The export's class defaults (1, 0.1, 0.1, 1): basecolor (255, 25, 25, 128) = mem 42 (neutral instance colour).
-        let mut m = Material { name: "m".into(), base: None, base_color: [1.0; 4], layer: Layer::Rig { scale: [0.0; 4], morph: false, texgen: None, tinted: false, opaque: false, extra: RigPasses::VertexColour }, uv_scroll: [0.0; 2], tex_matrix: None, slot: None, states: Vec::new(), pass: None, sweep: None, cull: false, rim: false, rim_insert: true, brake: None, rider: None, vu15: None };
+        let mut m = Material { name: "m".into(), base: None, base_color: [1.0; 4], layer: Layer::Rig { scale: [0.0; 4], morph: false, texgen: None, tinted: false, opaque: false, extra: RigPasses::VertexColour }, uv_scroll: [0.0; 2], tex_matrix: None, slot: None, states: Vec::new(), pass: None, pass_after_carpaint: None, sweep: None, cull: false, rim: false, rim_insert: true, brake: None, rider: None, vu15: None };
         m.set_rim_insert([1.0, 0.1, 0.1, 1.0]);
         assert!(matches!(m.layer, Layer::Rig { scale: [s0, s1, s2, s3], .. } if s0 == 255.0 / 128.0 && s1 == 25.0 / 128.0 && s2 == 25.0 / 128.0 && s3 == 1.0), "{:?}", m.layer);
         // Alpha 0.5: (127 + 1) >> 1 = 64.
@@ -1467,7 +1474,7 @@ mod data_tests {
 
     #[test]
     fn scaling_a_pass_leaves_shared_meshes_alone_in_other_passes() {
-        let mat = Material { name: "m".into(), base: None, base_color: [1.0, 0.5, 1.0, 1.0], layer: Layer::None, uv_scroll: [0.0; 2], tex_matrix: None, slot: None, states: Vec::new(), pass: None, sweep: None, cull: false, rim: false, rim_insert: false, brake: None, rider: None, vu15: None };
+        let mat = Material { name: "m".into(), base: None, base_color: [1.0, 0.5, 1.0, 1.0], layer: Layer::None, uv_scroll: [0.0; 2], tex_matrix: None, slot: None, states: Vec::new(), pass: None, pass_after_carpaint: None, sweep: None, cull: false, rim: false, rim_insert: false, brake: None, rider: None, vu15: None };
         let mesh = Mesh { name: "a".into(), primitives: vec![Primitive { vertices: vec![], indices: vec![], material: 0 }] };
         let inst = |pass| Instance { pass, mesh: 0, transform: Mat4::IDENTITY, name: String::new(), lod: None, rim_look: 0, parts: vec![], sphere: None, pvs: None, reflected: false, states: vec![], bone: None };
         let mut s = Scene { meshes: vec![mesh], materials: vec![mat], instances: vec![inst(Pass::Opaque), inst(Pass::Additive), inst(Pass::Additive)], ..Default::default() };
@@ -1481,7 +1488,7 @@ mod data_tests {
 
     #[test]
     fn swept_materials_and_wheel_parts_take_the_cull() {
-        let mat = |states: Vec<(u8, u32)>, sweep| Material { name: "m".into(), base: None, base_color: [1.0; 4], layer: Layer::None, uv_scroll: [0.0; 2], tex_matrix: None, slot: None, states, pass: None, sweep, cull: false, rim: false, rim_insert: false, brake: None, rider: None, vu15: None };
+        let mat = |states: Vec<(u8, u32)>, sweep| Material { name: "m".into(), base: None, base_color: [1.0; 4], layer: Layer::None, uv_scroll: [0.0; 2], tex_matrix: None, slot: None, states, pass: None, pass_after_carpaint: None, sweep, cull: false, rim: false, rim_insert: false, brake: None, rider: None, vu15: None };
         let window = vec![(3, 0), (4, 1), (9, 15)];
         let mesh = |material| Mesh { name: "m".into(), primitives: vec![Primitive { vertices: vec![], indices: vec![], material }] };
         let inst = |mesh, name: &str| Instance { pass: Pass::Opaque, mesh, transform: Mat4::IDENTITY, name: name.into(), lod: None, rim_look: 0, parts: vec![], sphere: None, pvs: None, reflected: false, states: vec![], bone: None };
@@ -1496,6 +1503,13 @@ mod data_tests {
         // car_window blends culled; carpaint (no states) keeps the default pass, culled; a wheel part (no sweep) is
         // culled by the parts draw; another unswept material is not.
         assert_eq!(got, vec![(Some(Pass::TypeBlendAlways), true), (None, true), (None, true), (None, false)]);
+        // After a carpaint (GU-126) car_window keeps its own ALWAYS; materials without states keep the model's pass.
+        assert_eq!(s.materials.iter().map(|m| m.pass_after_carpaint).collect::<Vec<_>>(), vec![Some(Pass::TypeBlendAlways), None, None, None]);
+        // `aa_trim` (ABE off, no test of its own): Cs where As ≠ 0 over the defaults, every texel after a carpaint;
+        // `licenseplate` likewise blends its As = 0 texels with depth.
+        let mut c = Scene { materials: vec![mat(vec![(3, 0x10144), (7, 1), (9, 7), (11, 0)], Some(3)), mat(vec![(3, 0), (9, 7)], Some(1))], ..Default::default() };
+        c.resolve_material_states(gs::RenderState::CARS);
+        assert_eq!(c.materials.iter().map(|m| (m.pass, m.pass_after_carpaint)).collect::<Vec<_>>(), vec![(Some(Pass::TypeSource), Some(Pass::TypeOpaque)), (Some(Pass::TypeBlend), Some(Pass::TypeBlendAlways))]);
         // The traffic's materials cull nothing.
         let mut t = Scene { materials: vec![mat(window, None)], ..Default::default() };
         t.resolve_material_states(gs::RenderState::TRAFFIC);
