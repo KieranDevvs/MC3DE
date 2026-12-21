@@ -1956,6 +1956,10 @@ values below are interim placeholders that keep the engine runnable; each must b
         try: a GS dump of this frame (PCSX2's GS debugger) to read the hat's draw directly. Blocked like pad input:
         PCSX2 2.8.2 has no command-line GS dump (`-help`: no such switch), only the hotkey / menu, which needs window
         input this setup cannot send (the computer-use grant cannot name the portable PCSX2; PINE has no such call).
+      - The same matched frame shows the player's Jetta from behind: PCSX2's paint reads brighter and redder (boot
+        lid (50, 44, 43) vs the port's (35, 32, 32); rear panel (47, 21, 21) vs (29, 15, 15)) with its camera a little
+        closer. Not a fair paint check yet: the port loaded the stock `vp_jetta_03`, while the state's car may carry
+        the save's own paint (its carcfg); read the car's paint colour through PINE before comparing (GU-126 / GU-42).
       - Frame alpha (the source weight with `m_useFbAlpha`, 19 of 39 files): the port writes each draw's own As where
         the GS writes As (blending never touches it; the clear writes 0, the sky hat and single-texture city / prop
         draws their texel × vertex alpha, `city_window` its base texture's alpha, `city_road` its grain's, the decal
