@@ -2094,6 +2094,15 @@ values below are interim placeholders that keep the engine runnable; each must b
         = `flare_color` × the fade, size +0x70 = city +0xC8 × `flare_size`, fixed; pass 3 binds `fx_glowstar`
         +0x13C), so the port's halo is now bluer and brighter than the PS2's at r 4 ((123, 126, 168) against
         (98, 84, 89)).
+        Checked for a code cause (2026-12-21, a delegated trace): none found. FUN_00396DA8 calls FUN_00259FA0 per light
+        (gated by the instance byte +8, light flags +0x22 bit 2 and the flashing cosine); `flare_on`, `flare_intensiry`
+        and `flare_distance` (parfile +0x80 / +0x84 / +0x8C, registered by FUN_0025CC10) are not read on this path;
+        pass 3 reads `starMultiply` (block +0x50) and `starScale` (+0x60) at 0x253830..0x25386C, shares the other
+        passes' render state, and needs only +0xA7 bit 1 and +0xA6 (0x2537C8..0x2537DC); FUN_002541B0 leaves
+        intensity 1 for a non-directional light. So the code predicts a flare of alpha about 0.83 × 0.58 ≈ 0.45 and
+        half-size 3.15. Left to check: how the P8 `fx_glowstar` (64 × 64, CLUT) and the `fx_hlight_glow` texels and
+        their CLUT alpha reach the GS against the export, or a live PINE read of this lamp's queued entry (mcGlow
+        +0x2D0 + 0xB0·n: colour 0, +0x340, +0x36C) and the frame block.
       - The same matched frame shows the player's Jetta from behind: PCSX2's paint reads brighter and redder (boot
         lid (50, 44, 43) vs the port's (35, 32, 32); rear panel (47, 21, 21) vs (29, 15, 15)) with its camera a little
         closer. Not a fair paint check yet: the port loaded the stock `vp_jetta_03`, while the state's car may carry
