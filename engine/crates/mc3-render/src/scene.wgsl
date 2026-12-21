@@ -29,6 +29,7 @@ struct MaterialParams {
     kind: u32,       // 0 simple, 1 window, 2 detail, 3 water, 4 specular, 5 carpaint + vinyl
     flags: u32,      // bit 0: has base texture
     alpha_ref: f32,  // GS alpha test reference (ATST GREATER), 0..1 where 1.0 = PS2 alpha 0x80
+    mask_alpha: f32, // flags bit 14: non-zero = pass 1's vertex alpha factor C of 0x80, (At · C) >> 7 (`sprocket`, GU-127)
     uv_scroll: vec2<f32>,  // light cards: uv0 += fract(uv_scroll * time) (texture matrix, FUN_002AF440)
     slide: vec2<f32>,      // flags bit 4 (texture matrix): uv = scale * uv0 + fract(uv_scroll * time + slide)
     glow: vec2<f32>,       // .x: flags bit 22's pass 3 alpha (`brakeTemp`)
@@ -865,7 +866,20 @@ fn shade_layers(in: VertexOut) -> vec4<f32> {
         // VU program 1's lit branch (flags bit 15; vu1.md "Program 1", 0x25C..0x2AE): min(rig, 1) × (+128 bytes / 255)
         // × mem 42, the alpha byte included (the renderer puts `_DENT`.w's raw byte in the vertex alpha). The vertex
         // colour is exported as bytes / 128, so × 128 / 255.
-        if ((material.flags & 32768u) != 0u && material.tint.x >= 0.0) {
+        // GU-127: in the VU's integers, as `fs_train` and `lighting::builtin_lit_bytes` / `gs_modulate`: the colour
+        // ftoi0(min(rig, 1) × byte · I × mem 42) (I a hair under 1 / 255, so a 255 byte under a saturated rig and mem
+        // 42 = 128 gives 127), then the GS's (T · C) >> 7 with the texel's alpha of 0x80.
+        if ((material.flags & 32768u) != 0u && material.tint.x >= 0.0 && (material.flags & 64u) == 0u) {
+            let q = floor(min(in.color * 128.0 + 0.5, vec4<f32>(255.0))) * VU_BYTE;
+            let cv = floor(vec4<f32>(rig_lit(in), 1.0) * q * material.tint * 128.0);
+            let tb = floor(base * vec4<f32>(255.0, 255.0, 255.0, 128.0) + 0.5);
+            let c = min(floor(tb * cv / 128.0), vec4<f32>(255.0));
+            rgb = c.rgb / 255.0;
+            src_a = c.a / 128.0;
+            if ((material.flags & 128u) == 0u) {
+                alpha = src_a;
+            }
+        } else if ((material.flags & 32768u) != 0u && material.tint.x >= 0.0) {
             rgb = rgb * in.color.rgb * (128.0 / 255.0);
             alpha = alpha * in.color.a * (128.0 / 255.0);
             src_a = src_a * in.color.a * (128.0 / 255.0);
@@ -896,6 +910,10 @@ fn shade_layers(in: VertexOut) -> vec4<f32> {
         }
         rgb = e.rgb * lit * material.tint.rgb;
         alpha = clamp(base.a * material.tint.w, 0.0, 1.0);
+        // `sprocket` (GU-127, `envmap::sprocket_alpha`): pass 1 writes (At · C) >> 7 with C = ftoi0(255 · I · 128) = 127.
+        if (material.mask_alpha > 0.0) {
+            alpha = floor(floor(base.a * 128.0 + 0.5) * material.mask_alpha / 128.0) / 128.0;
+        }
         // masked_chrome's pass 2 is `colorwrite rgba` with `alphafunc always` (vu1.md "`masked_chrome`"): it leaves
         // its own As = the map texel's alpha × F (1: mem 53.y = 1) × mem 42.w 0x80 / 128 in the frame, wherever pass
         // 1's Ad came from (GU-128). The rims' program-17 pass (no bit 16) keeps the shaded alpha (interim).

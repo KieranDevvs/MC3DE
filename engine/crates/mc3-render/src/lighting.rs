@@ -111,6 +111,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn base_renderer_car_templates_drop_ftoi0s_step() {
+        // GU-127: scene.wgsl flags bit 15 (`wheel_inner`, `wheel_floating_poly`, `single_pass_wheel`) in the VU's
+        // integers. A white (255) vertex under a saturated rig and basecolor 255 under `modulate` (mem 42 = 128):
+        // ftoi0(255 · I · 128) = 127, so a white full texel gives (255 · 127) >> 7 = 253 with alpha 127 of 0x80.
+        let m = mem42([255, 255, 255, 255], [0xFF, 0xFF, 0xFF, 0x80], false);
+        let c = builtin_lit_bytes(Vec3::ONE, [255; 4], m);
+        assert_eq!(c, [127; 4]);
+        assert_eq!(gs_modulate([255, 255, 255, 128], c), [253, 253, 253, 127]);
+        // Products that are not whole PS2 units floor as before: half the rig gives ⌊63.998⌋ = 63.
+        assert_eq!(builtin_lit_bytes(Vec3::splat(0.5), [255; 4], m)[0], 63);
+    }
+
+    #[test]
     fn rig_sum_skips_back_facing_lights() {
         let d = [Vec3::new(0.0, -1.0, 0.0), Vec3::new(0.0, 1.0, 0.0), Vec3::X];
         let c = [Vec3::splat(0.5), Vec3::splat(0.25), Vec3::new(0.1, 0.2, 0.3)];

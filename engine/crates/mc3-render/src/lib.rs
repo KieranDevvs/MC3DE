@@ -153,7 +153,9 @@ struct MaterialParams {
     kind: u32,
     flags: u32,
     alpha_ref: f32,
-    _pad0: f32,
+    /// Flags bit 14: when non-zero, pass 1's vertex alpha factor C (of 0x80) the GS multiplies the texel alpha by, (At · C) >> 7
+    /// (`sprocket`: ftoi0(255 · I · 128) = 127, `envmap::sprocket_alpha`).
+    mask_alpha: f32,
     uv_scroll: [f32; 2],
     _pad: [f32; 4],
     /// Rig `texgen` (flags bit 5): mem 53.x, scale, slide, ambient lift (Layer::Rig).
@@ -172,7 +174,7 @@ fn rider_params(sh: &rider::RiderShade, flags: u32) -> MaterialParams {
         kind: 0,
         flags,
         alpha_ref: CITY_ALPHA_REF,
-        _pad0: 0.0,
+        mask_alpha: 0.0,
         uv_scroll: [0.0; 2],
         _pad: [sh.second[0], sh.second[1], sh.second[2], byte],
         texgen: [sh.scale, sh.blend.mode() as f32, sh.fov_scaled as u32 as f32, 0.0],
@@ -703,7 +705,7 @@ impl ModelBuilder {
                     Some([su, sv, fu, fv, ou, ov]) => ([su, sv], [fu, fv], [ou, ov, 0.0, 0.0]),
                     None => (scale, m.uv_scroll, [0.0; 4]),
                 };
-                let mut params = MaterialParams { base_color: m.base_color, tint, scale, kind, flags, alpha_ref: CITY_ALPHA_REF, _pad0: 0.0, uv_scroll, _pad: pad, texgen: match m.layer {
+                let mut params = MaterialParams { base_color: m.base_color, tint, scale, kind, flags, alpha_ref: CITY_ALPHA_REF, mask_alpha: 0.0, uv_scroll, _pad: pad, texgen: match m.layer {
                     Layer::Rig { texgen: Some(t), .. } => t,
                     Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Window { params }, .. } => params,
                     Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Carbon { uv }, .. } => [uv[0], uv[1], 3.0, 0.0],
@@ -715,6 +717,11 @@ impl ModelBuilder {
                     Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Rubber { .. }, .. } => crate::envmap::RUBBER_TEXGEN,
                     _ => [0.0; 4],
                 } };
+                // GU-127: `sprocket`'s pass 1 (program 1's lit branch, `colorwrite a`) writes the texel alpha × ftoi0(the
+                // +128 byte · I · 128) >> 7; every sprocket vertex of the 14 bikes holds 255, so C = 127.
+                if m.template() == "sprocket" && matches!(m.layer, Layer::Rig { extra: mc3_assets::RigPasses::Masked { lit: true, .. }, .. }) {
+                    params.mask_alpha = envmap::sprocket_alpha_byte(255);
+                }
                 // GU-173: a class that rescales its reflection layer each frame (FUN_003B5F50) gets −lod as the texgen
                 // scale; scene.wgsl `texgen_scale` makes it lod × the view's field-of-view factor.
                 let scaled_layer = matches!(m.layer, Layer::Rig { texgen: Some(_), .. }
@@ -2270,7 +2277,7 @@ impl Renderer {
         let env_group = frame_group("envmap camera", &env_buffer, &white, &white);
         // The specular copy reads the map as its base texture (group 1).
         let specular_source = {
-            let params = MaterialParams { base_color: [1.0; 4], tint: [1.0; 4], scale: [1.0; 2], kind: 0, flags: 1, alpha_ref: 0.0, _pad0: 0.0, uv_scroll: [0.0; 2], _pad: [0.0; 4], texgen: [0.0; 4] };
+            let params = MaterialParams { base_color: [1.0; 4], tint: [1.0; 4], scale: [1.0; 2], kind: 0, flags: 1, alpha_ref: 0.0, mask_alpha: 0.0, uv_scroll: [0.0; 2], _pad: [0.0; 4], texgen: [0.0; 4] };
             let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("__specular__ source"), contents: bytemuck::bytes_of(&params), usage: wgpu::BufferUsages::UNIFORM });
             device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("__specular__ source"),
@@ -2453,7 +2460,7 @@ impl Renderer {
     /// `fx_static_envmap_night`), RGBA8 with PS2 alpha scaled to 255.
     pub fn set_env_backdrop(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u32, rgba: &[u8]) {
         let view = texture(device, queue, width, height, rgba).1;
-        let params = MaterialParams { base_color: [1.0; 4], tint: [1.0; 4], scale: [1.0; 2], kind: 0, flags: 1, alpha_ref: 0.0, _pad0: 0.0, uv_scroll: [0.0; 2], _pad: [0.0; 4], texgen: [0.0; 4] };
+        let params = MaterialParams { base_color: [1.0; 4], tint: [1.0; 4], scale: [1.0; 2], kind: 0, flags: 1, alpha_ref: 0.0, mask_alpha: 0.0, uv_scroll: [0.0; 2], _pad: [0.0; 4], texgen: [0.0; 4] };
         let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("envmap backdrop"), contents: bytemuck::bytes_of(&params), usage: wgpu::BufferUsages::UNIFORM });
         self.env.backdrop = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("envmap backdrop"),
@@ -2471,7 +2478,7 @@ impl Renderer {
     /// scaled to 255; the glows are drawn once it is set.
     pub fn set_env_glow_texture(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u32, rgba: &[u8]) {
         let view = texture(device, queue, width, height, rgba).1;
-        let params = MaterialParams { base_color: [1.0; 4], tint: [1.0; 4], scale: [1.0; 2], kind: 0, flags: 1, alpha_ref: envmap::GLOW_ALPHA_REF, _pad0: 0.0, uv_scroll: [0.0; 2], _pad: [0.0; 4], texgen: [0.0; 4] };
+        let params = MaterialParams { base_color: [1.0; 4], tint: [1.0; 4], scale: [1.0; 2], kind: 0, flags: 1, alpha_ref: envmap::GLOW_ALPHA_REF, mask_alpha: 0.0, uv_scroll: [0.0; 2], _pad: [0.0; 4], texgen: [0.0; 4] };
         let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("envmap glow"), contents: bytemuck::bytes_of(&params), usage: wgpu::BufferUsages::UNIFORM });
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("envmap glow"),
@@ -2527,7 +2534,7 @@ impl Renderer {
     /// 0x80 = 1) for [`DynKind::AlphaTest`].
     pub fn add_dynamic_layer(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, kind: DynKind, alpha_ref: f32, width: u32, height: u32, rgba: &[u8]) -> DynLayerId {
         let view = texture(device, queue, width, height, rgba).1;
-        let params = MaterialParams { base_color: [1.0; 4], tint: [1.0; 4], scale: [1.0; 2], kind: 0, flags: 1, alpha_ref, _pad0: 0.0, uv_scroll: [0.0; 2], _pad: [0.0; 4], texgen: [0.0; 4] };
+        let params = MaterialParams { base_color: [1.0; 4], tint: [1.0; 4], scale: [1.0; 2], kind: 0, flags: 1, alpha_ref, mask_alpha: 0.0, uv_scroll: [0.0; 2], _pad: [0.0; 4], texgen: [0.0; 4] };
         let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("dynamic-material"),
             contents: bytemuck::bytes_of(&params),
@@ -3542,7 +3549,7 @@ impl Renderer {
                 kind: 0,
                 flags: 1 | (u32::from(own.is_some() && d.own_texture) << 1) | (u32::from(own.is_some() && d.model_uv_pass) << 2),
                 alpha_ref: 0.0,
-                _pad0: 0.0,
+                mask_alpha: 0.0,
                 uv_scroll: [0.0; 2],
                 _pad: [d.light_dir[0], d.light_dir[1], d.light_dir[2], 0.0],
                 texgen: [d.normal_scale, d.ambient, d.light_color, 0.0],

@@ -154,6 +154,18 @@ pub fn overlay_pass(chrome: Vec3, texel: Vec4, rim: Vec3) -> Vec3 {
     c + (texel.truncate() * rim * (128.0 / 255.0) - c) * texel.w.clamp(0.0, 1.0)
 }
 
+/// `sprocket`'s pass 1 (the base renderer's lit branch, `decal`, basecolor 0x80FFFFFF so mem 42.w = 128): the vertex
+/// alpha factor ftoi0(byte · I · 128) of 0x80 the GS multiplies the texel alpha by (GU-127): 127 for a 255 byte.
+pub fn sprocket_alpha_byte(byte: u8) -> f32 {
+    (byte as f32 * crate::lighting::VU_BYTE * 128.0).floor()
+}
+
+/// The frame alpha `sprocket`'s pass 1 leaves for its pass 2 (`ps2blend Cs Cd Ad Cd`): (At · C) >> 7 of 0x80, At the
+/// texel alpha (0x80 = 1), C = [`sprocket_alpha_byte`]. scene.wgsl flags bit 14 with `mask_alpha` does the same.
+pub fn sprocket_alpha(texel_a: u32, c: f32) -> f32 {
+    ((texel_a * c as u32) >> 7) as f32 / 128.0
+}
+
 /// `default_shiny_rim(_no_alpha)`'s class mem 53 (FUN_003BB2D8 uploads DAT_00618960, which nothing writes): the texgen
 /// scale and the Fresnel clamp's min, max and scale.
 pub const SHINY_MEM53: [f32; 4] = [0.8, 0.2, 0.8, 1.0];
@@ -430,6 +442,18 @@ mod tests {
         // Half: the normal blend.
         let c = overlay_pass(Vec3::ZERO, Vec4::new(1.0, 1.0, 1.0, 0.5), Vec3::splat(255.0 / 128.0));
         assert!((c - Vec3::splat(0.5)).length() < 1e-6);
+    }
+
+    #[test]
+    fn sprocket_pass_1_alpha_drops_ftoi0s_step() {
+        // A white (255) vertex: 255 · I · 128 = 127.997 → 127, so a full texel (0x80) leaves 127 of 128.
+        assert_eq!(sprocket_alpha_byte(255), 127.0);
+        assert_eq!(sprocket_alpha(128, sprocket_alpha_byte(255)), 127.0 / 128.0);
+        // Partial texels floor: (64 · 127) >> 7 = 63; zero stays zero.
+        assert_eq!(sprocket_alpha(64, 127.0), 63.0 / 128.0);
+        assert_eq!(sprocket_alpha(0, 127.0), 0.0);
+        // A 0x80 vertex byte would halve it: 128 · I · 128 = 64.25 → 64.
+        assert_eq!(sprocket_alpha_byte(128), 64.0);
     }
 
     #[test]

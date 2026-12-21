@@ -58,7 +58,9 @@ the template), `davin_speed_reflector_insert` (draw FUN_003BD7E0: `basecolor` = 
 FUN_003027F0; the car update FUN_002FC880 writes car +0x1330 there every frame through FUN_002F7D90, which the colour
 apply FUN_002C6678 fills from the carcfg's `RimInsertColor` (`wheelinserts`, root +0x80) or the colour wheel at
 (`RimInsertCustomX`, `Y`, 1) with alpha `RimInsertCustomA` / 100) and the car packs' `wheel_inner`; `sprocket`'s first pass writes only the frame alpha (`colorwrite a`).
-Every rim vertex of the three wheel templates has +128 = (255, 255, 255, 255), so there the factor is 1.
+Every rim vertex of the three wheel templates has +128 = (255, 255, 255, 255), so there the factor is 1 less `ftoi0`'s
+step: the port (scene.wgsl flags bit 15, 2026-12-21, GU-127) computes ⌊min(S, 1) · byte · I · mem 42⌋ and the GS's
+(T · C) >> 7 in integers, as `fs_train`, so a white vertex and texel give 253 with alpha 127 of 0x80.
 
 Entry 8 (MSCAL 8 → 0x9E..0x136; the riders' and pedestrians' skinned chains) does not test mem 34.x's lighting bit:
 per vertex the position (+86, × the header scale) is blended through up to three bones (VU 768 + 4i, indices +86.w,
@@ -98,7 +100,9 @@ then `body.mesh`). `train.shadert`'s passes, with the neutral instance colour 0x
    128) without writing depth.
 2. Program 7's texgen (below), `lighting none`, basecolor 255 / 127 under `modulate`: mem 42 = (128, 128, 128, 64).
    The template's material is the `train.shadert` shader class (factory FUN_003B3800, vtable 0x62F9A0, constructor
-   FUN_003B6528: bucket 0x3F; traced 2026-12-13): its draw FUN_003B6558 puts the city root's (DAT_00615B40) +0x1D0 →
+   FUN_003B6528: bucket 0x3F; traced 2026-12-13; the factory is shader system DAT_00618938 +0x18, current while the
+   retail world load FUN_001BDB10 places the world, whose train types reach class id 63 through its placement fixup
+   FUN_003B47B0, GU-127): its draw FUN_003B6558 puts the city root's (DAT_00615B40) +0x1D0 →
    +0x28 (the environment map manager, constructed by FUN_00561378 at 0x257998, and its colour target) in as the
    second pass layer's first texture (instance +0x24 → +8; restored after), uploads mem 53 = (0.4, 0.5, 1, 1.5)
    (FUN_003B5FF0) and mem 52 = (0, 1, 0, 0) with the neutral dent table (FUN_002F42E0), then draws the template
@@ -581,8 +585,12 @@ registers `sprocketSpeed` = 0 at +0x30; draw FUN_003BA780): the ambient re-uploa
 and basecolor restored and 0x70000118 = 0. Pass 1 (program 1, `lighting dir`, `decal`, `colorwrite a`, alpharef 200
 GEQUAL, `failalpha rgbaonly`, cull none) writes the texel alpha × ftoi0(byte · I · 128) / 128; pass 2 (program 6's
 texgen, `texture %1` = `__envmap__` in all 14 packs, `modulate2x`, `ps2blend Cs Cd Ad Cd`, depth not written) the map
-× the lifted rig × 255 / 128 by it: masked_chrome's shape, rig-lit (`extras.mc3.maskedLit`). No code reference to the
-`sprocketSpeed` strings (0x64B330, 0x65E214 besides the constructor) was found, so its writer is not traced (GU-127).
+× the lifted rig × 255 / 128 by it: masked_chrome's shape, rig-lit (`extras.mc3.maskedLit`). The draw reads
+`sprocketSpeed` from its variable array (param 3) at the constructor's index; nothing writes it (2026-12-21, GU-127: of
+the registry lookup FUN_002B31E8's 123 call sites none outside the constructor names it, the copy at 0x64B330 is an
+unreferenced duplicate, and the data holds the name only as the bikes' serialised registry entry), so pass 1 always
+takes the first UV set. Every `sprocket` vertex holds +128 alpha byte 255, so pass 1's alpha is (At · 127) >> 7
+(`envmap::sprocket_alpha`, `MaterialParams.mask_alpha`).
 
 ## `cpv_distort_vtx_dc` (program 15, `lit_textured`, `chrome`, `aa_trim`, `ambient_body`, …): skinned, `lighting dir`
 

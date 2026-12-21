@@ -2388,16 +2388,39 @@ values below are interim placeholders that keep the engine runnable; each must b
         from the carcfg's `RimInsertColor`, below), `wheel_inner` / `wheel_floating_poly` / `single_pass_wheel`
         (program 1; `wheel_floating_poly` and `single_pass_wheel` are one pass); since 2026-12-13 also
         `tex_overlay_chrome_wheel_hi_lod`, `default_shiny_rim(_no_alpha)` and the bikes' `sprocket` (vu1.md "Inherited pass
-        state" and the three paragraphs after it). Their interims: the folded passes clamp once where the GS clamps after
-        each pass; `default_shiny_rim`'s Ad is taken as pass 1's alpha clamped to 1 (texels above 0x80 would add more; checked
+        state" and the three paragraphs after it). Their interims: `default_shiny_rim`'s fold (below); `default_shiny_rim`'s Ad is taken as pass 1's alpha clamped to 1 (texels above 0x80 would add more; checked
         2026-12-21: the CLUTs of all 145 `default_shiny_rim` %0 textures in `rim.ppf` peak at exactly 0x80, so the clamp
-        never changes a value);
-        `sprocket`'s pass 1 is always the first UV set (`sprocketSpeed`, which switches pass 1 to texsrc 1 above π / 8,
-        keeps its registered 0: no writer of the name is found and no bike is driven; checked 2026-12-21: the
-        string `sprocketSpeed` at 0x64B330 has no code reference (no `lui 0x65` + `addiu −0x4CD0` pair, no pointer
-        to it in the executable's data), so nothing in the executable sets it by name) and its alpha is the texel × the
-        vertex byte / 255 without `ftoi0`'s dropped step (127 of 128 for a white vertex), as the base renderer's other car
-        templates; when the view has not drawn the map, the three fall back to their pass-1 texture. `more_chrome_wheel` pass 1's vertex
+        never changes a value); when the view has not drawn the map, the three fall back to their pass-1 texture (what the game's bound map
+        holds then is not traced).
+      - Resolved 2026-12-21: `sprocket`'s UV set. Its draw FUN_003BA780 reads `sprocketSpeed` from the draw's variable
+        array (param 3) at the index its constructor FUN_003BA6F8 stores at +0x30 (FUN_002B3290 registers the name with
+        default 0 in the template's registry list +0xC, FUN_002B31E8 returns its position), and sets pass 1's layer byte
+        +0x21 = 1 (texsrc 1) only above π / 8. Writers of such arrays go through indices resolved by name (e.g. FUN_003027F0
+        → FUN_002F7D10 for `rim_chrome_color_r..a`). Of FUN_002B31E8's 123 call sites, 23 pass an immediate string and
+        the other 100 are the shader library's own constructors (0x3B6158..0x3C3878, names held in saved registers), the
+        registration FUN_002B3290 and the template parser's FUN_002AEAB0 (a pass parameter naming a variable: a reader).
+        The only referenced copy of the string, 0x65E214, is used by the constructor alone (0x3BA72C); the copy at
+        0x64B330 sits in a block of unreferenced duplicates (`CoplightRFlasher`, `DistortEnvScale`, … whose used copies
+        are at 0x65E511 / 0x65E595). In the data the name occurs only in the 14 bikes' `_g.pck` (and their `.dat`
+        copies), as the serialised registry entry. So nothing writes it: the value stays 0 and pass 1 always takes the
+        first UV set, as ported. Inference: a writer by position (no name lookup) was not found and is not expected.
+      - Resolved 2026-12-21: `sprocket`'s pass-1 alpha. Pass 1 (program 1's lit branch, basecolor 0x80FFFFFF, mem 42.w =
+        128) writes the texel alpha × ftoi0(byte · I · 128) >> 7; every `sprocket` vertex of the 14 exported bikes holds
+        +128 alpha byte 255 (`_DENT`.w), so C = 127 and a full texel leaves 127 of 128. Ported: `MaterialParams.mask_alpha`
+        = `envmap::sprocket_alpha_byte(255)` for the `sprocket` template, scene.wgsl flags bit 14 then writes
+        ⌊At · C / 128⌋ / 128 (`envmap::sprocket_alpha`); test `sprocket_pass_1_alpha_drops_ftoi0s_step`. No golden shows a
+        bike.
+      - Checked 2026-12-21, the folded passes' clamp: the port's target is Rgba8Unorm, so a fold's fragment is clamped
+        to [0, 1] once before the hardware blend, where the GS clamps (COLCLAMP) after each pass. For a normal blend over
+        a normal blend with every operand in [0, 1] (`more_chrome_wheel` / `sprocket`'s map by Ad, `tex_overlay`'s
+        texture over the clamped chrome, `default_shiny_rim_no_alpha`, the trains' pass 2) neither clamp ever cuts, and
+        c₁a₁(1 − a₂) + e·a₂ + Cd(1 − a₁)(1 − a₂) is the same both ways, so those folds differ only by the GS's 8-bit
+        rounding of the intermediate frame colour (at most 1 / 255 a pass). The exception is `default_shiny_rim`
+        (`ps2blend Cs 0 Ad Cd` added over pass 1's normal blend): the GS gives min(c₁a₁ + Cd(1 − a₁) + e·k·a₁, 1), the port
+        min(c₁ + e·k, 1)·a₁ + Cd(1 − a₁), lower where c₁ + e·k > 1 and a₁ < 1. That happens: of the 117 `default_shiny_rim`
+        pass-1 textures in the exports, 324,489 of 475,200 texels have alpha below 0x80 (80,667 at or above the alpharef
+        32). Interim: drawing it exactly needs a premultiplied blend (One, OneMinusSrcAlpha with the fragment × a₁),
+        which is min(min(X, 1) + Y, 1) = min(X + Y, 1); not ported (the per-pass fog of pass 2 is not traced either). `more_chrome_wheel` pass 1's vertex
         alpha is taken as 0x80, as masked_chrome's (checked 2026-12-21: pass 1 runs the base renderer, whose alpha is
         the +128 alpha byte / 255, and every `more_chrome_wheel`, `default_shiny_rim` and `_no_alpha` vertex in
         `rim.ppf`'s level-0 meshes holds 255, so the factor is 1 as taken, less `ftoi0`'s step listed below).
@@ -2439,12 +2462,13 @@ values below are interim placeholders that keep the engine runnable; each must b
       - The base renderer (VU program 1, vu1.md "Program 1"; ported 2026-12-13 for `wheel_inner`, `wheel_floating_poly`,
         `single_pass_wheel`): its lit colour takes the +128 alpha byte / 255 into the alpha, which the renderer now
         reads from `_DENT`.w (every rim vertex of those templates holds 255, test
-        `Base_renderer_rim_templates_are_lit_by_program_1`); the car path multiplies in floats and does not model
-        `ftoi0`'s dropped step (I = 0x3B807FED: 128 → 127 for a white vertex), which the trains' `fs_train` does. Scope (2026-12-21): I
-        is 1/255 · (1 − 2.4e-5), so `ftoi0` loses a step only where the product is a whole number of PS2 units (a 255 byte
-        under a saturated rig and mem 42 = 128 gives 127.997 → 127); other products floor as they would anyway. The
-        port's car rig layer works in floats with no per-stage floor, so matching it means `fs_train`'s integer chain
-        (⌊min(rig, 1) · q · 128⌋, then (T · C) >> 7) on the car's base-renderer templates; at most 1 / 128 darker.
+        `Base_renderer_rim_templates_are_lit_by_program_1`). Resolved 2026-12-21, `ftoi0`'s dropped step (I = 0x3B807FED
+        = 1/255 · (1 − 2.4e-5): a step is lost only where the product is a whole number of PS2 units, e.g. a 255 byte
+        under a saturated rig and mem 42 = 128 gives 127.997 → 127): scene.wgsl flags bit 15 now runs `fs_train`'s
+        integer chain, ⌊min(rig, 1) · q · mem 42⌋ with q = byte · I, then the GS's (T · C) >> 7 with the texel alpha of
+        0x80 (`lighting::builtin_lit_bytes` / `gs_modulate`), so a white vertex and texel give 253 with alpha 127 of 0x80
+        (test `base_renderer_car_templates_drop_ftoi0s_step`). The `tinted` variant (flags bit 6) keeps the float path.
+        Goldens unchanged to the logged precision.
         `davin_speed_reflector_insert` (2026-12-13): the car update FUN_002FC880 writes car +0x1330 (FUN_002C6640)
         through FUN_002F7D90 into the rim's `rim_insert_color_r..a` (indices resolved at render object +0xA4..+0xAA by
         FUN_003027F0); the colour apply FUN_002C6678 (0x2C7070..0x2C70E8) fills +0x1330 from `RimInsertColor` into
@@ -2476,13 +2500,21 @@ values below are interim placeholders that keep the engine runnable; each must b
         instance rig, `Renderer::set_object_rigs`; passes 3 and 1 on program 1's lit branch in one normal-blended
         fragment, `fs_train` / `lighting::train_body`). Pass 2 (ported 2026-12-13): the `train.shadert` class draw
         FUN_003B6558 binds the environment map and uploads mem 53 = (0.4, 0.5, 1, 1.5) itself (vu1.md "The trains"),
-        folded over pass 1 in `fs_train`; interims: the GS clamps after each pass where the fold clamps once, with no
-        map drawn the pass is left out, and the train material is taken to be built by the shader factory FUN_003B3800
-        as every named template is (the `.type` loader's factory call is not traced; lead 2026-12-21: nothing calls
-        FUN_003B3800 directly, its only pointer is the slot 0x62E534 of the table at 0x62E528, whose address is built
-        at 0x2AFCB8 / 0x2AFD28 / 0x2AFDA8, 0x2B2260 / 0x2B2528 / 0x2B27F8 and 0x2B3C54 / 0x2B3F0C / 0x2B41CC (inference:
-        the shader-library code beside the template parser FUN_002B0AC0); which of them the `.type` path reaches is
-        still to trace). The instance colour (state 0x0E) is the defaults table 0x615D10's
+        folded over pass 1 in `fs_train`; interim: with no map drawn the pass is left out. The fold's single clamp is
+        exact for this normal-over-normal pair up to the GS's 8-bit rounding of pass 1's frame colour (the clamp check
+        above). Resolved 2026-12-21, the factory call: 0x62E528 is a factory vtable (+8 destructor 0x5C5D08, +0xC create
+        by name FUN_003B3800, +0x10 FUN_003B4718, +0x14 placement fixup FUN_003B47B0, +0x18 FUN_003B50E8), built only by
+        FUN_003B37C0 (base FUN_002AF768), which FUN_003B2F30 stores at shader system +0x18 (DAT_00618938, set by
+        FUN_003B2EF8). The current factory is DAT_00615E48; the template loaders call its +0xC (0x2A5854 / 0x2A5D24, the
+        `ShadingGroup` parser FUN_002A5698) and the model fixup FUN_002A6760 its +0x18 → FUN_002B35B0 → +0x14. The retail
+        world load FUN_001BDB10 sets DAT_00615E48 = DAT_00618938 +0x18 around FUN_0021DF38 (0x1BDDFC..0x1BDE28), whose
+        placed world FUN_0021E280 → FUN_0021E090 fixes the train manager at world +0x11C (FUN_0022F508 → FUN_00233108
+        → each 0x100-byte type FUN_002300A8 → its model +0x30, FUN_002A6760). FUN_003B47B0's jump table 0x65DAB0 sends
+        class id 63 (instance +4 & 0x7F; the class's bucket 0x3F) to FUN_002B29B8 and vtable 0x62F9A0 (0x3B5040), and
+        FUN_003B3800 builds the same vtable for the name `train.shadert` (0x65DA6E, referenced only there). The
+        only other store of 0x62F9A0 is 0x5C5F78 (its destructor). So the train material is the `train.shadert`
+        class through factory +0x18, as ported (the text build path FUN_0021A9F8 → FUN_0022FC50 is world vtable
+        0x624D08's +0x10, not called by FUN_0021DF38). The instance colour (state 0x0E) is the defaults table 0x615D10's
         0x80FFFFFF (reset once before slot 6). (Resolved 2026-12-21: the lamps' glows (FUN_002546B8, run first when
         +0x71) write no state 0x0E: FUN_002546B8 only faces and queues glow records (FUN_00250770, FUN_002541B0,
         FUN_00251AA8 → FUN_002514F0, with FUN_00240E80 / FUN_002410D8 maths) and none of them touches the scratchpad
