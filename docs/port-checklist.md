@@ -2871,6 +2871,14 @@ values below are interim placeholders that keep the engine runnable; each must b
       the rig dots (no change for the unscaled cars: goldens 8 / 8 ok). In the same placement the icon is now (78, 86,
       230) (was (63, 66, 166)) against PCSX2's (116, 131, 255). Left: the rest of that gap (the background under the
       additive icon and the glow differ between the two frames: the racers had moved on).
+      Less the background next to each icon (additive), PCSX2's icon adds (58, 88, ≥ 217) over (58, 43, 38) and the
+      port's (41, 57, 200) over (37, 29, 30); the port's icon is now flat (B 229..236 over its pixels), as PCSX2's is,
+      so the remaining 0.7× is outside the rig: PCSX2's exceeds the full colour (48, 73, 246) by about 1.2× (its glow
+      over a brighter background), and the port's is below it by the alpha fade (type 1 fades over 200..300 m; its
+      racers had driven on for 60 frames, PCSX2's nearest, racer 4, was 153 m away). A same-distance shot needs the
+      racers held still while the chase camera settles (a shot 2 frames after `tp` shows the camera still behind the
+      car); the control channel cannot freeze the AI yet. Left: that comparison, and the glow over the background
+      (GU-128).
 - [x] GU-95 The career's dynamic difficulty at the race set-up (`difficulty::career_preset`, G-04; opened
       2026-12-08): the checkpoint mediator's vt+0x34 FUN_003F6D60 sets the current race record's difficulty
       (+0x10 / +0x14 ratio through FUN_003F65B8, once, +0x07) and FUN_003F68F8 writes the throttle scale +0x3C
