@@ -718,7 +718,7 @@ defaults 2 and 10), +0x9C intensity, +0x98 size scale, +0xA0 distance, +0xA4 dir
   - Flag 0x40 first runs FUN_002514F0: a second list (up to 128, mcGlow +0x2CC; colour 1 of the record, faded by
     d / DAT_00615B28) used only when city +0x1D0 holds a list with +0x48 set and record flag 0x20 is clear: the car
     environment map's glows, drawn by FUN_005641E8 → FUN_00254130 with `fx_envmap_glow` (vu1.md "The environment
-    map"; not ported, GU-126).
+    map"; ported 2026-12-21, `glow::push_env` / `glow::EnvGlows`, GU-126).
   - Flag 0x10 (car lights): a far point (≤ 500, mcGlow +0x64; position +0x64 with y − lerp(+0x84·city +0x164,
     +0x80·city +0x160, |mcGlow +0xCC|), colour 3 with alpha × intensity when +0xA4).
   - B/2 < d < 500: a distance sprite (pass 5 list, ≤ 500): position +0x64 raised by +0x8C, colour 0's RGB with alpha

@@ -2431,17 +2431,33 @@ values below are interim placeholders that keep the engine runnable; each must b
         (`Renderer` env steps `PropGround` / `PropDefault` with `fs_decal`, the garage props added to the env mask in
         the garage): the chrome and paint in the garage now reflect the room and its grey floor (texture RGB about
         (135, 132, 122)), so the rims are much brighter than before (an empty, dark map); the goldens have no garage
-        interior. Not compared with PCSX2) and the glows (FUN_005641E8 → FUN_00254130, mcGlow's flag-0x40 list; traced 2026-12-21, vu1.md "Glows": the
-        reflecting half vector's place in a 2 × 1.5 orthographic frame, size 0.1 → 0.05 over 75 m). The map's depth is 32-bit
-        float, the game's 16-bit.
+        interior. Not compared with PCSX2). The map's depth is 32-bit float, the game's 16-bit.
+      - (Resolved 2026-12-21: the glows are drawn into it. FUN_005641E8 → FUN_00254130 draws mcGlow's flag-0x40 list
+        (+0x2CC, FUN_002514F0) through program 21 in an orthographic −1..1 frame with the projection's x and y negated:
+        a glow lands at map NDC (−x, −y), half-size `size`, `fx_envmap_glow` mirrored left to right, colour RGB halved,
+        Cs·As + Cd, the alpha written only above AREF 0x20 (AFAIL RGB_ONLY); only with one local player. The flag-0x40
+        queues were traced: prop lights, car lamps and markers always (0xC0), traffic lamps only within half their draw
+        distance of the environment camera and not hidden by its occluders; the list is drawn in pass 8, so the
+        later passes' glows show the next frame (vu1.md "The environment map", Glows). `envmap::glow_triangles`,
+        `glow::EnvGlows` / `env_glow` / `push_env`, `Renderer::set_env_glows`, scene.wgsl `fs_env_glow` /
+        `fs_env_glow_alpha`. Verified by unit tests (the half-vector placement, fade and caps; the sprite corners, UVs
+        and mirroring). The goldens do not show them: a `--shot` renders one frame, whose map has only that frame's
+        traffic lamps in the list (none qualify there); identical with the list emptied. A temporary two-frame render
+        of `atlanta_drive_4s` (not kept) drew 28 glows into the map, visible in the paint's reflection. Not compared
+        with PCSX2.)
       - (Resolved 2026-12-21: the backdrop repeats, as the port samples it. FUN_00562F68 binds it through the texture
         object (+0x34 → the current-texture slot, vtable +0x2C at 0x5636B4), whose CLAMP_1 FUN_0052BDD0 builds from
         the flags word +0x8C; the six `fx_static_envmap_*` files have `flags2` 0, and none of FUN_0052C758's 16
         callers clamps them (the HUD and fonts change the filter, 0x24E230 ors 0x60000, 0x1D6928 / 0x1DC9B4 /
         0x5292A0 act on render targets FUN_0052C008 makes, 0x52BA6C / 0x52BCF8 are the load paths). Tex.md
         "Sampling state".)
-      - The PS2 interpolates the pass-3 colour (the Fresnel alpha) affinely in screen space; the engine's varying is
-        perspective-correct, as its other vertex colours.
+      - (Resolved 2026-12-21: the Fresnel alpha is interpolated affinely. GS vertices are screen positions and RGBAQ
+        is interpolated linearly across them (only STQ carries Q), so scene.wgsl's `fresnel` varying is
+        `@interpolate(linear)`; it also carries `car_window`'s, carbon fibre's and the emissive lights' pass alphas,
+        likewise RGBAQ. Verified by the goldens, each scene against a build without it: the three garage scenes and
+        the drive change only on the car (about 1000 to 2800 pixels, nearly all by 1 level, two or three by up to 66
+        where the alpha crosses a test), within tolerance; the fly scenes are identical. The other vertex colours stay
+        perspective-correct.)
       - Pass 1's As is taken as 1 (the paint map's alpha is 0x80 where `paint_map` fills it; the ramp sprite's
         alpha write is not modelled), so the carpaint draw is opaque under its normal blend.
       - The chrome classes' colours are the pack registry's (`chrome_color_*`, `side_exhaust_chrome_color_*`, the
@@ -2479,20 +2495,27 @@ values below are interim placeholders that keep the engine runnable; each must b
       - The rims' chrome (`more_chrome_wheel_hi_lod`, program 17): traced and drawn since 2026-12-13 (vu1.md
         "`light_texgen_dc`"); its interims are GU-127.
       - `car_window`'s second pass (vu1.md "`specular2_dc`", drawn since 2026-12-13): its vertex alpha ⌊255 · F⌋ is
-        interpolated perspective-correct (the PS2's RGBAQ affinely), and the two passes are folded into one normal-blended
+        interpolated affinely since 2026-12-21 (the PS2's RGBAQ), and the two passes are folded into one normal-blended
         fragment; the frame alpha they write (`colorwrite rgba`, `alphafunc always`) is pass 2's As, written since
         2026-12-21 by an alpha-only draw after the folded colour (GU-128, `Batch::frame_alpha`); with no map drawn,
         pass 1's.
         Program 10's third pass (mem 40.x bit 1) is set up but never kicked (traced: 41.w = 2 ends at 0x436), so it is
         not drawn.
-      - Carbon fibre (vu1.md "`carbon_fiber_dc`", drawn since 2026-12-13) draws all three passes on every car, as the
-        player's car does at LOD 0 (mem 40.x = 3). Program 12 draws pass 2 only with mem 40.x bit 0 and passes 2 / 3
-        only when 40.x & 3 ≠ 0, and the class uploads no mem 40: the last writer before it is the car draw FUN_002FD818
-        (x = 3 / 2 / 0 by the car's vinyl flag +0x1221 and LOD), carpaint's setup (the same x) or the tyre class (3),
-        whichever drew last in the material order of sweep 0 and the wheels, which the port does not follow; the
-        racers at LOD 0 (x = 2) and every car at the lower levels (0) may skip them. The specular pass reads the frame
-        alpha pass 1 wrote (Ad); the port takes it from the same fragment. The emissive lights' program 10 pass 2 (GU-172)
-        has the same condition (their setups upload no mem 40) and is likewise drawn on every car.
+      - (Resolved 2026-12-21: carbon fibre's passes follow mem 40.x. Program 12 draws pass 2 only with bit 0 and
+        passes 2 / 3 only when x & 3 ≠ 0; the class uploads none, so the last writer counts. Traced every UNPACK to
+        mem 40 (0x6C014028): the car draw FUN_002FD818 (0x2FE3C0, 0x2FEBF0), carpaint's setup (DAT_0061632C), the
+        window's setup and draw and the tyre's setup and draw (3). The pass-0x100 upload (0x2FEBEC): neither a cop
+        (FUN_002C31A0) nor the vinyl flag +0x1221 gives 2 at level 0, else 0; otherwise 3 at level 0, below 2 in a
+        network game (FUN_004B7218) or below 3 for a cop, else 0; the level from the camera's distance to the car's
+        +0xC4 (inference: its position) against the lodgroup's rewritten distances. FUN_00304278 draws the wheels
+        before the body, so carbon gets the car's x only after a carpaint that follows the last tyre, else 3
+        (vu1.md "`carbon_fiber_dc`"). `envmap::car_mem40` / `mem40_level` / `carbon_mem40`, `Car::mem40_level`,
+        `Renderer::set_car_mem40` (per car per frame, from the batch order: inference, as `rgb_only`). Verified by unit
+        tests (the rule, the level and the batch walk) and the goldens, unchanged by it (the golden car is the player's at level 0, x = 3 either way).
+        Remaining: the first upload at 0x2FE3BC is not traced in the same detail (the port uses the pass-0x100 value);
+        network is taken as 0 (M-04 parked).) The specular pass reads the frame alpha pass 1 wrote (Ad); the port takes
+        it from the same fragment. The emissive lights' program 10 pass 2 (GU-172) has the same condition (their setups
+        upload no mem 40) and is still drawn on every car.
       - `masked_chrome` (vu1.md "`masked_chrome`", drawn since 2026-12-13): the two passes are one fragment of pass 2's
         colour with As = pass 1's Ad, normal-blended with z written. Where pass 1's texel alpha is 0 its alpha test fails
         and the frame keeps an earlier alpha (whatever the draws before it wrote), which pass 2 then blends by; the

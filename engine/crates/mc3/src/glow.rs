@@ -205,9 +205,15 @@ pub fn queue(r: &Record, range: f32, k: f32) -> (Option<Far>, Option<Entry>) {
 /// 350 / the buffer count (mcGlow +0x1FC = the local player count, session +0x50; +0x200 is the view's buffer), and a
 /// far sprite only while the view's far count (+0x5C[view]) is below 500. Returns whether an entry was queued (the
 /// function's 1).
-pub fn push(r: &Record, range: f32, k: f32, players: usize, entries: &mut Vec<Entry>, far: &mut Vec<Far>) -> bool {
-    if 350 / players.max(1) <= entries.len() {
+///
+/// With `env` the queue flags are 0xC0: after the intensity and entry-cap tests and before the 0x80 queue,
+/// FUN_00251AA8 runs FUN_002514F0 for flag 0x40 ([`EnvGlows::push`], the car environment map's list).
+pub fn push_env(r: &Record, range: f32, k: f32, players: usize, entries: &mut Vec<Entry>, far: &mut Vec<Far>, env: Option<&mut EnvGlows>) -> bool {
+    if r.intensity < 0.001 || 350 / players.max(1) <= entries.len() {
         return false;
+    }
+    if let Some(env) = env {
+        env.push(r);
     }
     let (f, e) = queue(r, range, k);
     if far.len() < 500 {
@@ -216,6 +222,69 @@ pub fn push(r: &Record, range: f32, k: f32, players: usize, entries: &mut Vec<En
     let queued = e.is_some();
     entries.extend(e);
     queued
+}
+
+/// FUN_002514F0's constants: the range D (DAT_00615B28), the frame's x / y scales (DAT_00615B1C / DAT_00615B20) and
+/// the near size (DAT_00615B24; 0.05 far, an immediate).
+pub const ENV_RANGE: f32 = 75.0;
+pub const ENV_SCALE: [f32; 2] = [2.0, 1.5];
+pub const ENV_NEAR_SIZE: f32 = 0.1;
+pub const ENV_FAR_SIZE: f32 = 0.05;
+/// mcGlow +0x2CC's capacity (FUN_002514F0 queues while the count is below 0x80).
+pub const ENV_MAX: usize = 128;
+
+/// mcGlow's environment-map glow list (+0x2CC; centres +0x120C0, colours +0x11EC0): filled by FUN_002514F0 as records
+/// are queued with flag 0x40, drawn and emptied by FUN_005641E8 → FUN_00254130 in the next pass 8.
+#[derive(Clone, Debug, Default)]
+pub struct EnvGlows {
+    /// The map's centre C: the environment manager's +0x48 (the view's car position, or `envmap::NO_SUBJECT`).
+    pub centre: Vec3,
+    /// mcGlow +0xD4: the view's camera position.
+    pub eye: Vec3,
+    pub list: Vec<mc3_render::envmap::Glow>,
+}
+
+impl EnvGlows {
+    /// FUN_002514F0's caps (the record's distance below [`ENV_RANGE`], fewer than 128 queued, record flag 0x20
+    /// clear), then [`env_glow`].
+    pub fn push(&mut self, r: &Record) {
+        if ENV_RANGE <= r.distance || ENV_MAX <= self.list.len() || r.flags & 0x20 != 0 {
+            return;
+        }
+        self.list.extend(env_glow(r, self.centre, self.eye));
+    }
+}
+
+/// FUN_002514F0's entry for record `r` (its +0xA0 distance below [`ENV_RANGE`]), centre C, camera `eye`: f =
+/// clamp(distance / 75, 0, 1); the colour is record colour 1 (+0x10..+0x1C) packed as bytes c · 255 (`& 0xFF`) with
+/// alpha ((a · (1 − f) · 255) & 0xFF + 1) >> 1; with u = normalise(glow − C), w = normalise(eye − C) and the half
+/// vector h = normalise(u + w), M = FUN_002410D8(C − eye) (`envmap::look_rows`) and t = h in M's frame (FUN_00240E80
+/// of M without translation, length L): centre x = −t.x / L · (1 − |h · M.x|) · 2, y = t.y / L · (1 − |h · M.z|) · 1.5,
+/// size 0.1 + (0.05 − 0.1) · f. None where a length is below 0.001 (the function returns early).
+/// The colour is given as program 21 (FUN_0052CD60, MSCAL 0x0C) sends it: RGB halved (0x51 `loi 0.5`, 0x52
+/// `muli.xyz`, `ftoi0` truncating), the alpha byte as it is, on the PS2 scale (0x80 = 1).
+pub fn env_glow(r: &Record, centre: Vec3, eye: Vec3) -> Option<mc3_render::envmap::Glow> {
+    let f = (r.distance / ENV_RANGE).clamp(0.0, 1.0);
+    let c = r.colors[1];
+    let byte = |v: f32| (v * 255.0) as i32 & 0xFF;
+    let a = (((c.w * (1.0 - f) * 255.0) as i32 & 0xFF) + 1) >> 1;
+    let color = [(byte(c.x) >> 1) as f32 / 128.0, (byte(c.y) >> 1) as f32 / 128.0, (byte(c.z) >> 1) as f32 / 128.0, a as f32 / 128.0];
+    let unit = |v: Vec3| {
+        let l = v.length();
+        (0.001 <= l).then(|| v / l)
+    };
+    let u = unit(r.position - centre)?;
+    let w = unit(eye - centre)?;
+    let h = unit(u + w)?;
+    let m = mc3_render::envmap::look_rows(centre - eye);
+    let t = Vec3::new(h.dot(m[0]), h.dot(m[1]), h.dot(m[2]));
+    let l = t.length();
+    if l < 0.001 {
+        return None;
+    }
+    let x = -(t.x / l) * (1.0 - h.dot(m[0]).abs()) * ENV_SCALE[0];
+    let y = (t.y / l) * (1.0 - h.dot(m[2]).abs()) * ENV_SCALE[1];
+    Some(mc3_render::envmap::Glow { centre: [x, y], size: ENV_NEAR_SIZE + (ENV_FAR_SIZE - ENV_NEAR_SIZE) * f, color })
 }
 
 /// The star axis angles DAT_00615B2C / DAT_00615B30 (static).
@@ -422,14 +491,52 @@ mod tests {
     }
 
     #[test]
+    fn env_glows_place_the_half_vector_and_fade_by_distance() {
+        let mut r = rec(37.5);
+        r.colors[1] = Vec4::new(1.0, 0.5, 0.0, 1.0);
+        r.position = Vec3::new(10.0, 0.0, 0.0);
+        let g = env_glow(&r, Vec3::ZERO, Vec3::new(0.0, 0.0, 10.0)).unwrap();
+        // h = (1, 0, 1) / √2; M looks along −z: x row (1, 0, 0), z row (0, 0, 1). x = −h.x (1 − h.x) · 2.
+        let s = std::f32::consts::FRAC_1_SQRT_2;
+        assert!((g.centre[0] + s * (1.0 - s) * 2.0).abs() < 1e-5 && g.centre[1].abs() < 1e-6);
+        assert!((g.size - 0.075).abs() < 1e-6);
+        // Bytes 255, 127, 0 halved by program 21; alpha (127 + 1) >> 1 = 64 (f = 0.5).
+        assert_eq!(g.color, [127.0 / 128.0, 63.0 / 128.0, 0.0, 64.0 / 128.0]);
+        // A glow behind the eye along the line to the centre reflects at the middle.
+        r.position = Vec3::new(0.0, 0.0, 20.0);
+        let g = env_glow(&r, Vec3::ZERO, Vec3::new(0.0, 0.0, 10.0)).unwrap();
+        assert!(g.centre[0].abs() < 1e-6 && g.centre[1].abs() < 1e-6);
+        // The list's caps: 75 m, record flag 0x20, 128 entries.
+        let mut list = EnvGlows { centre: Vec3::ZERO, eye: Vec3::new(0.0, 0.0, 10.0), list: Vec::new() };
+        list.push(&rec(75.0));
+        let mut flagged = rec(10.0);
+        flagged.flags |= 0x20;
+        list.push(&flagged);
+        assert!(list.list.is_empty());
+        let mut near = rec(10.0);
+        near.position = Vec3::new(5.0, 1.0, 0.0);
+        for _ in 0..200 {
+            list.push(&near);
+        }
+        assert_eq!(list.list.len(), ENV_MAX);
+        // push_env queues it before the 0x80 entry, and not past the intensity test.
+        let (mut e, mut f) = (Vec::new(), Vec::new());
+        let mut list = EnvGlows { centre: Vec3::ZERO, eye: Vec3::new(0.0, 0.0, 10.0), list: Vec::new() };
+        assert!(push_env(&near, 300.0, 1.0, 1, &mut e, &mut f, Some(&mut list)));
+        near.intensity = 0.0;
+        assert!(!push_env(&near, 300.0, 1.0, 1, &mut e, &mut f, Some(&mut list)));
+        assert_eq!((list.list.len(), e.len()), (1, 1));
+    }
+
+    #[test]
     fn push_caps_entries_per_view_by_the_player_count() {
         let (mut e, mut f) = (Vec::new(), Vec::new());
         for _ in 0..400 {
-            push(&rec(50.0), 300.0, 1.0, 2, &mut e, &mut f);
+            push_env(&rec(50.0), 300.0, 1.0, 2, &mut e, &mut f, None);
         }
         assert_eq!(e.len(), 175);
         // A full list drops the far sprite too (FUN_00251AA8 returns before it).
-        assert!(!push(&rec(200.0), 300.0, 1.0, 2, &mut e, &mut f) && f.is_empty());
+        assert!(!push_env(&rec(200.0), 300.0, 1.0, 2, &mut e, &mut f, None) && f.is_empty());
     }
 
     #[test]

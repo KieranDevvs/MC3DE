@@ -224,6 +224,83 @@ pub fn rubber_pass(c1: Vec3, map: Vec4, n_c_w: f32) -> Vec3 {
     c + (map.truncate() * (63.0 / 128.0) - c) * (map.w * (128.0 * f).floor() / 128.0).clamp(0.0, 1.0)
 }
 
+/// One of the map's glows (vu1.md "The environment map", Glows): an entry of mcGlow's list +0x2CC as FUN_002514F0
+/// wrote it, in FUN_005641E8's orthographic frame (camera +0x3C: −1..1 with its x and y projection rows negated,
+/// view matrix the identity DAT_006BBB70).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Glow {
+    /// +0x120C0 / +0x120C4: the centre's x and y in the orthographic frame (z 0).
+    pub centre: [f32; 2],
+    /// +0x120CC: the sprite's half-size in the same units.
+    pub size: f32,
+    /// The GS colour on the PS2 scale (0x80 = 1): the record's byte colour as program 21 sends it.
+    pub color: [f32; 4],
+}
+
+/// FUN_00254130 / FUN_0052CD60(1, …): the 1 × 1 tile of FUN_0052C8E0(table, 1), inset by 0.05 of a tile: (u0, v0,
+/// u1, v1).
+pub const GLOW_TILE: [f32; 4] = [0.05, 0.05, 0.95, 0.95];
+
+/// The glows as program 21 (MSCAL 0x0C) draws them into the map, in the map's NDC (x right, y up, as its other draws):
+/// the centre M · (x, y, 0, 1) with M = mem 4..7 = the projection × the identity view × diag(0.25, 0.25, 1, 1)
+/// (FUN_0052E1C0, the camera's +0x198 = 0.25, constructor 0x530E74), so clip = (−x, −y) / 4 with w = 1, and the
+/// viewport mem 8 = (+0x50, +0x64) × +0x194 = (128, −128) × 4 (FUN_00530F30, 0x530E6C): NDC (−x, −y). The corners are
+/// the corner-table quad at rotation 0 (FUN_0052CA90 → FUN_0052C998 from the bound camera's +0x10 / +0x24 = −1 / −1):
+/// A = (0.25, 0.25) · size, B = (−0.25, 0.25) · size, C = −B, D = −A in clip, so ± size in NDC, with the UVs (u0, v0)
+/// at A, (u1, v0) at B, (u0, v1) at C and (u1, v1) at D (0x4B..0x77): the texture mirrored left to right. Each corner's
+/// z is 0 (the depth test is ALWAYS, no z write).
+pub fn glow_triangles(glows: &[Glow]) -> Vec<crate::DynTri> {
+    let [u0, v0, u1, v1] = GLOW_TILE;
+    let mut out = Vec::with_capacity(glows.len() * 2);
+    for g in glows {
+        let (cx, cy, s) = (-g.centre[0], -g.centre[1], g.size);
+        // Top left (B), top right (A), bottom left (D), bottom right (C).
+        let p = [Vec3::new(cx - s, cy + s, 0.0), Vec3::new(cx + s, cy + s, 0.0), Vec3::new(cx - s, cy - s, 0.0), Vec3::new(cx + s, cy - s, 0.0)];
+        let uv = [[u1, v0], [u0, v0], [u1, v1], [u0, v1]];
+        out.push(crate::DynTri { corners: [p[0], p[1], p[2]], uv: [uv[0], uv[1], uv[2]], colors: [g.color; 3] });
+        out.push(crate::DynTri { corners: [p[2], p[1], p[3]], uv: [uv[2], uv[1], uv[3]], colors: [g.color; 3] });
+    }
+    out
+}
+
+/// FUN_005641E8's alpha test (FUN_0052EEC0(6), FUN_0052EEE0(0x20), FUN_0052F000(3) → TEST: ATST GREATER, AREF 0x20,
+/// AFAIL RGB_ONLY): a glow pixel writes its As into the map's alpha only above 0x20; its colour is added either way.
+pub const GLOW_ALPHA_REF: f32 = 32.0 / 128.0;
+
+/// The mem 40.x the car draw FUN_002FD818 uploads before the parts draw FUN_00304278 (0x2FEBEC; kept in DAT_0061632C,
+/// which carpaint's setup FUN_003B68D8 re-uploads): `level` the draw's distance level, `vinyl` the car's +0x304
+/// object +0x1221 (the player setups' vinyl texture), `cop` FUN_002C31A0 (vehicle class 9 / 10), `network`
+/// FUN_004B7218 (session +0x108). Neither a cop nor a vinyl: 2 at level 0, else 0. Otherwise 3 at level 0, below
+/// level 2 in a network game or below level 3 for a cop, else 0.
+pub fn car_mem40(level: u8, vinyl: bool, cop: bool, network: bool) -> u32 {
+    if !cop && !vinyl {
+        return if level == 0 { 2 } else { 0 };
+    }
+    if level == 0 || (network && level < 2) || (cop && level < 3) { 3 } else { 0 }
+}
+
+/// FUN_002FD818's distance level for mem 40 (0x2FEC00..0x2FEC40): d = the distance from the view's camera position
+/// (FUN_0039D698) to the car's +0xC4 position; 0 while d ≤ `dist[0]`, else the first i in 1..3 with d ≤ `dist[i]`
+/// (3 past them), `dist` the lodgroup's distances as the draw rewrites them this frame.
+pub fn mem40_level(dist: [f32; 3], d: f32) -> u8 {
+    if d <= dist[0] {
+        return 0;
+    }
+    let mut level = 1;
+    while level < 3 && dist[level] < d {
+        level += 1;
+    }
+    level as u8
+}
+
+/// Carbon fibre's mem 40.x (program 12 reads it, its class uploads none): the last upload before its draw in the car's
+/// pass 0x100. In FUN_00304278 the car's value `car` (FUN_002FD818, and carpaint's setup) is replaced by 3 at every
+/// tyre (`tire.shadert`'s setup FUN_003BEAF0 and draw FUN_003BF000 upload (3, 0, 0, 0)); the wheels draw before the
+/// body sweeps, so a carbon material draws with `car` only when a carpaint material drew after the last tyre.
+pub fn carbon_mem40(car: u32, carpaint_since_tyre: bool) -> u32 {
+    if carpaint_since_tyre { car } else { 3 }
+}
+
 /// Two normal-blended draws ((Cs − Cd)·As + Cd), the second over the first, as one normal-blended fragment: the
 /// colour and alpha that give c2·a2 + (c1·a1 + Cd·(1 − a1))·(1 − a2) for any Cd (scene.wgsl folds `car_window`'s
 /// passes this way).
@@ -238,6 +315,48 @@ pub fn fold_normal(c1: Vec3, a1: f32, c2: Vec3, a2: f32) -> (Vec3, f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn glows_land_half_turned_with_the_texture_mirrored() {
+        let g = Glow { centre: [0.25, 0.1], size: 0.1, color: [0.5, 0.5, 0.5, 0.75] };
+        let t = glow_triangles(&[g]);
+        assert_eq!(t.len(), 2);
+        // The centre (0.25, 0.1) lands at NDC (−0.25, −0.1); the corners ± 0.1.
+        let all: Vec<Vec3> = t.iter().flat_map(|t| t.corners).collect();
+        let (min, max) = all.iter().fold((Vec3::splat(9.0), Vec3::splat(-9.0)), |(a, b), &p| (a.min(p), b.max(p)));
+        assert!((min - Vec3::new(-0.35, -0.2, 0.0)).abs().max_element() < 1e-6);
+        assert!((max - Vec3::new(-0.15, 0.0, 0.0)).abs().max_element() < 1e-6);
+        // Top left takes (u1, v0), top right (u0, v0): mirrored in u, upright in v.
+        assert_eq!(t[0].uv[0], [0.95, 0.05]);
+        assert_eq!(t[0].uv[1], [0.05, 0.05]);
+        assert_eq!(t[1].uv[2], [0.05, 0.95]);
+        assert_eq!(t[0].colors[0], g.color);
+    }
+
+    #[test]
+    fn mem40_follows_the_car_draw() {
+        // A racer: 2 at level 0, then 0.
+        assert_eq!(car_mem40(0, false, false, false), 2);
+        assert_eq!(car_mem40(1, false, false, false), 0);
+        // The player (vinyl): 3 at level 0 only offline, below 2 in a network game.
+        assert_eq!(car_mem40(0, true, false, false), 3);
+        assert_eq!(car_mem40(1, true, false, false), 0);
+        assert_eq!(car_mem40(1, true, false, true), 3);
+        assert_eq!(car_mem40(2, true, false, true), 0);
+        // A cop: 3 below level 3.
+        assert_eq!(car_mem40(2, false, true, false), 3);
+        assert_eq!(car_mem40(3, false, true, false), 0);
+        // The level: within dist[0] 0, then the first distance at least d.
+        let d = [30.0, 100.0, 220.0];
+        assert_eq!(mem40_level(d, 30.0), 0);
+        assert_eq!(mem40_level(d, 31.0), 1);
+        assert_eq!(mem40_level(d, 100.0), 1);
+        assert_eq!(mem40_level(d, 150.0), 2);
+        assert_eq!(mem40_level(d, 500.0), 3);
+        // Carbon fibre after a tyre with no carpaint since: 3.
+        assert_eq!(carbon_mem40(0, false), 3);
+        assert_eq!(carbon_mem40(2, true), 2);
+    }
 
     #[test]
     fn window_alpha_is_the_halved_fresnel_clamp_in_bytes() {

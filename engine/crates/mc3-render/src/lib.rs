@@ -265,6 +265,24 @@ fn draw_order(sweep: Option<u8>) -> u16 {
     sweep.map_or(0, |s| s as u16 + 1)
 }
 
+/// Per material of `ordered`'s pass-0x100 batches (`material(b)` = (material, carpaint, tyre)): whether a carpaint
+/// batch came after the last tyre batch before the material's first batch (GU-126, `envmap::carbon_mem40`). FUN_002FD818
+/// uploads the car's mem 40 before the parts draw, carpaint's setup re-uploads it and the tyre class uploads 3.
+fn carpaint_since_tyre(ordered: &[usize], batches: &[Batch], material: impl Fn(usize) -> Option<(usize, bool, bool)>) -> std::collections::HashMap<usize, bool> {
+    let mut out = std::collections::HashMap::new();
+    let mut car = true;
+    for &b in ordered.iter().filter(|&&b| !glass_sweep(batches[b].sweep)) {
+        let Some((m, carpaint, tyre)) = material(b) else { continue };
+        out.entry(m).or_insert(car);
+        if carpaint {
+            car = true;
+        } else if tyre {
+            car = false;
+        }
+    }
+    out
+}
+
 /// Which of `ordered`'s batches draw with `colorwrite rgb` (GU-128). A material's draw replays its own states and
 /// restores them after (models.md "Who sets what"), so its own `colorwrite` (state 9) applies to it alone; carpaint's
 /// draw FUN_003B6DC8 is the exception and leaves its `colorwrite rgb` behind (`gs::CARS_AFTER_CARPAINT`) for the rest
@@ -426,6 +444,9 @@ struct GpuModel {
     brake_params: Vec<(mc3_assets::BrakeShader, wgpu::Buffer, MaterialParams)>,
     /// The trim materials (`set_trim_lift`).
     trim_params: Vec<wgpu::Buffer>,
+    /// The carbon fibre materials and whether a carpaint material drew after the last tyre before them
+    /// (`carpaint_since_tyre`, `set_car_mem40`).
+    carbon_params: Vec<(wgpu::Buffer, bool)>,
     /// Per material: its thumbnail variants (PS2 look only), or None.
     thumbs: Vec<Option<ThumbVariants>>,
     /// Per buffer slot: the instance's draw bounding sphere (world centre, radius), when exported.
@@ -511,11 +532,13 @@ impl ModelBuilder {
         let mut wheel_params = Vec::new();
         let mut brake_params = Vec::new();
         let mut trim_params = Vec::new();
+        let mut carbon_buffers = Vec::new();
         let mut thumbs = Vec::new();
         let material_groups = scene
             .materials
             .iter()
-            .map(|m| {
+            .enumerate()
+            .map(|(mi, m)| {
                 let wheel = if m.rim { Some(WheelPart::Rim) }
                     else if m.rim_insert { Some(WheelPart::Insert) }
                     else if m.brake == Some(mc3_assets::BrakeShader::Caliper) { Some(WheelPart::Caliper) }
@@ -599,7 +622,7 @@ impl ModelBuilder {
                 let mut params = MaterialParams { base_color: m.base_color, tint, scale, kind, flags, alpha_ref: CITY_ALPHA_REF, _pad0: 0.0, uv_scroll, _pad: pad, texgen: match m.layer {
                     Layer::Rig { texgen: Some(t), .. } => t,
                     Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Window { params }, .. } => params,
-                    Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Carbon { uv }, .. } => [uv[0], uv[1], 0.0, 0.0],
+                    Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Carbon { uv }, .. } => [uv[0], uv[1], 3.0, 0.0],
                     Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Masked { texgen, .. }, .. } => texgen,
                     Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Shiny { .. }, .. } => crate::envmap::SHINY_TEXGEN,
                     Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Caliper { .. }, .. } => [0.8, 3.0, 0.5, 0.0],
@@ -647,11 +670,13 @@ impl ModelBuilder {
                     None => (params, layer),
                 };
                 let window = matches!(m.layer, Layer::Rig { extra: mc3_assets::RigPasses::Window { .. }, .. });
+                let carbon = matches!(m.layer, Layer::Rig { extra: mc3_assets::RigPasses::Carbon { .. }, .. });
                 let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("material params"),
                     contents: bytemuck::bytes_of(&params),
-                    usage: if window || wheel.is_some() || m.brake.is_some() || m.is_decal() || m.is_trim() { wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST } else { wgpu::BufferUsages::UNIFORM },
+                    usage: if window || carbon || wheel.is_some() || m.brake.is_some() || m.is_decal() || m.is_trim() { wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST } else { wgpu::BufferUsages::UNIFORM },
                 });
+                if carbon { carbon_buffers.push((mi, buffer.clone())); }
                 if window { window_params.push((buffer.clone(), tint)); }
                 if let Some(part) = wheel { wheel_params.push((part, buffer.clone(), params)); }
                 if let Some(b) = m.brake.filter(|b| *b != mc3_assets::BrakeShader::Caliper) { brake_params.push((b, buffer.clone(), params)); }
@@ -775,6 +800,11 @@ impl ModelBuilder {
             let m = scene.materials.get(primitives[batches[b].primitive].material)?;
             Some((matches!(m.layer, Layer::CarPaint { .. }), m.states.iter().rev().find(|s| s.0 == 9).map(|s| s.1)))
         });
+        let since = carpaint_since_tyre(&ordered, &batches, |b| {
+            let m = scene.materials.get(primitives[batches[b].primitive].material)?;
+            Some((primitives[batches[b].primitive].material, matches!(m.layer, Layer::CarPaint { .. }), m.template() == "tire"))
+        });
+        let carbon_params: Vec<(wgpu::Buffer, bool)> = carbon_buffers.into_iter().map(|(mi, b)| (b, since.get(&mi).copied().unwrap_or(true))).collect();
         for (batch, rgb) in batches.iter_mut().zip(rgb) {
             batch.rgb_only = rgb;
             if let Some(m) = scene.materials.get(primitives[batch.primitive].material) {
@@ -797,6 +827,7 @@ impl ModelBuilder {
             wheel_params,
             brake_params,
             trim_params,
+            carbon_params,
             spheres,
             _thumb_textures: thumb_textures,
             textures,
@@ -861,6 +892,16 @@ impl Renderer {
                 }
             }
             queue.write_buffer(buffer, 0, bytemuck::bytes_of(&params));
+        }
+    }
+
+    /// The car's mem 40.x this frame (`envmap::car_mem40`): its carbon fibre materials draw with it, or with the tyre
+    /// class's 3 when no carpaint drew after the last tyre (`envmap::carbon_mem40`).
+    pub fn set_car_mem40(&self, queue: &wgpu::Queue, id: ModelId, x: u32) {
+        let Some(model) = self.models.get(id.0) else { return };
+        for (buffer, since) in &model.carbon_params {
+            let v = envmap::carbon_mem40(x, *since) as f32;
+            queue.write_buffer(buffer, std::mem::offset_of!(MaterialParams, texgen) as u64 + 8, bytemuck::bytes_of(&v));
         }
     }
 
@@ -1656,10 +1697,24 @@ struct EnvTarget {
     backdrop_pipeline: wgpu::RenderPipeline,
     /// `fx_static_envmap_night` / `_garage` (manager +0x34) as group 1, when set.
     backdrop: Option<wgpu::BindGroup>,
+    /// The glows (FUN_005641E8 → FUN_00254130): the colour draw (Cs·As + Cd, every fragment) and the alpha draw (As
+    /// where it passes GREATER 0x20; AFAIL RGB_ONLY keeps the alpha elsewhere).
+    glow_pipelines: [wgpu::RenderPipeline; 2],
+    /// `fx_envmap_glow` (manager +0x30) and this frame's sprites, when set.
+    glow: Option<EnvGlowLayer>,
     /// `__specular__` (FUN_003B5214): the 64 × 64 copy of the map, its pipeline and the map as group 1.
     specular: wgpu::TextureView,
     specular_pipeline: wgpu::RenderPipeline,
     specular_source: wgpu::BindGroup,
+}
+
+/// The environment map's glow sprites: `fx_envmap_glow` as group 1, an identity instance and the sprites' vertices
+/// (corners in the map's NDC, `envmap::glow_triangles`).
+struct EnvGlowLayer {
+    group: wgpu::BindGroup,
+    identity: wgpu::Buffer,
+    vertices: Option<wgpu::Buffer>,
+    count: u32,
 }
 
 /// The scene loop's phase-4 target (FUN_00562318 binds the environment manager's 256 × 256 colour target with the
@@ -2184,6 +2239,15 @@ impl Renderer {
             // The backdrop: blend set 1 (add, Cs·FIX / 0x80 + Cd), colour mask 7.
             backdrop_pipeline: make_env("envmap-backdrop", "vs_fullscreen", "fs_env_backdrop", Some(add_one), wgpu::ColorWrites::COLOR, &[], Some((wgpu::CompareFunction::Always, false))),
             backdrop: None,
+            // FUN_005641E8: raw ALPHA 0x48 (FUN_0052ECB8(2): Cs·As + Cd), FBMSK 0 (FUN_0052EF40(1, 1)), ZTST ALWAYS
+            // (FUN_0052EC98(1)) without z write (FUN_0052EE80(0)), ATE on (FUN_0052EBF0(1)) with GREATER 0x20 and AFAIL
+            // RGB_ONLY. The GS writes As unblended into the alpha where the test passes, so the colour and the alpha are
+            // two draws here.
+            glow_pipelines: [
+                make_env("envmap-glow", "vs_env_glow", "fs_env_glow", Some(additive), wgpu::ColorWrites::COLOR, &model_buffers, Some((wgpu::CompareFunction::Always, false))),
+                make_env("envmap-glow-alpha", "vs_env_glow", "fs_env_glow_alpha", None, wgpu::ColorWrites::ALPHA, &model_buffers, Some((wgpu::CompareFunction::Always, false))),
+            ],
+            glow: None,
             specular: specular_view,
             // FUN_003B53A8: preset 0xE (overwrite), FBMSK(1, 1) (every channel written).
             specular_pipeline: make_env("envmap-specular", "vs_fullscreen", "fs_env_specular", None, wgpu::ColorWrites::ALL, &[], None),
@@ -2300,6 +2364,47 @@ impl Renderer {
                 wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&self.sampler) },
             ],
         }));
+    }
+
+    /// The car environment map's glow texture (FUN_00561540, manager +0x30: `fx_envmap_glow`), RGBA8 with PS2 alpha
+    /// scaled to 255; the glows are drawn once it is set.
+    pub fn set_env_glow_texture(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u32, rgba: &[u8]) {
+        let view = texture(device, queue, width, height, rgba).1;
+        let params = MaterialParams { base_color: [1.0; 4], tint: [1.0; 4], scale: [1.0; 2], kind: 0, flags: 1, alpha_ref: envmap::GLOW_ALPHA_REF, _pad0: 0.0, uv_scroll: [0.0; 2], _pad: [0.0; 4], texgen: [0.0; 4] };
+        let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("envmap glow"), contents: bytemuck::bytes_of(&params), usage: wgpu::BufferUsages::UNIFORM });
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("envmap glow"),
+            layout: &self.material_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view) },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&self.white) },
+                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+            ],
+        });
+        let identity = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("envmap glow instance"),
+            contents: bytemuck::cast_slice(&instance_data(&Mat4::IDENTITY, [1.0; 4], None, 0, [1.0; FADE_VIEWS])),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        self.env.glow = Some(EnvGlowLayer { group, identity, vertices: None, count: 0 });
+    }
+
+    /// The glows the next environment map draws (mcGlow's list +0x2CC, which FUN_005641E8 draws and FUN_00254130
+    /// empties; only with one local player). Without the texture nothing is drawn.
+    pub fn set_env_glows(&mut self, device: &wgpu::Device, glows: &[envmap::Glow]) {
+        let Some(layer) = &mut self.env.glow else { return };
+        layer.count = 0;
+        let tris = envmap::glow_triangles(glows);
+        if tris.is_empty() {
+            return;
+        }
+        let vertices: Vec<GpuVertex> = tris
+            .iter()
+            .flat_map(|t| (0..3).map(move |k| GpuVertex { position: t.corners[k].to_array(), normal: [0.0, 1.0, 0.0], color: t.colors[k], uv0: t.uv[k], uv1: [0.0; 2], dent: [0.0; 4] }))
+            .collect();
+        layer.vertices = Some(device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("envmap glows"), contents: bytemuck::cast_slice(&vertices), usage: wgpu::BufferUsages::VERTEX }));
+        layer.count = vertices.len() as u32;
     }
 
     /// Removes every dynamic layer (e.g. on a city switch).
@@ -3737,6 +3842,19 @@ impl Renderer {
             pass.set_bind_group(1, group, &[]);
             pass.draw(0..3, 0..1);
         }
+        // FUN_005641E8 (after FUN_00562F68 at 0x24AB64): the glows through the sprite program, from the orthographic
+        // camera +0x3C (`envmap::glow_triangles`).
+        if let Some(EnvGlowLayer { group, identity, vertices: Some(v), count, .. }) = &self.env.glow {
+            if *count > 0 {
+                pass.set_bind_group(1, group, &[]);
+                pass.set_vertex_buffer(0, v.slice(..));
+                pass.set_vertex_buffer(1, identity.slice(..));
+                for p in &self.env.glow_pipelines {
+                    pass.set_pipeline(p);
+                    pass.draw(0..*count, 0..1);
+                }
+            }
+        }
         drop(pass);
         // Pass 0x100's FUN_00562D60 → FUN_003B53A8: the whole map drawn into `__specular__` (FUN_0052AFB0(0, 0, 64, 64,
         // 0, 0, 256, 256) with RGBAQ 0x80FFFFFF, halved in RGB), overwriting every channel.
@@ -3912,6 +4030,13 @@ mod mip_tests {
         let ordered: Vec<usize> = (0..batches.len()).collect();
         let rgb = super::rgb_only(&ordered, &batches, |b| Some(materials[b]));
         assert_eq!(rgb, [false, true, true, false, true, false, true]);
+        // GU-126: carbon fibre's mem 40 follows the last upload: the car's before the tyres (material 9 on the exhaust
+        // model, batch 0), 3 after a tyre (material 5, batch 1) until a carpaint (material 1, batch 3) draws.
+        // Materials (index, carpaint, tyre) per batch; the glass batches (5, 6) are pass 0x400.
+        let mats = [(9, false, false), (5, false, true), (8, false, false), (1, true, false), (7, false, false), (6, false, false), (4, false, true)];
+        let since = super::carpaint_since_tyre(&ordered, &batches, |b| Some(mats[b]));
+        assert_eq!((since[&9], since[&5], since[&8], since[&1], since[&7]), (true, true, false, false, true));
+        assert!(!since.contains_key(&6) && !since.contains_key(&4));
     }
 
     #[test]

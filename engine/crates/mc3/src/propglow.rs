@@ -569,7 +569,8 @@ impl PropGlows {
     /// Pass 0x200: the collected props last to first, each lit one's lights queued (face FUN_002541B0, queue
     /// FUN_00251AA8 0xC0) at mcGlow +0xA8 = fade / 256. Each light's flag bit 3 records whether its entry was queued
     /// (the class-0 placement reads it next frame).
-    pub fn queue(&mut self, v: &View, par: &Params, players: usize, entries: &mut Vec<Entry>, far: &mut Vec<Far>) {
+    /// `env`: mcGlow's environment-map list (flag 0x40 of the 0xC0), when the map draws it.
+    pub fn queue(&mut self, v: &View, par: &Params, players: usize, entries: &mut Vec<Entry>, far: &mut Vec<Far>, mut env: Option<&mut glow::EnvGlows>) {
         let collected = self.collected(v);
         self.last = collected.iter().map(|&(k, _)| k).collect();
         for &(k, fade) in collected.iter().rev() {
@@ -577,7 +578,7 @@ impl PropGlows {
             for l in &mut self.lib.props[k].lights {
                 let Some(mut rec) = record(l, par, alpha, v.clock, v.eye) else { continue };
                 glow::face(&mut rec, v.eye, v.cut);
-                if glow::push(&rec, v.range, v.tan_half, players, entries, far) {
+                if glow::push_env(&rec, v.range, v.tan_half, players, entries, far, env.as_deref_mut()) {
                     l.flags |= 8;
                 } else {
                     l.flags &= !8;

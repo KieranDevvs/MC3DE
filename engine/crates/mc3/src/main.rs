@@ -3075,6 +3075,11 @@ struct Game {
     /// The car environment map's backdrop (FUN_00561540, manager +0x34): `fx_static_envmap_garage` in the garage,
     /// else `fx_static_envmap_night`.
     env_backdrop: Option<(u32, u32, Vec<u8>)>,
+    /// `fx_envmap_glow` (the environment manager's +0x30), the map's glow texture.
+    env_glow_texture: Option<(u32, u32, Vec<u8>)>,
+    /// mcGlow's environment-map list (+0x2CC) as the view's passes after pass 8 left it: drawn by the next frame's map
+    /// (FUN_005641E8 → FUN_00254130 empties it there).
+    env_glow_carry: Vec<mc3_render::envmap::Glow>,
     glow_layers: Option<(mc3_render::DynLayerId, mc3_render::DynLayerId)>,
     /// Passes 3 and 4 (`fx_glowstar` +0x13C, `fx_glowcone` +0x138), for the prop lights.
     prop_glow_layers: Option<(mc3_render::DynLayerId, mc3_render::DynLayerId)>,
@@ -3757,6 +3762,8 @@ impl Game {
             pickup_model: None,
             glow_textures: Vec::new(),
             env_backdrop: None,
+            env_glow_texture: None,
+            env_glow_carry: Vec::new(),
             glow_layers: None,
             prop_glow_layers: None,
             car_lights: None,
@@ -4011,6 +4018,13 @@ impl Game {
         let backdrop = if game.garage { "fx_static_envmap_garage" } else { "fx_static_envmap_night" };
         game.env_backdrop = image::open(mc3_assets::overlay::resolve(png.join(format!("{backdrop}.png"))))
             .map_err(|e| log::warn!("envmap backdrop {backdrop}: {e}"))
+            .ok()
+            .map(|i| {
+                let i = i.to_rgba8();
+                (i.width(), i.height(), i.into_raw())
+            });
+        game.env_glow_texture = image::open(mc3_assets::overlay::resolve(png.join("fx_envmap_glow.png")))
+            .map_err(|e| log::warn!("envmap glow: {e}"))
             .ok()
             .map(|i| {
                 let i = i.to_rgba8();
@@ -10900,6 +10914,9 @@ impl Game {
             if let Some((w, h, rgba)) = &self.env_backdrop {
                 renderer.set_env_backdrop(device, queue, *w, *h, rgba);
             }
+            if let Some((w, h, rgba)) = &self.env_glow_texture {
+                renderer.set_env_glow_texture(device, queue, *w, *h, rgba);
+            }
             self.debris_layer = self.debris_texture.as_ref().map(|(w, h, rgba)| {
                 renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::AlphaTest, 5.0 / 128.0, *w, *h, rgba)
             });
@@ -11268,6 +11285,16 @@ impl Game {
         let glow_players = self.local_controls.len() + 1;
         let (mut glow_entries, mut glow_far) = (Vec::new(), Vec::new());
         let tan_half = 1.0 / proj.y_axis.y;
+        // mcGlow's environment-map list (+0x2CC, FUN_002514F0 for the records queued with flag 0x40): C = the
+        // environment manager's +0x48 (the view's car position, or the static (10000, −10000, 0)), the eye mcGlow +0xD4.
+        // It starts with what last frame's passes after pass 8 queued; FUN_005641E8 draws it in pass 8 only with one
+        // local player (and the list then stays full, unseen), so with more the port queues none.
+        let env_glow_on = self.env.is_some() && self.local_controls.is_empty();
+        let mut env_glows = glow::EnvGlows {
+            centre: self.env_subject(0).unwrap_or(mc3_render::envmap::NO_SUBJECT),
+            eye: view.inverse().w_axis.truncate(),
+            list: if env_glow_on { std::mem::take(&mut self.env_glow_carry) } else { Vec::new() },
+        };
         // The road reflection list (mcGlow +0x129C0, FUN_00251AA8's flag-0x10 entries), drawn into phase 4's target by
         // FUN_00253F48 after the phase's renderers and then emptied: the sun's entry (queued after pass 4, so it is
         // drawn with the next frame's list, first), then pass 4's renderers in slot order: the props (slot 4), the
@@ -11628,18 +11655,31 @@ impl Game {
         // occluded; the frustum half of the gate, FUN_0039C5C0, only drops lamps that are off screen anyway).
         if let (Some(lamp), Some(t)) = (self.env.and_then(|e| e.lamps), &self.traffic) {
             let eye = view.inverse().w_axis.truncate();
-            for (pool, world, signal, tint, tail) in t.lamp_cars() {
+            // Queue flag 0x40 (0x22B1A8..0x22B258): with the second culling context on (DAT_700005A0, the view's car and
+            // the environment manager), a car whose view depth from the environment camera (FUN_0039C670) is below half
+            // its draw distance (FUN_00229C00 · 0.5) and which that camera's occluders (FUN_0039D690(view + 1),
+            // FUN_0039E8E0) do not hide.
+            let env_cam = self.env_subject(0).filter(|_| env_glow_on).map(|p| self.env_map(Some(p), view, eye));
+            let env_occ = env_cam.and_then(|e| self.occluders.as_ref().map(|o| occlusion::OccluderView::build(o, e.eye, e.view_proj))).unwrap_or_default();
+            let draws: Vec<f32> = t.reflection_cars(eye, self.traffic_draw, &|_| None).iter().map(|r| r.draw).collect();
+            for (k, (pool, world, signal, tint, tail)) in t.lamp_cars().into_iter().enumerate() {
                 if 500.0 <= world.w_axis.truncate().distance(eye) || t.models.get(pool).is_some_and(|m| self.occluder_view.occluded(world.w_axis.truncate(), m.radius)) {
                     continue;
                 }
                 let Some(lamps) = self.traffic_lamps.get(pool) else { continue };
+                let p = world.w_axis.truncate();
+                let radius = t.models.get(pool).map_or(0.0, |m| m.radius);
+                let env_flag = env_cam.is_some_and(|e| (p - e.eye).dot(e.forward).abs() < draws.get(k).copied().unwrap_or(0.0) * 0.5 && !env_occ.occluded(p, radius));
                 for (mut rec, cut) in lamps.lamps(world, signal, tint, self.clock, &lamp, tail) {
                     rec.distance = rec.position.distance(eye);
                     glow::face(&mut rec, eye, cut);
-                    glow::push(&rec, 300.0, tan_half, glow_players, &mut glow_entries, &mut glow_far);
+                    glow::push_env(&rec, 300.0, tan_half, glow_players, &mut glow_entries, &mut glow_far, env_flag.then_some(&mut env_glows));
                 }
             }
         }
+        // Pass 8 (FUN_005641E8 → FUN_00254130): the map draws the list and empties it; the later passes refill it for
+        // the next frame's map.
+        renderer.set_env_glows(device, &std::mem::take(&mut env_glows.list));
         // Pass 4 runs after pass 1, so FUN_00251AA8's entries cap for its reflections sees the traffic lamps only.
         let pass4_full = 350 / glow_players <= glow_entries.len();
         // The prop lights (FUN_0038C520 pass 0x200 → FUN_00259FA0 per light).
@@ -11728,7 +11768,7 @@ impl Game {
             };
             // Pass 4 (before pass 0x200): the glow entries hold the traffic lamps (pass 1).
             pg.reflections(&v, &road_view, pass4_full, &mut road_list);
-            pg.queue(&v, par, glow_players, &mut glow_entries, &mut glow_far);
+            pg.queue(&v, par, glow_players, &mut glow_entries, &mut glow_far, env_glow_on.then_some(&mut env_glows));
         }
         // FUN_0025A550 (the city draw's lists) and the props' collection for the mesh passes, for this view.
         let occ = std::mem::take(&mut self.occluder_view);
@@ -11741,11 +11781,12 @@ impl Game {
         // `…Opponent` alphas and sizes, no flag 0x20.
         if let (Some(lamp), Some(world)) = (self.env.and_then(|e| e.lamps), &self.world) {
             let eye = view.inverse().w_axis.truncate();
+            // FUN_0030FE30's queues pass flags 0xC0.
             let mut queue_car = |recs: Vec<(glow::Record, f32)>| {
                 for (mut rec, cut) in recs {
                     rec.distance = rec.position.distance(eye);
                     glow::face(&mut rec, eye, cut);
-                    glow::push(&rec, 300.0, tan_half, glow_players, &mut glow_entries, &mut glow_far);
+                    glow::push_env(&rec, 300.0, tan_half, glow_players, &mut glow_entries, &mut glow_far, env_glow_on.then_some(&mut env_glows));
                 }
             };
             let mut locals: Vec<&OpponentCar> = self.opponents.iter().filter(|o| o.local.is_some()).collect();
@@ -11762,8 +11803,10 @@ impl Game {
         }
         // The checkpoint markers' glows, queued after the pass loop (race vt+0x118 from the view draw; glow.md "FUN_00251AA8 in detail").
         for rec in &marker_glows {
-            glow::push(rec, 300.0, tan_half, glow_players, &mut glow_entries, &mut glow_far);
+            // FUN_003CB6E8 → FUN_00255458 with flags 0xC0 (0x3CC5D0).
+            glow::push_env(rec, 300.0, tan_half, glow_players, &mut glow_entries, &mut glow_far, env_glow_on.then_some(&mut env_glows));
         }
+        self.env_glow_carry = env_glows.list;
         // Capture the flag's column reflections (race vt+0xA8 at 0x511D68, after the glow lists): FUN_00251AA8's caps
         // (this view's glow entries full; 500 a frame). The list draws them in the next view draw's pass 4, right after
         // the sun's entry: this one draws the last one's.
@@ -12358,7 +12401,7 @@ impl Game {
         }
         let trim = |world: &World, car: &Car| mc3_assets::trim_lift(car_ground_hit(world, car).map_or(1.0, |(_, _, t)| t), self.garage);
         if let Some(world) = &self.world {
-            for (k, OpponentCar { car: o, model, .. }) in self.opponents.iter().enumerate() {
+            for (k, OpponentCar { car: o, model, local, cop, .. }) in self.opponents.iter().enumerate() {
                 if let Some(model) = model {
                     renderer.set_trim_lift(queue, *model, trim(world, o));
                     let body = &world.physics.bodies[o.chassis];
@@ -12367,6 +12410,9 @@ impl Game {
                     // Its level and camera volumes as the player's (the same draw, FUN_002FD818).
                     let (proj, view, eye) = self.camera_matrices(aspect);
                     o.apply_lod(&mut transforms, o.lod_level(m, view, eye, 1.0 / proj.x_axis.x));
+                    // Mem 40.x for its carbon fibre (FUN_002FD818 at 0x2FEBEC): the +0x1221 vinyl flag is the local
+                    // players' setups' (FUN_0050B708 / FUN_0050B920) or a cop racer's (FUN_00416250); offline.
+                    renderer.set_car_mem40(queue, *model, mc3_render::envmap::car_mem40(o.mem40_level(m, eye, 1.0 / proj.x_axis.x), local.is_some() || *cop, *cop, false));
                     o.hide_inside(&mut transforms, m, eye);
                     renderer.set_instances_rigged(queue, *model, &transforms, &vec![k as u32 + 1; transforms.len()]);
                     // Damaged zones copied into its vinyl (FUN_002C8858).
@@ -12392,6 +12438,8 @@ impl Game {
             // The car's LOD (F-16): the level by view depth, frustum slope and viewing angle.
             let (proj, view, eye) = self.camera_matrices(aspect);
             car.apply_lod(&mut transforms, car.lod_level(chassis, view, eye, 1.0 / proj.x_axis.x));
+            // Mem 40.x for its carbon fibre (FUN_002FD818 at 0x2FEBEC; the player's setup sets the vinyl flag).
+            renderer.set_car_mem40(queue, model, mc3_render::envmap::car_mem40(car.mem40_level(chassis, eye, 1.0 / proj.x_axis.x), true, false, false));
             // Parts whose camera volume holds the eye (R-27).
             car.hide_inside(&mut transforms, chassis, eye);
             renderer.set_instances(queue, model, &transforms);

@@ -83,7 +83,9 @@ struct VertexOut {
     @location(9) depth: f32,
     // carpaint_3pass_dc's per-vertex Fresnel term (+44.w): clamp((n_c.w + 1) · FresnelScale, FresnelMin, FresnelMax)
     // (`addz.w`, `mulw.w`, `maxy.w`, `miniz.w`), × the mem 792 entry's `.z` (1 from every car's FUN_002FD2E8).
-    @location(10) fresnel: f32,
+    // GU-126: the GS interpolates RGBAQ affinely in screen space (its vertices are screen positions; only STQ carries
+    // Q), so this vertex alpha is `linear`, not perspective-correct.
+    @location(10) @interpolate(linear) fresnel: f32,
     // The instance's rig ambient (rgb) and w = 1 when that rig is set (the car rig or the object's own).
     @location(11) rig_ambient: vec4<f32>,
     // The AA1 edge draw (vs_aa1_edge): the fragment's distance inside each of its triangle's three edges, in pixels
@@ -1029,12 +1031,17 @@ fn shade_layers(in: VertexOut) -> vec4<f32> {
     // pass 2 `__specular__` at 0.5 · (0.2 · clip.xy + n_c.xy) + 0.5 (I = 0.2; the template's matrix, scale 0.5, slide
     // 0.5) × (90, 90, 50) / 128, ALPHA 0x58 (Cs · Ad + Cd); pass 3 `__envmap__` at 0.5 · (0.8 · clip.xy + n_c.xy) + 0.5
     // × 127 / 128, ALPHA 0x44 (normal) with As = texel alpha × the vertex's ⌊128 · F⌋ / 128. Each result clamped (GS).
-    if ((material.flags & 8192u) != 0u && camera.time.z > 0.5) {
+    // texgen.z: the mem 40.x the material draws with (`Renderer::set_car_mem40`, `envmap::carbon_mem40`): pass 2 with
+    // bit 0, passes 2 and 3 only when x & 3 ≠ 0 (0x3F6 / 0x41E).
+    let carbon_x = u32(material.texgen.z + 0.5);
+    if ((material.flags & 8192u) != 0u && camera.time.z > 0.5 && (carbon_x & 3u) != 0u) {
         let ad = min(base.a * material.tint.w, 255.0 / 128.0);
         // GU-173: the instance's only texture-matrix record (+0x1C, compiled 0.5) is rescaled to lod 1 × the view's factor
         // (FUN_003B8430 → FUN_003B5F50).
-        let sp = textureSampleLevel(specular_tex, env_sampler, camera.view.x * (0.2 * in.clip_xy + in.clip_n.xy) + 0.5, 0.0);
-        rgb = min(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)) + sp.rgb * vec3<f32>(90.0, 90.0, 50.0) / 128.0 * ad, vec3<f32>(1.0));
+        if ((carbon_x & 1u) != 0u) {
+            let sp = textureSampleLevel(specular_tex, env_sampler, camera.view.x * (0.2 * in.clip_xy + in.clip_n.xy) + 0.5, 0.0);
+            rgb = min(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)) + sp.rgb * vec3<f32>(90.0, 90.0, 50.0) / 128.0 * ad, vec3<f32>(1.0));
+        }
         let e = textureSampleLevel(env_tex, env_sampler, camera.view.x * (0.8 * in.clip_xy + in.clip_n.xy) + 0.5, 0.0);
         rgb = mix(rgb, e.rgb * (127.0 / 128.0), clamp(e.a * in.fresnel, 0.0, 1.0));
         // `colorwrite rgba`, `alphafunc always` for all three: pass 3's As stays in the frame (GU-128).
@@ -1129,6 +1136,39 @@ fn fs_env_backdrop(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> 
     let uv = vec2<f32>(pos.x / 256.0 + camera.time.z, pos.y / 256.0);
     let t = textureSampleLevel(base_tex, tex_sampler, uv, 0.0);
     return vec4<f32>(t.rgb * (127.0 / 128.0), 1.0);
+}
+
+// The environment map's glows (FUN_005641E8 → FUN_00254130 → the sprite program 21): the corners come in the map's
+// NDC (`envmap::glow_triangles`), the colour on the PS2 scale; z 0 (ZTST ALWAYS, no z write) and no fog.
+@vertex
+fn vs_env_glow(v: VertexIn) -> VertexOut {
+    var out: VertexOut;
+    out.clip = vec4<f32>(v.position.xy, 0.0, 1.0);
+    out.depth = 1.0;
+    out.color = v.color;
+    out.uv0 = v.uv0;
+    out.uv1 = v.uv1;
+    out.normal = v.normal;
+    out.fog = 0.0;
+    return out;
+}
+
+// Its colour: the texel × the vertex colour (TFX modulate), added by As (ALPHA 0x48, Cs·As + Cd) for every fragment
+// (AFAIL RGB_ONLY still writes RGB).
+@fragment
+fn fs_env_glow(in: VertexOut) -> @location(0) vec4<f32> {
+    let t = gs_sample(base_tex, in.uv0, in.depth);
+    return vec4<f32>(t.rgb * in.color.rgb, clamp(t.a * in.color.a, 0.0, 1.0));
+}
+
+// Its alpha: As written as it is where the test GREATER 0x20 (material.alpha_ref) passes.
+@fragment
+fn fs_env_glow_alpha(in: VertexOut) -> @location(0) vec4<f32> {
+    let a = gs_sample(base_tex, in.uv0, in.depth).a * in.color.a;
+    if (a <= material.alpha_ref) {
+        discard;
+    }
+    return vec4<f32>(0.0, 0.0, 0.0, clamp(a, 0.0, 1.0));
 }
 
 // Stealth's cloaked car body (abilities.md "Powerup holder", vu1.md `distort_dc`): the car draw copies the view into

@@ -1998,6 +1998,22 @@ impl Car {
         Some(lod_level(&r, chassis, view, eye, slope_x))
     }
 
+    /// The distance level FUN_002FD818 picks mem 40.x by (0x2FEBF8..0x2FEC40, `envmap::mem40_level`): the distance from
+    /// the camera position (FUN_0039D698) to the car's +0xC4 position (taken as the chassis position, inference) against
+    /// the lodgroup distances as `lod_level` rewrites them. 0 without a LOD rule.
+    pub fn mem40_level(&self, chassis: Mat4, eye: Vec3, slope_x: f32) -> u8 {
+        let Some(mut r) = self.lod_rule else { return 0 };
+        let bias = crate::settings::lod_bias();
+        for d in &mut r[..3] {
+            *d *= bias;
+        }
+        let f = if slope_x < 0.4 { 0.4 / slope_x } else { 1.0 };
+        let pos = chassis.w_axis.truncate();
+        let z = chassis.z_axis.truncate().normalize_or_zero();
+        let k = 2.0 * (1.0 - (eye - pos).normalize_or_zero().dot(z).abs()) + 1.0;
+        mc3_render::envmap::mem40_level([r[0] * f, r[1] * f * k, r[2] * f * k], pos.distance(eye))
+    }
+
     /// Collapses the instances not in `level` (parts of other LOD levels; every tagged part at level 3).
     pub fn apply_lod(&self, transforms: &mut [Mat4], level: Option<u8>) {
         let Some(level) = level else { return };

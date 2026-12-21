@@ -156,6 +156,13 @@ pass 2 folded over pass 1 when the view drew the map.
     uploads mem 40 = (x, …) and keeps x in DAT_0061632C: x = 3 at the car's LOD 0 when its +0x304 object's +0x1221 is
     set (the vinyl texture exists: FUN_002C55A0's fifth argument, 1 from the player's vehicle setups FUN_0050B708 /
     FUN_0050B920, 0 from the racers' FUN_00416250 unless a cop), 2 at LOD 0 otherwise, 0 at the lower levels.
+    In full (the pass-0x100 upload at 0x2FEBEC, traced 2026-12-21, GU-126): with cop = FUN_002C31A0 (vehicle class
+    9 / 10) and network = FUN_004B7218 (session +0x108), neither a cop nor +0x1221 gives 2 at level 0, else 0; otherwise
+    3 at level 0, or below level 2 in a network game, or below level 3 for a cop, else 0. The level here is not the
+    mesh LOD's view depth: it is the distance from the view's camera position (FUN_0039D698) to the car's +0xC4
+    (inference: its position) against the lodgroup's rewritten distances dist[0..2] (0 while within dist[0], else the
+    first i with d ≤ dist[i], 3 past them). The first upload (0x2FE3BC) is not traced in the same detail. Ported:
+    `envmap::car_mem40`, `envmap::mem40_level`, `Car::mem40_level`, `Renderer::set_car_mem40` (offline: network 0).
   - Eight quads at 0x6BEB80 → mem 43..50: the batch clip planes used at 0x4C.
 - Rereading the per-vertex loop with these names:
   - The reflection coordinates are scaled by `CarPaintEnvScale` (mem 53.x).
@@ -311,15 +318,32 @@ local player, DAT_00619B10 +0x4C = 1), so the cars of the same view (passes 0x10
   (FUN_00240E80, its inverse; length L): centre x = −t.x / L · (1 − |h · M.x|) · 2 (DAT_00615B1C), y = t.y / L ·
   (1 − |h · M.z|) · 1.5 (DAT_00615B20), z 0; size +0x120CC = 0.1 + (0.05 − 0.1) · f (DAT_00615B24); UV bytes 0, 0.
   The records queued with 0xC0 (so through FUN_002514F0): the prop lights (glow.md, FUN_0025A1A8's caller), the car
-  lamps (FUN_0030FE30) and the checkpoint markers (race.md); the traffic lamps' (FUN_0022AEC8) queue flags are not
-  traced. Not ported (GU-126): it also needs the orthographic camera +0x3C's extents (where the centres land in the
-  256 × 256 map) and how the sprite program FUN_0052CD60 takes the size, neither traced yet.
+  lamps (FUN_0030FE30 wrappers, 192) and the checkpoint markers (FUN_003CB6E8 → FUN_00255458, 192); the road
+  reflections FUN_00255CD8 / FUN_00255EE0 queue 0x80 alone. The traffic lamps (FUN_0022AEC8, flags at sp+284) add 0x40
+  (0x22AFB0..0x22B258) only when the scratch byte DAT_700005A0 is set (the second culling context: the view's car
+  and the environment manager, city.md), the car's view depth from the environment camera (FUN_0039C670; its frustum
+  result is discarded) is below half its draw distance (FUN_00229C00 · 0.5) and the environment camera's occluders
+  (FUN_0039D690(…, view + 1), FUN_0039E8E0) do not hide it. Timing: the list is drawn and emptied in pass 8, so the
+  map shows this frame's traffic (pass 1) and the previous frame's prop, car and marker glows (pass 0x200, pass
+  0x400, after the loop). The frame (traced 2026-12-21): FUN_005641E8 sets mcGlow +0x80 to the identity 3 × 4
+  DAT_006BBB70 (static initializer 0x2428AC), sets the camera +0x3C up as an orthographic −1..1 over 256 × 256
+  (FUN_00531418: +0x10 = 2 / (r − l), +0x24 = 2 / (t − b)) and negates its projection rows +0x10..+0x2C, then binds
+  basecolor 0x80FFFFFF, ATE with ATST GREATER, AREF 0x20, AFAIL RGB_ONLY (FUN_0052EBF0 / FUN_0052EEC0(6) /
+  FUN_0052EEE0(0x20) / FUN_0052F000(3)), FBMSK 0, ZTST ALWAYS without z write. FUN_00254130 calls FUN_0052CA90 (the
+  corner table FUN_0052C998 from the bound camera's +0x10 / +0x24, the tile table FUN_0052C8E0: tile 0 = (0.05, 0.05,
+  0.95, 0.95)), then FUN_0052CD60 → program 21 ("Program 21" below): the camera's +0x198 = 0.25 scales mem 4..7's
+  xy and the viewport mem 8 = (+0x50, +0x64) × +0x194 (4) undoes it, so a glow lands at map NDC (−x, −y) (y up) with
+  half-size `size` and its texture mirrored left to right, colour RGB halved and alpha as sent. Ported
+  (`envmap::glow_triangles`, `glow::EnvGlows` / `glow::env_glow` / `glow::push_env`, `Renderer::set_env_glows`,
+  scene.wgsl `fs_env_glow` / `fs_env_glow_alpha`): the colour added Cs·As + Cd in RGB, the alpha written only where
+  As > 0x20 (a second draw: AFAIL RGB_ONLY keeps the colour of the failing pixels).
 - **Sampling.** The target's texture object (FUN_002B9070, vtable 0x6271F8) has TEX0 PSMCT32 with TCC 1 and TFX 0
   (modulate), TEX1 0x121 (bilinear, level 0) and CLAMP 0 (repeat).
 
 Ported (`mc3_render::envmap`, `Renderer::draw_env_map`): per view, before the scene, clear to (0, 0, 0, intensity)
 (steps 1 and the clear: nothing else writes before the alpha sprite in the port), the reflection sky (`Pass::SkyReflect`,
-the exporter's `CityPass.SkyReflect`), the backdrop; carpaint's pass 3 and the cloak's env pass sample it.
+the exporter's `CityPass.SkyReflect`), the backdrop, the glows (one local player); carpaint's pass 3 and the cloak's
+env pass sample it.
 
 ## `specular2_dc` (program 10): `car_window`'s passes (traced 2026-12-13, R-11)
 
@@ -379,6 +403,12 @@ the exporter's `CityPass.SkyReflect`), the backdrop; carpaint's pass 3 and the c
   The class uploads no mem 40, so the passes follow the last writer: the car draw's x (3 / 2 / 0, program 13 above:
   carpaint's setup re-uploads it), or the tyre class (`tire.shadert`, vtable 0x62E9C0, setup FUN_003BEAF0 / draw
   FUN_003BF000: (3, 0, 0, 0)); x = 3 (the player's car at LOD 0) draws all three, 2 passes 1 and 3, 0 pass 1 alone.
+  The other mem 40 writers (UNPACK 0x6C014028, traced 2026-12-21) are `car_window`'s setup and draw (FUN_003B7AE8,
+  FUN_003B7FC8: 3) and carpaint's setup FUN_003B68D8 (DAT_0061632C). FUN_00304278 draws +0xD4, then the wheels (tyre,
+  rim, caliper), then the body sweeps, so carbon fibre gets the car's x only when a carpaint material drew after the
+  last tyre, else 3. Ported (GU-126): `Renderer::set_car_mem40` writes `envmap::carbon_mem40` into each carbon
+  material's texgen z from the batch order (`carpaint_since_tyre`, inference: the port's batch order stands for the
+  part walk, as `rgb_only` assumes); scene.wgsl draws pass 1 when x & 3 = 0 alone, pass 2 only with bit 0.
   So carbon fibre is the texture lit (× 255 / 128, writing its alpha to the frame), plus the reduced map × (90, 90, 50)
   / 128 by that alpha (the texture's alpha is the weave's gloss mask: 0 .. 0x42), then the map at 0.8 · clip.xy + n_c.xy
   over it with As = texel alpha × ⌊128 · F⌋ / 128, F in [0.1, 0.8]. Ported: scene.wgsl flags bit 13 (`envmap::

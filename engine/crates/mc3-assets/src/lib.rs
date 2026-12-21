@@ -1045,7 +1045,7 @@ impl Material {
         self.slot.as_deref() == Some("__metalflake__") && self.name.starts_with("colour:aa_trim#")
     }
 
-    fn template(&self) -> &str {
+    pub fn template(&self) -> &str {
         let key = self.name.split('#').next().unwrap_or_default();
         key.rsplit(['@', ':']).next().unwrap_or_default()
     }
