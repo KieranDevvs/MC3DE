@@ -1960,6 +1960,9 @@ values below are interim placeholders that keep the engine runnable; each must b
         lid (50, 44, 43) vs the port's (35, 32, 32); rear panel (47, 21, 21) vs (29, 15, 15)) with its camera a little
         closer. Not a fair paint check yet: the port loaded the stock `vp_jetta_03`, while the state's car may carry
         the save's own paint (its carcfg); read the car's paint colour through PINE before comparing (GU-126 / GU-42).
+        A RAM dump of the state (0x100000..0x2000000) holds no text config: `PaintType` only as the executable's
+        keywords (0x64E086, 0x64E958, 0x66922E) and `vp_jetta_03` as file names (59 hits), so the paint must be read
+        from the parsed car config (customisation.md `m_paintColor1`, paint type) once its runtime offsets are traced.
       - Frame alpha (the source weight with `m_useFbAlpha`, 19 of 39 files): the port writes each draw's own As where
         the GS writes As (blending never touches it; the clear writes 0, the sky hat and single-texture city / prop
         draws their texel × vertex alpha, `city_window` its base texture's alpha, `city_road` its grain's, the decal
