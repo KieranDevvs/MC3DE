@@ -234,10 +234,34 @@ before its draw and FUN_002AD160(1, 0, 0, 0) after it.
 - Verified by `aa1_runs_keep_each_instance_in_triangle_order` and the headless GPU test
   `aa1_corner_coverage_on_gpu`. Compared to the preceding build, the four car scenes changed by
   907 to 1094 pixels each. The other four were unchanged. No baseline was replaced.
+- Eye-plane crossings. `edge_polygon` clips against the same near plane as the interior (clip z >= 0)
+  before division. One hidden corner leaves a quad, evaluated as four boundaries without a diagonal.
+  Two hidden corners leave a triangle. The expanded draw keeps hardware clipping for its attributes.
+  Homogeneous edge directions and a perspective-interpolated pixel numerator and denominator avoid
+  division at an original w of zero. The GPU test includes both cases, complete rejection, a corner
+  exactly on each plane and a sample inside the quad. All eight golden scenes were byte-identical in RGB
+  to the previous build.
+- Direct comparison with the PCSX2 software save `gu128_onoff/x_off`. The Jetta's three PRMODE 0xB8
+  draws (MSCAL 6 at 0x19DCFFC, 0x19E69C0 and 0x1A245EC) use FRAME 0xFF00000000080040. Read the
+  512 by 448 PSMCT32 frame at block 0x800 from GS.bin. Project the EE strips (13, 40, 26 vertices)
+  using VU words 238 onward scaled by 152.x, model 12..15, view-projection 4..7 and viewport 8..9.
+  Cull by strip parity as for mem 34.x = 0xFA (vu1.md). These are trim draws. The wheel draws
+  earlier in this capture do not exercise the AA1 rim template.
+  - Ran the actual WGSL `aa1_sample` on the GPU for 6,365 pixel candidates across 41 surviving triangles.
+    Independent major-axis stepping following the linked PCSX2 software routine yielded 1,486 nonzero
+    samples. All 6,365 seven-bit coverage values agreed, including zeroes. This tests coverage given
+    projected geometry, independently of texture sampling, depth rejection and the expanded mesh.
+  - Compared the coverage transitions with the saved pixels directly. Along columns for strips 1 and 3
+    and rows for strip 2, take the largest absolute change in mean RGB in the predicted band plus two
+    adjacent differences on each side. Measure distance to the nearest change in combined coverage.
+    Of 145, 67 and 133 lines, 141, 46 and 128 respectively land exactly on a transition. Across all
+    strips 14 differ by one pixel and 16 by two. This is a spatial check, not exact RGB equality.
+    FBMSK suppresses alpha writes and the final colour contains other draws. The frame alone cannot
+    recover the original blend inputs. Local probes in scratch are astra_project.py, astra_cmp.rs
+    and astra_compare.py, in run order. Run Python with `-P -B` to avoid scratch/dis.py.
 - Remaining differences and verification:
   - The expanded triangle uses a capped miter. A very sharp tip may not reach every sample.
-  - The reference is the software rasterizer. The saved Jetta frame still needs a direct comparison.
-  - Triangles with a corner behind the eye get no edge draw.
+  - Direct rim-specific comparison still requires a frame drawing `more_chrome_wheel_hi_lod_aa`.
   - The other corners' positions are not morphed (only carpaint morphs).
 
 ### Car draw sweeps (traced 2026-12-13, R-08)

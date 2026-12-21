@@ -14,17 +14,29 @@ fn aa1_corner_coverage_on_gpu() {
         .to_string()
         + &src[src.find("fn aa1_sample(").unwrap()..src.find("fn aa1_coverage(").unwrap()]
         + r#"
+ fn tri(a:vec2f,b:vec2f,c:vec2f,p:vec2f)->f32 { return aa1_sample(a,b,c,c,p); }
  @group(0) @binding(0) var<storage,read_write> data: array<f32>;
  @compute @workgroup_size(1) fn main() {
  let a=vec2f(0.25,0.25); let b=vec2f(4.25,0.25); let c=vec2f(0.25,4.25);
- data[0]=aa1_sample(a,b,c,vec2f(0,0));
- data[1]=aa1_sample(a,b,c,vec2f(1,0));
- data[2]=aa1_sample(c,b,a,vec2f(1,0));
- data[3]=aa1_sample(a,b,c,vec2f(1,1));
- data[4]=aa1_sample(a,b,c,vec2f(2,3));
- data[5]=aa1_sample(vec2f(0),vec2f(4,0),vec2f(0,4),vec2f(2,2));
- data[6]=aa1_sample(vec2f(0),vec2f(4,0),vec2f(0,4),vec2f(2,0));
- data[7]=aa1_sample(a,a,c,vec2f(0,1));
+ data[0]=tri(a,b,c,vec2f(0,0));
+ data[1]=tri(a,b,c,vec2f(1,0));
+ data[2]=tri(c,b,a,vec2f(1,0));
+ data[3]=tri(a,b,c,vec2f(1,1));
+ data[4]=tri(a,b,c,vec2f(2,3));
+ data[5]=tri(vec2f(0),vec2f(4,0),vec2f(0,4),vec2f(2,2));
+ data[6]=tri(vec2f(0),vec2f(4,0),vec2f(0,4),vec2f(2,0));
+ data[7]=tri(a,a,c,vec2f(0,1));
+ let left=vec4f(-1,-1,1,2); let right=vec4f(1,-1,1,2); let back=vec4f(0,2,-2,-1);
+ let scale=vec2f(6);
+ let quad=edge_polygon(array(left,right,back),scale);
+ data[8]=f32(quad.count);
+ data[9]=quad.point[2].x;
+ data[10]=aa1_sample(quad.point[0],quad.point[1],quad.point[2],quad.point[3],vec2f(4,-1));
+ data[11]=f32(edge_polygon(array(left,back,vec4f(2,0,-2,-1)),scale).count);
+ data[12]=f32(edge_polygon(array(back,back,back),scale).count);
+ data[13]=f32(edge_polygon(array(left,right,vec4f(0,1,0,1)),scale).count);
+ data[14]=f32(edge_polygon(array(left,right,vec4f(0,1,-1,0)),scale).count);
+ data[15]=aa1_sample(quad.point[0],quad.point[1],quad.point[2],quad.point[3],vec2f(0,-1));
  }"#;
     let module = d.create_shader_module(ShaderModuleDescriptor {
         label: None,
@@ -42,7 +54,7 @@ fn aa1_corner_coverage_on_gpu() {
         d.create_buffer(&BufferDescriptor {
             label: None,
             usage,
-            size: 32,
+            size: 64,
             mapped_at_creation: false,
         })
     };
@@ -63,17 +75,27 @@ fn aa1_corner_coverage_on_gpu() {
         pass.set_bind_group(0, &bg, &[]);
         pass.dispatch_workgroups(1, 1, 1);
     }
-    enc.copy_buffer_to_buffer(&out, 0, &target, 0, 32);
+    enc.copy_buffer_to_buffer(&out, 0, &target, 0, 64);
     q.submit([enc.finish()]);
     let slice = target.slice(..);
     slice.map_async(MapMode::Read, |r| r.unwrap());
     d.poll(PollType::wait_indefinitely()).unwrap();
     let bytes = slice.get_mapped_range().unwrap();
-    let values: Vec<_> = bytes
+    let values: Vec<_> = bytes[..32]
         .chunks_exact(4)
         .map(|x| (f32::from_le_bytes(x.try_into().unwrap()) * 128.) as u8)
         .collect();
     // Outside both edges, horizontal 3/4 (both windings), interior, diagonal 1/2,
     // bottom-right tie, top-left tie and zero area. GS scales by 65535 then shifts 9.
     assert_eq!(values, [0, 95, 95, 0, 63, 127, 0, 0]);
+    let clipped: Vec<_> = bytes[32..]
+        .chunks_exact(4)
+        .map(|x| f32::from_le_bytes(x.try_into().unwrap()))
+        .collect();
+    // A single hidden vertex produces a quad with no internal AA seam. Two
+    // hidden vertices leave a triangle. A vertex on the near plane occurs once.
+    assert_eq!(clipped[0], 4.0);
+    assert!((clipped[1] - 4.0).abs() < 1e-5);
+    assert_eq!(clipped[2], 85.0 / 128.0);
+    assert_eq!(clipped[3..], [3.0, 0.0, 3.0, 4.0, 0.0]);
 }

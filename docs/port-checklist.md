@@ -2429,7 +2429,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       - Checked 2026-12-21 against GU-180 (the ×4 guard band in program 17's and the other texgens) and GU-179 (program
         21): GU-180 moves the rims' texgen coordinates but resolves none of the choices below; GU-179 touches no rim,
         pedestrian or train draw.
-      - Remaining (2026-12-21): the AA1 edge draw's differences from the GS and its PCSX2 comparison (below, shared with
+      - Remaining (2026-12-21): AA1 sharp tips and rim-specific evidence (below, shared with
         GU-126); the pedestrians' FUN_0026C8E0 and mid-session pool reuse; the cutscene actors'
         passes without `basecolor` (the inherited state). (Resolved 2026-12-21: the body `default_shiny`'s fold, below.)
       - Resolved 2026-12-20: the spin-blur pick and the rim's level (GU-112).
@@ -2521,9 +2521,12 @@ values below are interim placeholders that keep the engine runnable; each must b
         (FUN_002AD160(1, 0, 0, 0)). The port (`Material::aa1`, `Batch::aa1`, scene.wgsl `vs_aa1_edge` / `fs_aa1_edge`):
         each AA1 triangle's expanded edge draw follows its own interior. Corner coverage uses a single
         major-axis step with both other half-plane tests, top-left ownership and GS seven-bit quantisation
-        (models.md). Verified by the triangle order test and eight GPU cases in mc3/tests/aa1.rs. All eight
-        goldens pass. No golden shows the rims' `_aa` class. Interim: A triangle crossing the eye
-        plane gets no edge draw. The image has not been compared with PCSX2. Checked 2026-12-21 against GU-126's
+        (models.md). Eye crossings now clip before division, preserving either a triangle or a quad.
+        Verified by the triangle order and GPU tests (mc3/tests/aa1.rs). All eight goldens pass.
+        Direct PCSX2 x_off Jetta comparison (models.md): 6,365/6,365 coverage samples matched independent
+        software stepping. 315/345 scanlines had their strongest nearby RGB change at a coverage transition.
+        The three AA1 draws are trim. The rim-specific class is absent. Sharp tips retain a capped miter.
+        Checked 2026-12-21 against GU-126's
         carpaint leftover (bce98037): it does not reach the rim classes. The wheel parts draw before the body's first
         carpaint (the `x_off` save: the exhaust and wheel draws precede 0x10E2BC), each car starts from the defaults
         (FUN_002CE830's FUN_002A4EF0 at 0x2CEC98) and each tyre's FUN_003BF000 restores them; the chrome rim templates

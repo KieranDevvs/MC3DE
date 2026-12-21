@@ -91,8 +91,8 @@ struct VertexOut {
     @location(11) rig_ambient: vec4<f32>,
     // Unexpanded corners and pixel centre local to this viewport, including split views.
     @location(12) @interpolate(flat) edge_ab: vec4<f32>,
-    @location(13) @interpolate(flat) edge_c: vec2<f32>,
-    @location(14) @interpolate(linear) edge_pixel: vec2<f32>,
+    @location(13) @interpolate(flat) edge_cd: vec4<f32>,
+    @location(14) edge_pixel: vec3<f32>,
 };
 
 // The unfogged part of the colour (specular's reflection pass has fogblend 0); `fogged` adds it after the fog.
@@ -127,6 +127,35 @@ fn edge_cross(a: vec2<f32>, b: vec2<f32>) -> f32 {
     return a.x * b.y - a.y * b.x;
 }
 
+// Clip coverage coordinates before dividing by w. The GPU clips the expanded
+// shading triangle separately, so it retains its normal depth and UV interpolation.
+struct EdgePolygon {
+    point: array<vec2<f32>, 4>,
+    count: u32,
+}
+
+fn edge_polygon(c: array<vec4<f32>, 3>, scale: vec2<f32>) -> EdgePolygon {
+    var poly: EdgePolygon;
+    for (var i = 0u; i < 3u; i++) {
+        let a = c[i];
+        let b = c[(i + 1u) % 3u];
+        if (a.z >= 0.0 && a.w > 0.0) {
+            poly.point[poly.count] = a.xy / a.w * scale;
+            poly.count++;
+        }
+        // Strict sign change avoids duplicating a corner exactly on z = 0.
+        if ((a.z < 0.0 && b.z > 0.0) || (a.z > 0.0 && b.z < 0.0)) {
+            let hit = mix(a, b, a.z / (a.z - b.z));
+            if (hit.w > 0.0) {
+                poly.point[poly.count] = hit.xy / hit.w * scale;
+                poly.count++;
+            }
+        }
+    }
+    if (poly.count == 3u) { poly.point[3] = poly.point[2]; }
+    return poly;
+}
+
 @vertex
 fn vs_aa1_edge(v: VertexIn, @location(14) next: vec3<f32>, @location(15) prev: vec3<f32>, @builtin(vertex_index) index: u32) -> VertexOut {
     var out = scene_vertex(v);
@@ -140,22 +169,21 @@ fn vs_aa1_edge(v: VertexIn, @location(14) next: vec3<f32>, @location(15) prev: v
     let size = camera.view.zw;
     // Pixels, y down (the frame's rows).
     let to_px = vec2<f32>(0.5, -0.5) * size;
-    var s: array<vec2<f32>, 3>;
-    for (var i = 0u; i < 3u; i++) {
-        s[i] = c[i].xy / max(c[i].w, 1e-6) * to_px;
-    }
-    let area = edge_cross(s[1] - s[0], s[2] - s[0]);
-    // A triangle through the eye plane or without area has no edge pass here (clipped away).
-    if (min(min(c[0].w, c[1].w), c[2].w) < 1e-3 || abs(area) < 1e-4 || size.x < 1.0) {
+    let poly = edge_polygon(c, to_px);
+    let s = poly.point;
+    let area = edge_cross(s[1] - s[0], s[2] - s[0]) + edge_cross(s[2] - s[0], s[3] - s[0]);
+    if (poly.count < 3u || abs(area) < 1e-4 || any(size < vec2<f32>(1.0))) {
         out.clip = vec4<f32>(0.0, 0.0, -1.0, 1.0);
         return out;
     }
     let sigma = sign(area);
-    // The two edges at this corner, their inward normals, and the corner pushed a pixel out of both (the miter,
-    // clamped for sharp corners).
-    let p = s[k];
-    let d_in = p - s[(k + 2u) % 3u];
-    let d_out = s[(k + 1u) % 3u] - p;
+    // Projected directions in homogeneous form. This preserves their orientation
+    // across w = 0, including when the original corner lies on the eye plane.
+    let p = c[k];
+    let before = c[(k + 2u) % 3u];
+    let after = c[(k + 1u) % 3u];
+    let d_in = (p.xy * before.w - before.xy * p.w) * to_px;
+    let d_out = (after.xy * p.w - p.xy * after.w) * to_px;
     let n1 = sigma * normalize(vec2<f32>(-d_in.y, d_in.x));
     let n2 = sigma * normalize(vec2<f32>(-d_out.y, d_out.x));
     var o = -(n1 + n2) / max(1.0 + dot(n1, n2), 1e-3);
@@ -163,28 +191,28 @@ fn vs_aa1_edge(v: VertexIn, @location(14) next: vec3<f32>, @location(15) prev: v
     if (len > 4.0) {
         o *= 4.0 / len;
     }
-    let q = p + o;
     out.clip = vec4<f32>(out.clip.xy + o / to_px * out.clip.w, out.clip.zw);
     // GS integer sample centres vs wgpu half-integers. Use local coordinates so a
     // split viewport does not need its framebuffer origin in the camera uniform.
     let origin = 0.5 * (size - vec2<f32>(1.0));
     out.edge_ab = round((vec4<f32>(s[0], s[1]) + origin.xyxy) * 16.0) / 16.0;
-    out.edge_c = round((s[2] + origin) * 16.0) / 16.0;
-    out.edge_pixel = q + origin;
+    out.edge_cd = round((vec4<f32>(s[2], s[3]) + origin.xyxy) * 16.0) / 16.0;
+    out.edge_pixel = vec3<f32>(out.clip.xy * to_px + origin * out.clip.w, out.clip.w);
     return out;
 }
 
 // GU-127: evaluate the major-axis step directly at this pixel. The signed cross product
 // divided by the major span is the distance on the dependent axis. Only one edge can
 // own a pixel: the other two half-plane tests must pass (PCSX2 DrawEdgeTriangle).
-fn aa1_sample(a: vec2<f32>, b: vec2<f32>, c: vec2<f32>, p: vec2<f32>) -> f32 {
-    let winding = sign(edge_cross(b - a, c - a));
+fn aa1_sample(a: vec2<f32>, b: vec2<f32>, c: vec2<f32>, last: vec2<f32>, p: vec2<f32>) -> f32 {
+    let winding = sign(edge_cross(b - a, c - a) + edge_cross(c - a, last - a));
     if (winding == 0.0) { return 0.0; }
-    var corners = array<vec2<f32>, 3>(a, b, c);
+    var corners = array<vec2<f32>, 4>(a, b, c, last);
     var coverage = 0.0;
-    for (var i = 0u; i < 3u; i++) {
+    for (var i = 0u; i < 4u; i++) {
         let u = corners[i];
-        let v = corners[(i + 1u) % 3u];
+        let v = corners[(i + 1u) % 4u];
+        if (all(u == v)) { continue; }
         let d = (v - u) * winding;
         let side = edge_cross(d, p - u);
         let top_left = d.y < 0.0 || (d.y == 0.0 && d.x > 0.0);
@@ -202,7 +230,7 @@ fn aa1_sample(a: vec2<f32>, b: vec2<f32>, c: vec2<f32>, p: vec2<f32>) -> f32 {
 }
 
 fn aa1_coverage(in: VertexOut) -> f32 {
-    return aa1_sample(in.edge_ab.xy, in.edge_ab.zw, in.edge_c, round(in.edge_pixel));
+    return aa1_sample(in.edge_ab.xy, in.edge_ab.zw, in.edge_cd.xy, in.edge_cd.zw, round(in.edge_pixel.xy / in.edge_pixel.z));
 }
 
 // The edge pixels of an AA1 class with alpha test ALWAYS (`more_chrome_wheel_hi_lod_aa`): the colour the interior
