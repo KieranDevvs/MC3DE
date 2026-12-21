@@ -641,8 +641,9 @@ matrix's w row). No rig term. The `lighting none` texgen passes that use it: `ca
 
 The chrome classes (R-11, traced 2026-12-13; the template factory FUN_003B3A10.. maps each `.shadert` name to its
 class vtable): each class draw restores the ambient (FUN_002AE1D0 with the saved +0x44) and basecolor 0x80FFFFFF
-after the template's passes, and first calls FUN_003B5F50(DAT_00618988, texture), which sets the bound textures' +0x10
-(a LOD value from the camera FOV; no effect on the map, which has one level). `chrome` / `aa_chrome` /
+after the template's passes, and first calls FUN_003B5F50(DAT_00618988, texture), which sets the layer's
+texture-matrix `scales` / `scalet` to 1 × (0.35 + 0.65 · (fov − 25) / 40), fov the camera's vertical FOV (GU-173;
+this note earlier read it as a texture LOD). `chrome` / `aa_chrome` /
 `exhaust_chrome` bind `__envmap__` or `__specular__` as %0; the packs register every chrome class's registry default,
 and every `chrome headlight` pack has `headlights_on` 0. `__specular__` (FUN_003B5214: `specular`, 64 × 64, 32-bit,
 the texture manager's create FUN_002B9CC8 as the map) is redrawn in pass 0x100 (FUN_00562D60 → FUN_003B53A8, after the

@@ -240,6 +240,15 @@ fn fogged(in: VertexOut, c: vec4<f32>) -> vec4<f32> {
 // the centre, rgb only), 5 a normal blend over a normal-blended pass 1 (`visor_normal`, composited); 0 a single
 // program-9 pass, the base at the texgen with alpha × ⌊F · mem 42.w⌋ / 128. The frame alpha is pass 2's As where it
 // writes rgba. Pass 2 needs the view's map when it binds `__envmap__` / `__specular__` (bits 30 / 31).
+// GU-173: the texgen passes' texture-matrix scale. A negative texgen.y is −lod for a class draw that rescales the
+// layer each frame (FUN_003B5F50): lod · (0.35 + 0.65 · (fov − 25) / 40), the factor in camera.view.x.
+fn texgen_scale() -> f32 {
+    if (material.texgen.y < 0.0) {
+        return -material.texgen.y * camera.view.x;
+    }
+    return material.texgen.y;
+}
+
 fn rider_fold(in: VertexOut, uv: vec2<f32>, c1: vec3<f32>, a1: f32, base_a: f32) -> vec4<f32> {
     let mode = u32(material.texgen.y + 0.5);
     if (mode == 0u) {
@@ -615,7 +624,7 @@ fn shade(in: VertexOut) -> vec4<f32> {
     if ((material.flags & 32u) != 0u) {
         // VU program 6's texgen (batch loop 0x160..0x1AD, vu1.md): (u, v) = mem 53.x · clip.xy (before the divide) + the
         // normal's clip xy, through the texture matrix (scale, slide), perspective-correct (STQ with Q = 1 / w).
-        base_uv = material.texgen.y * (material.texgen.x * in.clip_xy + in.clip_n.xy) + material.texgen.z;
+        base_uv = texgen_scale() * (material.texgen.x * in.clip_xy + in.clip_n.xy) + material.texgen.z;
     }
     // Carbon fibre's pass 1 (flags bit 13): STQ = (UV · mem 52.x − mem 52.y) · Q (program 12, 0xA2..0xBA).
     if ((material.flags & 8192u) != 0u) {
@@ -700,7 +709,7 @@ fn shade(in: VertexOut) -> vec4<f32> {
     // colour, tint.rgb) with ALPHA 0x54, (Cs − Cd)·Ad + Cd: drawn as a normal blend with As = Ad. Program 7's texgen
     // colour (flags bit 16, masked_chrome) is (1, 1, 1, F) × mem 42, no rig; program 17's (the rims) the lifted rig.
     if ((material.flags & 16384u) != 0u && camera.time.z > 0.5) {
-        let muv = material.texgen.y * (material.texgen.x * in.clip_xy + in.clip_n.xy) + material.texgen.z;
+        let muv = texgen_scale() * (material.texgen.x * in.clip_xy + in.clip_n.xy) + material.texgen.z;
         var e = textureSampleLevel(env_tex, env_sampler, muv, 0.0);
         // Flags bit 17: the rims' `more_chrome_wheel` whose second layer binds `__specular__`.
         if ((material.flags & 131072u) != 0u) {
@@ -746,7 +755,7 @@ fn shade(in: VertexOut) -> vec4<f32> {
     // the view drew the map.
     let shiny_own = (material.flags & 2u) != 0u;
     if ((material.flags & 524288u) != 0u && (camera.time.z > 0.5 || shiny_own)) {
-        let suv = material.texgen.y * (material.texgen.x * in.clip_xy + in.clip_n.xy) + material.texgen.z;
+        let suv = texgen_scale() * (material.texgen.x * in.clip_xy + in.clip_n.xy) + material.texgen.z;
         var e = textureSampleLevel(env_tex, env_sampler, suv, 0.0);
         if ((material.flags & 131072u) != 0u) {
             e = textureSampleLevel(specular_tex, env_sampler, suv, 0.0);
@@ -766,7 +775,7 @@ fn shade(in: VertexOut) -> vec4<f32> {
     // (texgen), the map × 255 / 128 laid over by its alpha × ⌊128 · F⌋ / 128, F = clamp((n_c.w + 1) · 0.99, 0.2, 0.9)
     // (`envmap::paint_fresnel`).
     if ((material.flags & 8388608u) != 0u && camera.time.z > 0.5) {
-        let puv = material.texgen.y * (material.texgen.x * in.clip_xy + in.clip_n.xy) + material.texgen.z;
+        let puv = texgen_scale() * (material.texgen.x * in.clip_xy + in.clip_n.xy) + material.texgen.z;
         let e = textureSampleLevel(env_tex, env_sampler, puv, 0.0);
         let f = floor(128.0 * clamp((in.clip_n.z + 1.0) * 0.99, 0.2, 0.9)) / 128.0;
         rgb = mix(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)), min(e.rgb * (255.0 / 128.0), vec3<f32>(1.0)), clamp(e.a * f, 0.0, 1.0));
@@ -774,7 +783,7 @@ fn shade(in: VertexOut) -> vec4<f32> {
     // `rubber`'s pass 2 (flags bit 24, GU-172), when the view drew the map: the map (bit 17: `__specular__`) × 63 / 128
     // laid over by its alpha × ⌊128 · clamp(n_c.w + 1, 0.8, 1)⌋ / 128 (`envmap::rubber_pass`).
     if ((material.flags & 16777216u) != 0u && camera.time.z > 0.5) {
-        let ruv = material.texgen.y * (material.texgen.x * in.clip_xy + in.clip_n.xy) + material.texgen.z;
+        let ruv = texgen_scale() * (material.texgen.x * in.clip_xy + in.clip_n.xy) + material.texgen.z;
         var r = textureSampleLevel(env_tex, env_sampler, ruv, 0.0);
         if ((material.flags & 131072u) != 0u) {
             r = textureSampleLevel(specular_tex, env_sampler, ruv, 0.0);
@@ -787,7 +796,8 @@ fn shade(in: VertexOut) -> vec4<f32> {
     // scale 1, slide 0.5; perspective-correct), colour (127, 127, 127, 255 · F) under modulate (TCC 1), the class's
     // normal blend over pass 1: both folded into one normal-blended fragment (`envmap::fold_normal`).
     if ((material.flags & 4096u) != 0u && camera.time.z > 0.5) {
-        let e = textureSample(env_tex, env_sampler, material.texgen.x * in.clip_xy + in.clip_n.xy + 0.5);
+        // GU-173: the matrix scale (compiled 1) is lod 1 × the view's factor (FUN_003B7FC8 → FUN_003B5F50).
+        let e = textureSample(env_tex, env_sampler, camera.view.x * (material.texgen.x * in.clip_xy + in.clip_n.xy) + 0.5);
         let a2 = clamp(e.a * in.fresnel, 0.0, 1.0);
         let c1 = clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0));
         let a1 = clamp(alpha, 0.0, 1.0);
@@ -801,7 +811,8 @@ fn shade(in: VertexOut) -> vec4<f32> {
     // n_c.xy) + 0.5 × 1 by its alpha × the vertex's ⌊128 · F⌋ / 128, normal-blended over pass 1 (its alpha test drops
     // only the alpha and depth writes: `failalpha rgbonly`), folded as `car_window`'s (`envmap::glass_alpha`).
     if ((material.flags & 67108864u) != 0u && camera.time.z > 0.5) {
-        let e = textureSampleLevel(env_tex, env_sampler, 0.5 * (0.9 * in.clip_xy + in.clip_n.xy) + 0.5, 0.0);
+        // GU-173: the second layer's scale (compiled 0.5) is lod 1 × the view's factor (FUN_003B7600).
+        let e = textureSampleLevel(env_tex, env_sampler, camera.view.x * (0.9 * in.clip_xy + in.clip_n.xy) + 0.5, 0.0);
         let a2 = clamp(e.a * in.fresnel, 0.0, 1.0);
         let c1 = clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0));
         let a1 = clamp(alpha, 0.0, 1.0);
@@ -816,7 +827,8 @@ fn shade(in: VertexOut) -> vec4<f32> {
     // vertex's ⌊255 · F⌋ / 128, normal-blended over pass 1 (ALPHA 0x44) and folded with it as `car_window`'s
     // (`envmap::emissive_alpha`, `fold_normal`).
     if ((material.flags & 33554432u) != 0u && camera.time.z > 0.5) {
-        let e = textureSample(env_tex, env_sampler, 0.5 * (0.8 * in.clip_xy + in.clip_n.xy) + 0.5);
+        // GU-173: the lights' class draws set the reflection layer's scale to lod 1 × the view's factor.
+        let e = textureSample(env_tex, env_sampler, camera.view.x * (0.8 * in.clip_xy + in.clip_n.xy) + 0.5);
         let a2 = clamp(e.a * in.fresnel, 0.0, 1.0);
         let c1 = clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0));
         let a1 = clamp(alpha, 0.0, 1.0);
@@ -857,7 +869,8 @@ fn shade(in: VertexOut) -> vec4<f32> {
             lit = min(in.rig_color, vec3<f32>(1.0)) * (255.0 / 128.0);
         }
         if ((material.flags & 2u) != 0u) {
-            let uv = material.tint.x * in.clip_xy + in.clip_n.xy + 0.5;
+            // GU-173: the first layer's scale (compiled 1) is lod 1 × the view's factor (FUN_003B6DC8 → FUN_003B5F50).
+            let uv = camera.view.x * (material.tint.x * in.clip_xy + in.clip_n.xy) + 0.5;
             let paint = gs_sample(base_tex, uv, in.depth);
             rgb = clamp(paint.rgb * lit, vec3<f32>(0.0), vec3<f32>(1.0));
         }

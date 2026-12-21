@@ -1007,6 +1007,31 @@ impl Material {
         }
     }
 
+    /// GU-173: the lod a car class draw passes to FUN_003B5F50 for the reflection layer the engine draws with the
+    /// texgen scale, which the draw sets to lod · (0.35 + 0.65 · (fov − 25) / 40) each frame: 1 (DAT_00618988) for the
+    /// classes below, 0.5 for `tire`. None for the templates whose class makes no call (`carpaint_novinyl`,
+    /// `brake_caliper`, the base renderer's, ...), which keep the compiled scale.
+    pub fn fov_lod(&self) -> Option<f32> {
+        const LOD1: &[&str] = &[
+            "chrome", "aa_chrome", "exhaust_chrome", "masked_chrome", "aa_trim", "default_shiny", "default_shiny_rim",
+            "default_shiny_rim_no_alpha", "more_chrome_wheel", "more_chrome_wheel_hi_lod", "more_chrome_wheel_hi_lod_aa",
+            "tex_overlay_chrome_wheel_hi_lod", "tex_overlay", "subtract_chrome_wheel_hi_lod", "brake_rotor", "bike_brake_rotor",
+            "bike_brake_rotor_no_glow", "sprocket", "rubber", "colored_glass", "emissive_taillight", "emissive_brakelight",
+            "emissive_thirdbrakelight", "emissive_reverselight", "emissive_headlight", "player_taillight", "player_brakelight",
+            "player_third_brakelight", "player_reverselight", "emissive_coplight_pass1", "emissive_coplightbar",
+        ];
+        let segments = self.name.split(['#', '@', ':', '~', '+']);
+        let mut lod = None;
+        for seg in segments {
+            if LOD1.contains(&seg) {
+                lod = Some(1.0);
+            } else if seg == "tire" {
+                lod = Some(0.5);
+            }
+        }
+        lod
+    }
+
     /// `aa_trim`, whose ambient lift follows the car's height ([`trim_lift`]).
     pub fn is_trim(&self) -> bool {
         self.slot.as_deref() == Some("__metalflake__") && self.name.starts_with("colour:aa_trim#")
@@ -1302,6 +1327,17 @@ mod data_tests {
         let mut m = make("logo@masked_chrome", RigPasses::Masked { texgen: [0.8, 0.5, 0.5, 1.0], specular: false, lit: false, overlay: false });
         m.set_body_chrome([1.0, 0.0, 1.0, 0.2], [0.0; 4]);
         assert!(matches!(m.layer, Layer::Rig { scale: [1.0, 0.0, 1.0, 1.0], extra: RigPasses::Masked { texgen: [0.8, 0.5, 0.5, 0.2], .. }, .. }), "{:?}", m.layer);
+    }
+
+    #[test]
+    fn fov_scaled_classes_are_named_by_their_template() {
+        let m = |name: &str| Material { name: name.into(), base: None, base_color: [1.0; 4], layer: Layer::None, uv_scroll: [0.0; 2], tex_matrix: None, slot: None, states: Vec::new(), pass: None, sweep: None, cull: false, rim: false, rim_insert: false, brake: None, rider: None };
+        assert_eq!(m("colour:chrome#__envmap__").fov_lod(), Some(1.0));
+        assert_eq!(m("colour:more_chrome_wheel_hi_lod#__specular__~own(1,1,1,0.2)").fov_lod(), Some(1.0));
+        assert_eq!(m("resources/vehicle/rim.ppf#143@6040@more_chrome_wheel#__specular__").fov_lod(), Some(1.0));
+        assert_eq!(m("resources/vehicle/rim.ppf#2@58c0@default_shiny_rim#__envmap__").fov_lod(), Some(1.0));
+        assert_eq!(m("colour:carpaint_novinyl#__metalflake__").fov_lod(), None);
+        assert_eq!(m("resources/vehicle/brake.ppf#3@40@brake_caliper").fov_lod(), None);
     }
 
     #[test]

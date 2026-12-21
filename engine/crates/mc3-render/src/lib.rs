@@ -522,7 +522,7 @@ impl ModelBuilder {
                     Some([su, sv, fu, fv, ou, ov]) => ([su, sv], [fu, fv], [ou, ov, 0.0, 0.0]),
                     None => (scale, m.uv_scroll, [0.0; 4]),
                 };
-                let params = MaterialParams { base_color: m.base_color, tint, scale, kind, flags, alpha_ref: CITY_ALPHA_REF, _pad0: 0.0, uv_scroll, _pad: pad, texgen: match m.layer {
+                let mut params = MaterialParams { base_color: m.base_color, tint, scale, kind, flags, alpha_ref: CITY_ALPHA_REF, _pad0: 0.0, uv_scroll, _pad: pad, texgen: match m.layer {
                     Layer::Rig { texgen: Some(t), .. } => t,
                     Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Window { params }, .. } => params,
                     Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Carbon { uv }, .. } => [uv[0], uv[1], 0.0, 0.0],
@@ -532,6 +532,15 @@ impl ModelBuilder {
                     Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Rubber { .. }, .. } => crate::envmap::RUBBER_TEXGEN,
                     _ => [0.0; 4],
                 } };
+                // GU-173: a class that rescales its reflection layer each frame (FUN_003B5F50) gets −lod as the texgen
+                // scale; scene.wgsl `texgen_scale` makes it lod × the view's field-of-view factor.
+                let scaled_layer = matches!(m.layer, Layer::Rig { texgen: Some(_), .. }
+                    | Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Masked { .. } | mc3_assets::RigPasses::Shiny { .. } | mc3_assets::RigPasses::Rubber { .. }, .. });
+                if let (true, Some(lod)) = (scaled_layer, m.fov_lod()) {
+                    if params.texgen[1] > 0.0 {
+                        params.texgen[1] = -lod;
+                    }
+                }
                 // The rider classes' two passes folded into one fragment (flags bit 27; `rider::shade`, scene.wgsl):
                 // base_color = pass 1's mem 42, tint = mem 53, scale = the detail map's UV scale, slide / glow.x =
                 // pass 2's mem 42 rgb, glow.y its alpha byte (pass 1's for a single pass), texgen = (texture-matrix

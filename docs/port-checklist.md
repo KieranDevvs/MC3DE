@@ -1059,9 +1059,15 @@ values below are interim placeholders that keep the engine runnable; each must b
       `car_window` (factory → FUN_003B7760, vtable 0x62F7E0, draw FUN_003B7FC8: lod 1 on +0x1C),
       `carbon_fiber` (vtable 0x62F368, draw FUN_003B8430: lod 1 on +0x1C); `carpaint_novinyl` (FUN_003B6FF0, only
       FUN_003B5FF0) makes no call and keeps its compiled 0.5. Vtable 0x62F418 (draw FUN_003BB020, lod 1 on the second
-      layer) is no car template's. Port plan: the exporter writes −lod as the texgen scale of the keys whose class
-      scales that layer, and scene.wgsl takes −texgen.y × the view's factor (`camera.view.x`) for a negative scale; the
-      literal-0.5 paths need the same per site. Not yet ported: the engine's car texgen
+      layer) is no car template's. Ported 2026-12-21 (engine side, no re-export): `mc3_assets::Material::fov_lod` names the classes by template;
+      the material upload writes −lod as the texgen scale of their rig / masked / shiny / rubber layers and scene.wgsl
+      `texgen_scale` makes it lod × `camera.view.x` (`rider::fov_factor` of the frame's vertical FOV, set every frame by
+      `frame_from`); the sites with the scale written in take the factor directly: `car_window`'s pass 2 (compiled 1),
+      `colored_glass`'s pass 2, the emissive lights' pass 2 and carpaint's pass 1 (its first layer, compiled 1). Test
+      `fov_scaled_classes_are_named_by_their_template`; goldens within tolerance, the car scenes moving by up to 0.8 % of
+      pixels on the car's reflections. Still at the compiled scale: carbon fibre's passes 2 / 3 and carpaint's pass 3
+      (which layer's matrix they read is not traced; the call scales +0x1C only), the vinyl chrome
+      (`Renderer::set_decal_color`'s fixed 0.5), and `tire` (lod 0.5; the engine draws no tyre texgen pass). Not yet ported: the engine's car texgen
       passes (scene.wgsl `texgen.y`, the 0.5 literals of the masked / chrome / rubber / glass paths, carpaint's 1) keep
       the compiled scale.
 - [x] GU-172 Car shaders' undrawn second passes (R-11; opened 2026-12-20, found while closing GU-12). The engine
