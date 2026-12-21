@@ -521,10 +521,12 @@ impl Instance {
         Instance { idle: false, timer: idle_time(rand), react: React::default(), pending: None }
     }
 
-    /// The parts a respawn keeps; the walker's direction, return point and the fence flag start fresh (GU-118).
+    /// The parts a respawn keeps, with the return point's flag (walker +0x44 bit 5; the start FUN_00467850 rewrites
+    /// the point +0x38 with the new position but not the flag). The walker's direction and the fence flag start
+    /// fresh (GU-118).
     fn keep(p: &Ped) -> Instance {
         let r = &p.react;
-        let react = React { alert: r.alert, pick: r.pick, state: r.state, kind: r.kind, slots: r.slots, done: r.done, frozen: r.frozen, ground: r.ground, crossing: r.crossing, hurry: r.hurry, ..React::default() };
+        let react = React { alert: r.alert, pick: r.pick, state: r.state, kind: r.kind, slots: r.slots, done: r.done, frozen: r.frozen, back: r.back, ground: r.ground, crossing: r.crossing, hurry: r.hurry, ..React::default() };
         Instance { idle: p.idle, timer: p.timer, react, pending: p.pending }
     }
 }
@@ -1039,9 +1041,11 @@ impl Peds {
                         }
                         // FUN_00465AF8: the free list's last instance, with what it kept.
                         let Some(instance) = self.free.pop() else { break };
-                        let kept = self.pool[instance].clone();
+                        let mut kept = self.pool[instance].clone();
                         let slot = if rand() % 101 < 41 { IDLE } else { WALK };
                         // FUN_0045F990 / FUN_0045F708: at the point, facing nothing, home polygon both current and next.
+
+                        kept.react.back = kept.react.back.map(|_| position);
                         let mut ped = Ped { instance, position, kind: k, look: self.counters.get(k).copied().unwrap_or(0), slot, frame: 0.0, scale: 1.0, polygon: polygon as u16, next: polygon as u16, target: position, facing: Vec3::ZERO, arrive2: ARRIVE2, rate: 1.0, next_rate: 1.0, pending: kept.pending, idle: kept.idle, timer: kept.timer, velocity: Vec3::ZERO, detour: None, react: kept.react };
                         // FUN_0045F538 → the walker's start FUN_00467850: target = the position, the first steering,
                         // then the facing towards the target.
@@ -1447,11 +1451,14 @@ mod tests {
         let first = peds.peds[0].instance;
         peds.peds[0].react.pick = 2;
         peds.peds[0].pending = Some(IDLE);
+        peds.peds[0].react.back = Some(Vec3::ONE);
         // Every view far away: all freed (FUN_00469A90), each instance keeping its state.
         let far = [Zone::new(Vec3::splat(1.0e5), Vec3::Z)];
         peds.update(1.0 / 60.0, &far, (0.0, 0.0), &[], Vec3::splat(1.0e6), None, &[], &Senses::none(), &mut rand, &frames, &|_, _, _| None);
         assert!(peds.peds.is_empty() && peds.free.len() == n);
         assert_eq!((peds.pool[first].react.pick, peds.pool[first].pending), (2, Some(IDLE)));
+        // The return point's flag stays; the walker start puts the point at the new position.
+        assert!(peds.pool[first].react.back.is_some());
     }
 
     #[test]
