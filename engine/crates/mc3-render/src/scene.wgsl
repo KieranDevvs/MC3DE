@@ -946,13 +946,16 @@ fn shade_layers(in: VertexOut) -> vec4<f32> {
         if (material.mask_alpha > 0.0) {
             alpha = floor(floor(base.a * 128.0 + 0.5) * material.mask_alpha / 128.0) / 128.0;
         }
-        // masked_chrome's pass 2 is `colorwrite rgba` with `alphafunc always` (vu1.md "`masked_chrome`"): it leaves
-        // its own As = the map texel's alpha × F (1: mem 53.y = 1) × mem 42.w 0x80 / 128 in the frame, wherever pass
-        // 1's Ad came from (GU-128). The rims' program-17 pass (no bit 16) keeps the shaded alpha (interim).
-        if ((material.flags & 65536u) != 0u) {
-            gs_alpha = clamp(e.a, 0.0, 1.0);
-            gs_set = true;
-        }
+        // The last pass of every masked template is `colorwrite rgba` under an always-passing test (masked_chrome,
+        // `more_chrome_wheel`, `sprocket`, `bike_brake_rotor_no_glow`: `alphafunc always`; `brake_rotor`,
+        // `bike_brake_rotor`: GEQUAL AREF 0; `car_decal_chrome` inherits pass 1's always), so the frame keeps its As =
+        // the map texel's alpha × the program's alpha lane / 128 (GU-128, `envmap::masked_frame_alpha`): program 7's
+        // ftoi0(F · mem 42.w) with F = 1 (mem 53.y = 1), programs 6 / 17's texgen branch ftoi0(min(rig.w, 1) · mem
+        // 42.w) with rig.w = mem 31.w = 1 (mem 28..30.w = 0), so mem 42.w (tint.w). The rims' `tex_overlay` writes its
+        // pass 1's (program 17, `colorwrite rgba`; pass 2 is rgb), the same value. `bike_brake_rotor` writes pass 3's
+        // below.
+        gs_alpha = clamp(e.a * material.tint.w, 0.0, 1.0);
+        gs_set = true;
         // Flags bit 18: the rims' `tex_overlay_chrome_wheel_hi_lod` (`envmap::overlay_pass`): that chrome is pass 1,
         // opaque (`ps2blend 0 0 As Cs`); pass 2, program 1's unlit branch (a fresh pass: passthru, texsrc 0), lays the
         // base texture × the inherited basecolor (the rim colour) under `modulate` (× 128 / 255) over it by the texel
@@ -972,6 +975,10 @@ fn shade_layers(in: VertexOut) -> vec4<f32> {
             rgb = (clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * alpha * (1.0 - a3) + c3 * a3) / a;
         }
         alpha = a;
+        // Pass 3 (`colorwrite rgba`, GEQUAL AREF 0, `failalpha rgbaonly`) is the last to write the frame alpha: its As
+        // (GU-128), drawn whether or not the view drew the map.
+        gs_alpha = a3;
+        gs_set = true;
     }
     // `brake_caliper`'s pass 2 (flags bit 21): the dot texture added by pass 1's alpha.
     if ((material.flags & 2097152u) != 0u) {
@@ -996,11 +1003,23 @@ fn shade_layers(in: VertexOut) -> vec4<f32> {
             e = textureSampleLevel(layer_tex, tex_sampler, suv, 0.0);
         }
         let c1 = clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+        let fresnel = clamp(in.clip_n.z + 1.0, 0.2, 0.8);
         if ((material.flags & 1048576u) != 0u) {
-            let f = floor(128.0 * clamp(in.clip_n.z + 1.0, 0.2, 0.8)) / 128.0;
+            let f = floor(128.0 * fresnel) / 128.0;
             rgb = mix(c1, e.rgb, clamp(e.a * f, 0.0, 1.0));
         } else {
             rgb = c1 + e.rgb * (32.0 / 128.0);
+        }
+        // Pass 2 is `colorwrite rgba`, `alphafunc always` in both templates: the frame keeps its As = the map's alpha
+        // × ftoi0(F · mem 42.w) / 128, mem 42.w 64 (basecolor alpha 127) or 128 (255) (GU-128,
+        // `envmap::shiny_frame_alpha`). Not for the own-texture variant (bit 1), whose template is not traced here.
+        if (!shiny_own) {
+            var w = 64.0;
+            if ((material.flags & 1048576u) != 0u) {
+                w = 128.0;
+            }
+            gs_alpha = clamp(e.a * floor(w * fresnel) / 128.0, 0.0, 1.0);
+            gs_set = true;
         }
     }
     // `carpaint_novinyl`'s pass 2 (flags bit 23, GU-12), when the view drew the map: program 7's texgen at pass 1's

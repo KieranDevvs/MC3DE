@@ -398,15 +398,22 @@ fn rgb_only(ordered: &[usize], batches: &[Batch], material: impl Fn(usize) -> Op
 /// `colored_glass` (pass 1 `colorwrite rgb`; pass 2 `rgba`, GEQUAL 63, `failalpha rgbonly`). The first three only
 /// under an always-passing test, so the alpha draw needs no test of the colour draw's (`rgb_only`: drawn under a
 /// leftover `colorwrite rgb`, the frame alpha stays and there is nothing to draw); `colored_glass`'s own pass 2 mask
-/// and test decide its write whatever the first pass's.
+/// and test decide its write whatever the first pass's. The masked templates (masked_chrome, the rims'
+/// `more_chrome_wheel` and `tex_overlay`, `sprocket`, the brake discs, `car_decal_chrome`) and `default_shiny(_rim)
+/// (_no_alpha)` end with a `colorwrite rgba` pass of their own under an always-passing test (`alphafunc always` or
+/// GEQUAL AREF 0), so the alpha draw is taken whatever the batch's pass and leftover mask (scene.wgsl: the map's alpha
+/// × the program's alpha lane; `bike_brake_rotor` pass 3's As). Not the rider classes (their own fold) or `Shiny`
+/// with its own texture (the pumpkin head's, not traced).
 fn frame_alpha(material: &mc3_assets::Material, pass: Pass, rgb_only: bool) -> bool {
     use mc3_assets::RigPasses as R;
     let Layer::Rig { extra, .. } = &material.layer else { return false };
+    if material.rider.is_some() {
+        return false;
+    }
     let always = matches!(pass, Pass::TypeBlendAlways | Pass::TypeBlendAlwaysNoZ);
     match extra {
-        R::GlassMap => true,
+        R::GlassMap | R::Masked { .. } | R::Shiny { texture: None, .. } => true,
         R::Window { .. } | R::Emissive => always && !rgb_only,
-        R::Masked { lit: false, .. } => !material.rim && always && !rgb_only,
         _ => false,
     }
 }
@@ -4238,9 +4245,13 @@ mod mip_tests {
         // An alpha-tested pass would need the colour draw's test in the alpha draw: not taken.
         assert!(!super::frame_alpha(&window, Pass::TypeBlend, false));
         assert!(super::frame_alpha(&m(masked(false), false), Pass::TypeBlendAlways, false));
-        // The rims' program-17 chrome (pass 2's alpha not traced) and the lit masked classes keep the folded alpha.
-        assert!(!super::frame_alpha(&m(masked(false), true), Pass::TypeBlendAlways, false));
-        assert!(!super::frame_alpha(&m(masked(true), false), Pass::TypeBlendAlways, false));
+        // The rims' program-17 chrome and the lit masked classes (programs 6 / 17: alpha lane ftoi0(mem 42.w)) write
+        // their last pass's As too, under any pass and leftover mask (their own `colorwrite rgba`, always-passing).
+        assert!(super::frame_alpha(&m(masked(false), true), Pass::TypeBlendAlways, false));
+        assert!(super::frame_alpha(&m(masked(true), false), Pass::TypeBlend, true));
+        let shiny = |texture| m(RigPasses::Shiny { no_alpha: false, specular: false, texture }, false);
+        assert!(super::frame_alpha(&shiny(None), Pass::TypeBlendGequal, false));
+        assert!(!super::frame_alpha(&shiny(Some(0)), Pass::TypeBlendGequal, false));
         // `colored_glass`: pass 2's own `colorwrite rgba` and test, whatever pass 1's mask.
         assert!(super::frame_alpha(&m(RigPasses::GlassMap, false), Pass::TypeBlend, true));
         assert!(!super::frame_alpha(&m(RigPasses::None, false), Pass::TypeBlendAlways, false));

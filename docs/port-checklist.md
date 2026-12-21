@@ -2030,9 +2030,10 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-128 Frame-buffer glow interims (R-15; opened 2026-12-13): the chain FUN_001CD4E8 is drawn as glow.md "Pass
       chain" traces it (`mc3_render::fbglow`, fbglow.wgsl; one view only), with these choices, closed 2026-12-20 with the last two traced (the changed images not compared with the PS2 game):
       - Resolved 2026-12-21: the frame-buffer glow comparison, the GS rounding and the sun's alpha test (each below).
-        Left open: the frame-alpha templates (the "Frame alpha" item's interims), which need the lit programs' colour
-        alpha traced or the port's frame alpha compared with a PS2 frame that shows those materials (wheels, rotors,
-        bikes, trains, pedestrians, particles), i.e. a new capture with pad input; and the sun's other choices below.
+        Left open: the frame-alpha interims (the "Frame alpha" item: the lit programs' alpha and the masked / shiny
+        templates resolved 2026-12-21; the riders, trains, pedestrians, particles, the blended `opaque` parts and
+        AFAIL FB_ONLY remain, and the alpha the car body leaves under its paint, which a PCSX2 frame shows is not the
+        background's, GU-126), and the sun's other choices below.
       - A PCSX2 comparison (tried 2026-12-21 with GU-94's night state `rival_icons.p2s`, sd_midnight_clear): PCSX2's
         game picture is x 10..1057, y 62..656 of its 1066 × 705 window (the PS2 frame stretched to 16:9), so the port
         is rendered at 640 × 480 and stretched to match. Teleporting the player each frame leaves the chase camera
@@ -2353,12 +2354,27 @@ values below are interim placeholders that keep the engine runnable; each must b
         `folded_car_passes_take_the_alpha_only_draw`; goldens: tokyo_water's water glow (mean diff 1.16, the glow now
         weighted by pass 1's quarter-scale texel alpha, mottled where the folded alpha was the ripples),
         detroit / sd_garage_street's car (0.04 / +0.03, the glow over the body and glass a little weaker), the rest
-        unchanged against the same build without the change; not re-stored. Interims left: the other `colorwrite a`
-        templates (`more_chrome_wheel`, `car_decal_chrome`, `brake_rotor`, the bikes' rotors, `sprocket`) keep the
-        folded alpha (their pass 2 runs a lit program whose colour alpha is not traced); the alpha draw is taken only
-        under an always-passing pass (a folded pass under another test, e.g. `TypeBlend`, keeps the folded alpha);
+        unchanged against the same build without the change; not re-stored.
+        Resolved 2026-12-21: the other `colorwrite a` templates and the shiny folds. The texgen branches of programs 6
+        and 17 output alpha ftoi0(min(rig.w, 1) · mem 42.w) with rig.w = mem 31.w = 1 (vu1.md "Alpha lane of the
+        texgen branches"), and every class draw sets basecolor alpha 0x80 except `bike_brake_rotor`'s (by the
+        temperature). Each template's last pass is `colorwrite rgba` under a test every texel passes, so the frame
+        keeps: `more_chrome_wheel`, `car_decal_chrome` (class 7, FUN_003BB020), `brake_rotor`, `bike_brake_rotor_no_glow`,
+        `sprocket` and masked_chrome the map texel's alpha; the rims' `tex_overlay` its pass 1's (the same); the
+        `bike_brake_rotor` pass 3's As; `default_shiny(_rim)` / `_no_alpha` the map's alpha × ⌊64 · F⌋ / 128 or
+        ⌊128 · F⌋ / 128 (glow.md "Frame alpha"). All take the alpha-only draw whatever the batch's pass and leftover
+        mask (`frame_alpha`, scene.wgsl, `envmap::masked_frame_alpha` / `shiny_frame_alpha`; unit tests
+        `masked_and_shiny_last_passes_leave_the_maps_alpha`, `folded_car_passes_take_the_alpha_only_draw`). The 8
+        goldens are byte-identical to the same build without the change (no rim, disc or shiny part in their
+        glow); a garage side view (detroit, `--garage --garage-view 1`) changes 16,205 px by at most 18 levels, all
+        darker, a smooth patch of the glow under the front rim (its frame alpha now the specular map's), no edges.
+        Checked against PCSX2 (gu128_onoff `x_off`, the GS frame at page 0x800): the player Jetta's badge writes 48,
+        the map's intensity alpha, over the whole quad. Not ported (inference): `bike_brake_rotor`'s mem 42.w also
+        scales its pass 1 alpha, so a cold ring would lay no chrome on the PS2 (vu1.md; GU-169's).
+        Interims left: the alpha draw of `car_window` / the emissive lights is taken only under an always-passing
+        pass (a folded pass under another test, e.g. `TypeBlend`, keeps the folded alpha);
         the water's depth is the colour draw's (pass 1 writes z where its As ≠ 0); the blended `opaque` parts (Pass
-        Default) still write 1; the rims', riders' and `default_shiny_rim`'s folds, AFAIL FB_ONLY's alpha write
+        Default) still write 1; the riders' folds and the own-texture `Shiny` (pumpkin head), AFAIL FB_ONLY's alpha write
         (`lit_textured`, the debris), and the trains, pedestrians and particles beyond the above write the port's
         alpha; with the view's map not drawn the folded passes keep pass 1's (the port leaves pass 2 out); the PS2's
         alpha above 0x80 is clamped at 0x80 (the frame is 8-bit unorm with 1.0 = 0x80).
@@ -2773,8 +2789,14 @@ values below are interim placeholders that keep the engine runnable; each must b
         detroit_garage_street gained a textured rectangle right of the 350Z's rear badge (up to 79 levels, 1,125 px),
         sd_garage_street likewise; a `vp_jetta_03` render changed by at most 5 levels, and the rival_icons PCSX2 frame (a
         Jetta from behind) shows plain paint there. No PS2 image of a 350Z badge exists, so the draw was removed and the
-        interim kept. To close: the frame alpha under the car body when pass 0x100 draws (GU-128), or a PCSX2 frame of
-        a car whose badge has transparent texels. Texel alpha above 0x80 is clamped to 1, as everywhere in the port.
+        interim kept. Checked 2026-12-21 (GU-128) against the gu128_onoff save `x_off` (PCSX2 software renderer, GS
+        frame at page 0x800): the alpha under the player Jetta's paint is not the background's. The road behind reads a
+        streaky 0..30, the body flat per-surface values (7, 10, 13 on the trunk and bumper, 17 on the rear glass), and
+        the VW badge 48 over its whole quad (pass 2's As, the map's intensity alpha, now ported). So the trial, which
+        blended by the port's background alpha, did not reproduce the PS2, and something in the car's draw writes the
+        body's alpha although carpaint's state list ends `09 07`. To close: trace that write (the car's pass-0x100
+        materials and the class draws' states against the dump; candidates the paint's own passes and what draws over
+        the body), then blend the holes by it. Texel alpha above 0x80 is clamped to 1, as everywhere in the port.
       - Remaining (2026-12-21): `masked_chrome`'s holes (above), and a whole-map comparison with PCSX2. The one usable save (rival_icons) gives the map's
         formats, depth scale, intensity alpha and the sky's depth test (above), but the port cannot put its car and
         camera where the save's are, and the garage map (props, 100° camera) and a 350Z's badges need states reached by

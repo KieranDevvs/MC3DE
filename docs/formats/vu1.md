@@ -474,7 +474,12 @@ rgb), so its passes write no alpha, and the value comes from what wrote the fram
 phase 4's composite FUN_00561F18, whose second sprite writes alpha with colour mask 8 and blend preset 2) and the car's
 earlier materials. The port's frame alpha there is GU-128's interim model; a draw blending by it (tried 2026-12-21)
 put a textured rectangle on the 350Z's rear badge in detroit_garage_street, which no PS2 image confirms, so the port
-keeps Ad = 0 at the holes (the frame colour kept) until that alpha is settled.
+keeps Ad = 0 at the holes (the frame colour kept) until that alpha is settled. The gu128_onoff PCSX2 save `x_off`
+(GS frame at page 0x800, 2026-12-21) shows that the alpha under a car's paint is not the background's: the player
+Jetta's body reads flat per-surface values (7, 10, 13 on the trunk and bumper, 17 on the rear glass) over a streaky
+road alpha, and its VW badge writes 48 (the map's intensity alpha) over the whole quad, as pass 2's As predicts. So
+something in the car's draw writes the body's alpha despite carpaint's `09 07`; until that draw is traced the hole
+value stays the interim (GU-126).
 
 ## `light_texgen_dc` (program 17): the rims' chrome (traced 2026-12-13, R-13)
 
@@ -484,6 +489,20 @@ word for word: n = normal / 128 through the xy rows of the clip matrix mem 20..2
 clip.xy + n.xy through the texture matrix mem 16..18, × Q = 1 / clip.w, and colour = min(rig dots · mem 28..31 +
 ambient, 1) × mem 42. Bit 4 (0x35A) is the point-light path (never selected, below), the others store the UVs. It is a single-pass program:
 one xgkick (0x357), no A+D list at mem 768.
+
+**Alpha lane of the texgen branches (traced 2026-12-21, GU-128).** Program 17 (0xFC..0x10B) and program 6 (0x17E..0x18A,
+loop 0x19D..0x1AA, `ftoi0` at 0x19B / 0x1AA) build the colour in all four lanes: `mulax.xyzw` / `madday` / `maddaz` of
+mem 28..30 by the three clamped dots, `maddw.xyzw` + mem 31, `miniw` 1, `mul.xyzw` × mem 42, `ftoi0`. FUN_002AE2F8
+uploads mem 28..30 with w = 0 and mem 31 with w = 1, so the alpha is ftoi0(mem 42.w): no vertex alpha, no Fresnel.
+Mem 42.w is the basecolor alpha × the instance colour's (alpha · alpha >> 7, or the other side when one is 0x80FFFFFF),
+untouched by `texcombine`. The class draws set basecolor alpha 0x80: `more_chrome_wheel` FUN_003BE4D0 and the hi_lod
+FUN_003BDC50 (`| 0x80000000`), `sprocket` FUN_003BA780 (0x80FFFFFF), `bike_brake_rotor_no_glow` FUN_003BA408,
+`car_decal_chrome` FUN_003BB020 (class 7, vtable 0x62F418, from `Shader_FixupPoly` 0x3B47B0), `brake_rotor`
+FUN_003B9848 (((int)(1 · 255) & 0xFF) + 1) >> 1 = 0x80 at every temperature). `bike_brake_rotor`'s FUN_003B9E40 packs
+(((int)(t · 255) & 0xFF) + 1) >> 1 with t = `brakeTemp` instead, so its mem 42.w runs from 0 (cold) to 0x80. The masked
+templates' pass 2 therefore writes As = the map texel's alpha (× mem 42.w / 128) to the frame (glow.md "Frame alpha").
+Inference, not ported: the same mem 42.w reaches `bike_brake_rotor`'s pass 1 (program 1, ftoi0(byte · I · mem 42.w)),
+so on the PS2 a cold ring would write Ad = 0 and lay none of pass 2's chrome; the port keeps pass 1 at 0x80 (GU-169).
 
 **The point-light branch is never selected (traced 2026-12-13, R-13).** Bit value 4 of mem 34.x is `lighting` = 2
 (state 1, 0x70000064). No `.shadert` in the game data has `lighting point`; the only code writes of state 1 are the

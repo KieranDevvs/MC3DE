@@ -167,6 +167,28 @@ pub fn sprocket_alpha(texel_a: u32, c: f32) -> f32 {
     ((texel_a * c as u32) >> 7) as f32 / 128.0
 }
 
+/// The frame alpha a masked template's last pass leaves (GU-128): its `colorwrite rgba` pass passes every texel
+/// (`alphafunc always` or GEQUAL AREF 0), so the frame keeps As = (At · Av) >> 7, At the map texel's alpha and Av the
+/// program's alpha lane. Programs 6 (0x17E..0x18A, 0x19D..0x1AA) and 17 (0xFC..0x10B) take it from the rig sum's w,
+/// Σ max(n · L_k, 0) · mem 28+k.w + mem 31.w = 1 (FUN_002AE2F8 uploads (colour, 0) ×3 and (ambient, 1)), `miniw` 1, ×
+/// mem 42.w, `ftoi0`; program 7's texgen colour is (1, 1, 1, F) × mem 42 with F = 1 for masked_chrome. So Av = mem 42.w:
+/// 0x80 for every class but `bike_brake_rotor` (basecolor alpha 0x80: FUN_003BDC50 / FUN_003BE4D0, FUN_003BA780,
+/// FUN_003B9848 ((255 + 1) >> 1), FUN_003BA408, car_decal_chrome's FUN_003BB020). Both in 0x80 = 1 units.
+pub fn masked_frame_alpha(map_alpha: f32, mem42_w: f32) -> f32 {
+    let at = (map_alpha * 128.0).round() as u32;
+    let av = (mem42_w * 128.0).floor() as u32;
+    ((at * av) >> 7) as f32 / 128.0
+}
+
+/// The frame alpha `default_shiny(_rim)` (`no_alpha` false) and `_no_alpha` leave (GU-128): pass 2 is `colorwrite
+/// rgba`, `alphafunc always`, its alpha the map's × ftoi0(F · mem 42.w) with F = clamp(n_c.w + 1, 0.2, 0.8) (mem 53 =
+/// [`SHINY_MEM53`]) and mem 42.w = 64 (basecolor alpha 127 → (127 + 1) >> 1) or 128 (255).
+pub fn shiny_frame_alpha(map_alpha: f32, n_c_w: f32, no_alpha: bool) -> f32 {
+    let w = if no_alpha { 128.0 } else { 64.0 };
+    let f = ((n_c_w + 1.0) * SHINY_MEM53[3]).clamp(SHINY_MEM53[1], SHINY_MEM53[2]);
+    (map_alpha * (w * f).floor() / 128.0).clamp(0.0, 1.0)
+}
+
 /// `default_shiny_rim(_no_alpha)`'s class mem 53 (FUN_003BB2D8 uploads DAT_00618960, which nothing writes): the texgen
 /// scale and the Fresnel clamp's min, max and scale.
 pub const SHINY_MEM53: [f32; 4] = [0.8, 0.2, 0.8, 1.0];
@@ -484,6 +506,20 @@ mod tests {
         assert_eq!(sprocket_alpha(0, 127.0), 0.0);
         // A 0x80 vertex byte would halve it: 128 · I · 128 = 64.25 → 64.
         assert_eq!(sprocket_alpha_byte(128), 64.0);
+    }
+
+    #[test]
+    fn masked_and_shiny_last_passes_leave_the_maps_alpha() {
+        // mem 42.w = 0x80: the map texel's alpha unchanged, whatever pass 1 wrote.
+        assert_eq!(masked_frame_alpha(48.0 / 128.0, 1.0), 48.0 / 128.0);
+        assert_eq!(masked_frame_alpha(1.0, 1.0), 1.0);
+        // A halved mem 42.w halves it, floored: (49 · 64) >> 7 = 24.
+        assert_eq!(masked_frame_alpha(49.0 / 128.0, 0.5), 24.0 / 128.0);
+        // default_shiny(_rim): ⌊64 · F⌋ of 128 with F clamped to 0.2..0.8; `_no_alpha` ⌊128 · F⌋.
+        assert_eq!(shiny_frame_alpha(1.0, 0.0, false), 51.0 / 128.0);
+        assert_eq!(shiny_frame_alpha(1.0, -1.0, false), 12.0 / 128.0);
+        assert_eq!(shiny_frame_alpha(1.0, 0.0, true), 102.0 / 128.0);
+        assert_eq!(shiny_frame_alpha(0.5, -0.5, true), 0.5 * 64.0 / 128.0);
     }
 
     #[test]

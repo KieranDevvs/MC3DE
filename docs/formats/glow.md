@@ -216,11 +216,29 @@ does not apply to alpha. Mask 0xF = RGBA (the defaults table), 7 = RGB only (alp
     alpha × ⌊128 F⌋ / 128 where the view drew the map.
   - Unblended single passes (`ps2blend 0 0 As Cs`: the car parts with `opaque`, `aa_trim` / `aa_chrome`
     (`fs_type_source`), `train_people` / `train_inside` (`fs_type_cutout`)): their As, where the port wrote 1.
-  Not modelled yet: the other `colorwrite a` templates (`more_chrome_wheel`, `car_decal_chrome`, `brake_rotor`,
-  the bikes' rotors and `sprocket`, whose pass 2 alpha comes from a lit program's colour alpha, not traced), the
-  folded passes under an alpha test other than always, the blended `opaque` parts (their blend pass writes 1), the
-  rims' and riders' folds, AFAIL FB_ONLY's alpha write on the `.type` passes, and the trains, pedestrians and
-  particles (their materials' masks).
+  - The other `colorwrite a` templates (2026-12-21): `more_chrome_wheel`, `car_decal_chrome`, `brake_rotor`,
+    `bike_brake_rotor(_no_glow)` and `sprocket` are masked_chrome's shape (pass 1 `colorwrite a`, pass 2 the map by
+    Ad), and each pass 2 is `colorwrite rgba` under a test every texel passes (`alphafunc always`; GEQUAL AREF 0 on
+    the brake discs; `car_decal_chrome` inherits pass 1's always). The lit programs' alpha lane (vu1.md
+    "`light_texgen_dc`", "Alpha lane of the texgen branches") is ftoi0(min(rig.w, 1) × mem 42.w) with rig.w = mem
+    31.w = 1, i.e. mem 42.w = the class's basecolor alpha 0x80 (FUN_003BE4D0, FUN_003BA780, FUN_003B9848, FUN_003BA408,
+    FUN_003BB020), so the frame keeps the map texel's alpha, as masked_chrome's pass 2. The rims' `tex_overlay`
+    keeps its opaque pass 1's (program 17, `colorwrite rgba`; pass 2 is `rgb`): the same value. `bike_brake_rotor`
+    has a third pass (`colorwrite rgba`, GEQUAL AREF 0): its As, the texel alpha × the temperature's basecolor alpha.
+    `default_shiny(_rim)` / `_no_alpha` pass 2 (`colorwrite rgba`, `alphafunc always`): the map's alpha ×
+    ⌊mem 42.w · F⌋ / 128, mem 42.w 64 (basecolor alpha 127) or 128, F = clamp(n_c.w + 1, 0.2, 0.8). All take the
+    alpha-only draw whatever their pass's test (`envmap::masked_frame_alpha` / `shiny_frame_alpha`, scene.wgsl);
+    not the own-texture `Shiny` (the pumpkin head) or the rider classes.
+  - Checked against PCSX2 (the gu128_onoff save `x_off`, a midnight race, software renderer, GS frame at page 0x800,
+    read 2026-12-21): the player
+    Jetta's badge writes 48 over its whole quad, transparent texels included: the map's intensity alpha, as above.
+    The Jetta's paint, though, is not transparent to the frame alpha: its body reads flat per-surface values (7, 10,
+    13 on the trunk and bumper, 17 on the rear glass) unlike the streaky road behind it. Which draw writes them is
+    not traced (carpaint's state list ends `09 07`, colour mask 7); GU-126.
+
+  Not modelled yet: the folded passes of `car_window` / the emissive lights under an alpha test other than always,
+  the blended `opaque` parts (their blend pass writes 1), the riders' folds, AFAIL FB_ONLY's alpha write on the
+  `.type` passes, and the trains, pedestrians and particles (their materials' masks).
 
 ## Phase 4: the reflection target and its alpha sprite (traced 2026-12-13)
 
