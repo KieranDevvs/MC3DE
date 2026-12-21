@@ -1897,10 +1897,12 @@ values below are interim placeholders that keep the engine runnable; each must b
         (27..31, 25..28, 23..26), the port (19..25, 18..23, 17..22), about 1.3× and the same across the row, so it is
         the sky hat's own level, not the glow (which falls off from the lights). This conflicts with the 2026-12-20
         correction of the sky's vertex colour to 110 / 255 (city.md "Sky hat", from a title-screen capture where PCSX2
-        read darker than the port): with the hat at GS alpha 0x40 over `m_clearColor` (0.088, 0.082, 0.085), the port's
-        22 implies a texel of about 50, and PCSX2's 29 a scale of about 0.7 instead of 110 / 255 = 0.43 (110 / 128 =
-        0.86 would give about 33). Not changed on one capture: next, the hat's texel under this view (its UVs) and the
-        title capture's variant, to see which of the two captures the trace fits.
+        read darker than the port). Corrected reading: the main view's hat draws with blend set 5 (Cs, ABE on; the
+        0x40 alpha only reaches the frame alpha, `SKY_ALPHA`), so the sky pixel is texel × 110 / 255 × the base scale
+        alone, and PCSX2's level needs about 0.57 (1.3 × 0.43): neither 110 / 255 nor 110 / 128 (0.86). Not changed on
+        one capture: next, the hat's texel under this view (its UVs) and the title capture's variant, to see which
+        capture the trace fits, and whether a later full-frame step lifts the sky (frame alpha 0x40 into the glow's
+        step 2 halves it, below the 54 threshold, so not the glow).
       - Frame alpha (the source weight with `m_useFbAlpha`, 19 of 39 files): the port writes each draw's own As where
         the GS writes As (blending never touches it; the clear writes 0, the sky hat and single-texture city / prop
         draws their texel × vertex alpha, `city_window` its base texture's alpha, `city_road` its grain's, the decal
