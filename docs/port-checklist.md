@@ -2819,6 +2819,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       place and light the port's icon is about 0.65 as bright and less washed toward white: the interim (rig sum ×
       mem 42, `Layer::Rig { tinted }`) is too dark. Candidates, not yet settled: `texcombine decal` / shader byte +18
       (GU-42) leaving the colour unlit, and the frame-buffer glow over the icon. Port shot: scratch-only.
+      Ruled out the same day: the template parser FUN_002B0AC0 maps `texcombine` through FUN_002AFFE0 as modulate 1,
+      decal 0, modulate2x 2 (0x2B0C74..0x2B0CA4, into shader byte +18), and FUN_002AD1D8 scales mem 42 by 1 only when
+      state 0x2D is exactly 2 (0x2ADA04, else 0x3F008081 = 128 / 255). So `decal` takes the same 128 / 255 as
+      modulate, as the port's `lighting::mem42` already does. Left: the rig in effect at the icon draw (the port
+      uses the car's object rig) and the frame-buffer glow over the icon; R and G differ by 1.8 to 2.0×, B saturates in
+      PCSX2.
 - [x] GU-95 The career's dynamic difficulty at the race set-up (`difficulty::career_preset`, G-04; opened
       2026-12-08): the checkpoint mediator's vt+0x34 FUN_003F6D60 sets the current race record's difficulty
       (+0x10 / +0x14 ratio through FUN_003F65B8, once, +0x07) and FUN_003F68F8 writes the throttle scale +0x3C
