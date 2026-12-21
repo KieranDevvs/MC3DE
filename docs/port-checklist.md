@@ -1038,7 +1038,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       first frame, model +0x38, its count), then calls the model's vt+0x28 → +0x10; whether either reaches the shader
       classes' vt+0x28 draws is the next step. Both are the pose builders (anim.md: FUN_00458C88 → FUN_00240040 per
       bone; FUN_005B6090 → FUN_005B6E90), so the mesh draw is that last call, through (model +0x38) +0x28 → +0x10:
-      its target and whether it dispatches the shader classes are next.
+      its target and whether it dispatches the shader classes are next. Per peds.md the instance draw is
+      FUN_0046ACE0 → the LOD group's slot +0x28 FUN_002A64D8 → FUN_002A7EF8 (material set min(look, count − 1)),
+      which calls each set entry's (+4) +0x18 by `jalr` (0x2A7F6C, 0x2A7F84, 0x2A7FAC, 0x2A7FF8) and FUN_002ADAF8;
+      whether (+4) +0x18 is a shader class's draw (vt+0x28) is the open point.
 - [x] GU-173 The car shader classes' reflection scale (R-11; opened 2026-12-21, found with F-19). FUN_003B5F50(lod,
       texture-matrix record), which sets a layer's `scales` / `scalet` to lod · (0.35 + 0.65 · (fov − 25) / 40), is
       called by 36 class draws (0x3B6DC8 … 0x3C3520), the car classes' included (e.g. `default_shiny_rim`'s
