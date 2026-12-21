@@ -2152,9 +2152,10 @@ values below are interim placeholders that keep the engine runnable; each must b
           racers (8 / 4) and the physical traffic (0x1280; not a hitched 18-wheeler, typed 1, nor a static car, in the
           inactive list). The visibility segments FUN_0051EAB8 (0x500, lists 5): the city, the 0x910 props and the
           movable props at rest (0x400). The orbit's clear test FUN_00520438 (0x100, lists 9, 0x5204DC): the city and
-          the 0x910 props. The sweeps now meet the racers, which the old `exclude_dynamic` sweep missed.) Remaining:
-          the crash ragdoll (an active instance) counts in none, as its type flags are not traced; nothing is put in
-          the state-3 list (bit 3). A sphere hit's push-out uses the deepest contact.
+          the 0x910 props. The sweeps now meet the racers, which the old `exclude_dynamic` sweep missed.) The crash
+          ragdoll counts in none, as traced: its archetype is typed 0x2000 (FUN_002E5898, archetype +0x10;
+          ragdoll.md "Collision"), which meets none of 0x110C, 0x500 and 0x100. Remaining: nothing is put in the
+          state-3 list (bit 3). A sphere hit's push-out uses the deepest contact.
         - (Resolved 2026-12-20: while the replay is paused the world step DAT_00618E20 keeps its last value, since
           App_UpdateWorld skips FUN_00433440 when the pause manager's +9 is set (0x1A37BC); the director now reads it
           so, where the port took 0, so the occluded time runs on while an orbit is paused.)
