@@ -2112,6 +2112,16 @@ values below are interim placeholders that keep the engine runnable; each must b
         fresh exports the lamp halo's hue matches the PS2 (r 4: (147, 126, 136) against (98, 84, 89)); the port is
         about 1.6× brighter there, which is the flare's share still to explain. Golden scenes 8/8 ok unchanged.
         (Re-run the export after any texture-conversion change; out/ is not versioned.)
+        Live read (2026-12-21, PINE, rival_icons state; mcGlow = 0x12AEE90, view 0 holding 45..46 entries each read):
+        the lamp's head is entry 24 at (−636.89, 11.72, −264.03) (moved 0.5 m to the eye), d +0x370 = 51.99:
+        colour 0 (0.64, 0.70, 1.0, 0.8235), colour 1 (1, 1, 1, 0.8235), colour 2 (1, 0.8, 1, 0.8235), star +0x340
+        3.15, soft +0x344 2.10, cone +0x34C 5.0, raises +0x35C 0.1 / +0x364 −2.2, size scale +0x368 1.30 (= 0.025 · d),
+        intensity 1.0, bytes +0x374..+0x377 = 00 00 01 0B (fixed, flags star + soft + cone). The conditions (manager
+        +0x10 foggy 0x12C57C0, +0x14 bright, +0x18 midnight 0x12C56E0; weights +0x1C 0.5, +0x20 0) blend to soft
+        (1, 1, 1, 0.366) × 1.125, star (1, 1, 1, 0.555) × 1.0, cone alpha 0.145 (the built block is a temporary, not
+        found in memory). These are the port's inputs exactly, so the PS2 queues the same flare (alpha ≈ 0.46,
+        ± 3.15 m) that the port draws; the gap is in how pass 3 reaches the screen (the `fx_glowstar` texels as the
+        GS reads the P8 / CLUT, or the sprite's on-screen size), still to find.
       - The same matched frame shows the player's Jetta from behind: PCSX2's paint reads brighter and redder (boot
         lid (50, 44, 43) vs the port's (35, 32, 32); rear panel (47, 21, 21) vs (29, 15, 15)) with its camera a little
         closer. Not a fair paint check yet: the port loaded the stock `vp_jetta_03`, while the state's car may carry
