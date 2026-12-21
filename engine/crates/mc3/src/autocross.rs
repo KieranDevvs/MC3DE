@@ -78,7 +78,8 @@ pub struct Slot {
     pub splits: Vec<f32>,
 }
 
-/// The autocross class's state for the (single, local) player.
+/// The autocross class's state: the slots and best splits shared by the race, the split table and delta of player 1
+/// (`splits`, `delta`) and of the other local players (`others`, M-01).
 #[derive(Clone, Debug)]
 pub struct Autocross {
     /// Race +0x24: the checkpoint count, one split each.
@@ -94,6 +95,9 @@ pub struct Autocross {
     pub splits: Vec<f32>,
     /// Racer +0x60: the last split's delta against the best split.
     pub delta: f32,
+    /// Players 2..'s split tables (race +0x134C + racer · 0x50) and deltas (their racer +0x60): FUN_003F26C8 writes
+    /// every local player's. `swap_local` trades one with player 1's for a call.
+    pub others: Vec<(Vec<f32>, f32)>,
     /// Each slot's car table name (FUN_003F2B88; its record's name through the string table), for the results.
     pub names: Vec<String>,
 }
@@ -112,7 +116,7 @@ impl Autocross {
     pub fn new(n: usize, cars: &[i32], car_count: usize, rand: &mut Lcg) -> Autocross {
         let n = n.min(MAX_SPLITS);
         let slots = cars.iter().take(8).map(|&c| Slot { car: if c < 0 { rand.next() as usize % car_count.max(1) } else { c as usize }, splits: vec![0.0; n] }).collect();
-        Autocross { n, slots, target: NO_TARGET, target_slot: None, best_splits: vec![NO_TIME; n], personal_best: 0.0, splits: vec![NO_TIME; n], delta: 0.0, names: Vec::new() }
+        Autocross { n, slots, target: NO_TARGET, target_slot: None, best_splits: vec![NO_TIME; n], personal_best: 0.0, splits: vec![NO_TIME; n], delta: 0.0, others: Vec::new(), names: Vec::new() }
     }
 
     /// FUN_003F20F0 (race vt+0xEC, at load) → FUN_003F2D28: the slots' times and the target. Each slot's times come
@@ -215,6 +219,22 @@ impl Autocross {
         };
         self.delta = 0.0;
         self.splits.iter_mut().for_each(|t| *t = -1.0);
+        for (splits, delta) in &mut self.others {
+            splits.iter_mut().for_each(|t| *t = -1.0);
+            *delta = 0.0;
+        }
+    }
+
+    /// Local player `i + 2`'s split table and delta in place of player 1's (call again to trade them back): the
+    /// record / lap / place steps then run for that player.
+    pub fn swap_local(&mut self, i: usize) {
+        while self.others.len() <= i {
+            // As the race reset FUN_003F23A8 leaves a table: every split unset.
+            self.others.push((vec![-1.0; self.n], 0.0));
+        }
+        let (splits, delta) = &mut self.others[i];
+        std::mem::swap(&mut self.splits, splits);
+        std::mem::swap(&mut self.delta, delta);
     }
 
     /// FUN_003F26C8 (race vt+0x3C, every unpaused frame before the race update): with k = the passed count − 1 below
@@ -375,7 +395,7 @@ mod tests {
 
     #[test]
     fn splits_deltas_laps_and_place() {
-        let mut a = Autocross { n: 2, slots: vec![Slot { car: 0, splits: vec![10.0, 20.0] }, Slot { car: 1, splits: vec![11.0, 22.0] }], target: 20.0, target_slot: Some(0), best_splits: vec![10.0, 20.0], personal_best: 0.0, splits: vec![-1.0; 2], delta: 0.0, names: Vec::new() };
+        let mut a = Autocross { n: 2, slots: vec![Slot { car: 0, splits: vec![10.0, 20.0] }, Slot { car: 1, splits: vec![11.0, 22.0] }], target: 20.0, target_slot: Some(0), best_splits: vec![10.0, 20.0], personal_best: 0.0, splits: vec![-1.0; 2], delta: 0.0, others: Vec::new(), names: Vec::new() };
         a.record_split(0, 0.0, 0.0);
         assert_eq!(a.splits, vec![-1.0, -1.0]);
         a.record_split(1, 109.5, 100.0);
@@ -394,5 +414,24 @@ mod tests {
         assert_eq!(a.place(30.0), 3);
         assert_eq!(a.slot_times(), vec![20.0, 22.0]);
         assert!(same_shown(61.234, 61.239) && !same_shown(61.23, 61.25));
+    }
+
+    #[test]
+    fn each_local_player_keeps_its_own_splits() {
+        let mut a = Autocross { n: 2, slots: Vec::new(), target: 20.0, target_slot: None, best_splits: vec![10.0, 20.0], personal_best: 0.0, splits: vec![-1.0; 2], delta: 0.0, others: Vec::new(), names: Vec::new() };
+        a.record_split(1, 9.0, 0.0);
+        a.swap_local(0);
+        assert_eq!((a.splits.clone(), a.delta), (vec![-1.0, -1.0], 0.0));
+        a.record_split(1, 11.0, 0.0);
+        a.swap_local(0);
+        assert_eq!((a.splits[0], a.delta), (9.0, -1.0));
+        assert_eq!((a.others[0].0[0], a.others[0].1), (11.0, 1.0));
+        // Player 2's lap beats the best splits: they are the race's, shared by both.
+        a.swap_local(0);
+        a.record_split(2, 18.0, 0.0);
+        a.lap(18.0);
+        a.swap_local(0);
+        assert_eq!(a.best_splits, vec![11.0, 18.0]);
+        assert_eq!(a.splits[0], 9.0);
     }
 }

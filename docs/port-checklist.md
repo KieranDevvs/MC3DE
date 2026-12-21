@@ -6150,9 +6150,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       countdown therefore plays once per HUD). 2026-12-21: MenuArcade's `CM_<n>_Players` steps 1..min(2, controllers)
       (FUN_0033DF48, `frontend::step_players`) and the GO carries it into the race; the frame step is capped at 1/20 s
       with two players (FUN_001A7288 / FUN_001A7000, `max_step`); player 2 races its own car from its arcade row
-      (FUN_004B6BD8's copy, `local_car`; GU-175 resolved). Open (multiplayer.md "Gaps"): the
-      extra players' pads' own maps and press actions, per-view world icons, players 2..n's cinematic camera, pause / results for
-      player 2, split-screen autocross (2026-12-07: each has its own camFX, the player update's
+      (FUN_004B6BD8's copy, `local_car`; GU-175 resolved); autocross keeps each local player's splits and delta
+      (FUN_003F26C8, `Autocross::others`). Open (multiplayer.md "Gaps"): the
+      extra players' pads' own maps and press actions, per-view world icons, pause / results for
+      player 2, two-player replays (2026-12-07: each has its own camFX, the player update's
       DrivingRumble from its speed, its slipstream fire's Shake, applied to its camera or its transition view; no player activates a special ability in
       split-screen — 0x513BE8 takes the IN_ZONE press only when DAT_00619B10 +0x50 is 1 — and the look-back and
       ability time warpers are disabled with several players (FUN_0051C150's enabled flag), as now ported;

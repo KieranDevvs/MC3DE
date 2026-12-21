@@ -95,16 +95,21 @@ writer. Recommendation at the end.
    press-edge actions (shifts, IN_ZONE, music) for player 1 only (I-05 interim). To close: per-pad edge actions,
    per-player map (and the options screen's second map, S-04). Rumble for pad 2 (I-04; FUN_0045D8B0 for wheels
    stays out).
-4. **Frame-step cap 1/20 with two players** (traced): `game_step` / main.rs 4803 MAX = 1/20 when players ≥ 2.
+4. ~~Frame-step cap 1/20 with two players~~ (done 2026-12-21, `max_step`).
 5. **Per-view world icons** (partly traced): race.md "World icons" names FUN_003DB3E8; the per-view set selection
    is not traced. Start at FUN_003DB3E8's callers in the per-player render FUN_005116C0 and the icon list per view.
-6. **Cinematic camera for players 2..n** (traced: the game builds one per player, player +0x4C; camera.md
-   "cinematic"): port it per local player.
+6. ~~Cinematic camera for players 2..n~~ (done 2026-12-20: `Game::local_cinematic`, swapped in by `as_local`;
+   checklist X-02's resolved note).
 7. **Pause / results with two players** (untraced detail). Who may pause (any local pad?) and the results /
    rewards path for player 2: start at the press-start handler FUN_001B2480 (stores the controller index, +0x3DC),
    the pause request path FUN_001A5278, MenuResults FUN_0035D850's list (+0x15D0 holds the local players first).
-8. **Split-screen autocross** (traced, port single-player): FUN_003F26C8 writes splits and the delta for **each**
-   local player (race +0x134C + racer·0x50), `autocross.rs` keeps one player's state. race.md "Autocross".
+8. ~~Split-screen autocross~~ (done 2026-12-21). FUN_003F26C8 writes splits and the delta for **each** local player
+   (race +0x134C + racer·0x50, racer +0x60); the best splits (+0x12FC) and the target are the race's. The port keeps
+   players 2..'s tables in `Autocross::others` and swaps one in (`swap_local`) for that player's split, lap
+   (FUN_003F24C0) and finish place (FUN_003F29D0); each HUD flashes its own player's delta. The personal best
+   (+0x12E4) stays player 1's and is 0 with two players (the reset reads it only with one local player). Verified by
+   the unit test `each_local_player_keeps_its_own_splits` and a two-player autocross render (both HUDs show the lap
+   times and target).
 9. **Replay with two players** (traced format, blocked on X-22): packet 31 bytes, both cars' controls.
 10. Players 3 / 4: unreachable on the disc (FUN_0034C870 asserts, anchor files only for 1 / 2). `--players 3/4`
     stays a debug option; no task.

@@ -8769,7 +8769,30 @@ impl Game {
                     }
                     let at = o.car.pose(world).w_axis.truncate();
                     o.progress.racer.trip = o.trip.map_or(0.0, |t| t.distance);
+                    // Autocross: FUN_003F26C8 records every local player's split (its own table and delta).
+                    if let Some(a) = &mut self.autocross {
+                        a.swap_local(slot - 1);
+                        a.record_split(o.progress.racer.passed, o.progress.racer.last_pass, o.progress.racer.lap_start);
+                        a.swap_local(slot - 1);
+                    }
                     let passed = o.progress.update(time, at);
+                    // …its lap handler FUN_003F24C0 (the race's best splits) and at its finish FUN_003F29D0 (its place
+                    // against the slots; the finish time becomes its best lap).
+                    if let Some(a) = &mut self.autocross {
+                        a.swap_local(slot - 1);
+                        for e in &passed {
+                            if let race::Event::Lap(_) | race::Event::Finished(_) = e {
+                                a.lap(o.progress.racer.best_lap);
+                            }
+                            if let race::Event::Finished(_) = e {
+                                let place = a.place(o.progress.racer.best_lap);
+                                o.progress.won = Some(place == 1);
+                                o.progress.racer.finished = Some(o.progress.racer.best_lap);
+                                log::info!("autocross: player {} best lap {:.2} s against the target {:.2} s: place {place}", slot + 1, o.progress.racer.best_lap, a.target);
+                            }
+                        }
+                        a.swap_local(slot - 1);
+                    }
                     if passed.iter().any(|e| matches!(e, race::Event::Lap(_) | race::Event::Finished(_))) {
                         if let Some(t) = &mut self.triggers {
                             t.lap(k as i32, o.progress.racer.laps_left, &mut engine_sound::Lcg::default(), &mut rearmed);
@@ -8795,7 +8818,10 @@ impl Game {
                             + usize::from(self.race.as_ref().is_some_and(|(p, _)| p.racer.finished.is_some() && !p.racer.eliminated));
                         let won = o.progress.won.unwrap_or_else(|| matches!(e, race::Event::Finished(_)) && o.progress.base_won(others));
                         o.won = won;
-                        let place = self.places.get(k + 1).copied().unwrap_or(1);
+                        let place = match (&self.autocross, o.progress.racer.finished) {
+                            (Some(a), Some(t)) => a.place(t),
+                            _ => self.places.get(k + 1).copied().unwrap_or(1),
+                        };
                         let (index, text) = finish_splash(&self.strings, &o.progress, won, matches!(e, race::Event::TimeOut), place);
                         if let (true, Some(q)) = (index != 0, self.local_splashes.get_mut(slot - 1)) {
                             q.push(hud::SplashEvent { index, at: self.clock, text });
@@ -9352,8 +9378,11 @@ impl Game {
             // The race update FUN_003F32C0 ranks the racers (FUN_003DBD20) after the race step.
             if let Some((p, _)) = &self.race {
                 self.places = if let (Some(a), Some(time)) = (&self.autocross, p.racer.finished) {
-                    // FUN_003F29D0 ranks the player against timed slots, absent from the physical grid.
-                    vec![a.place(time)]
+                    // FUN_003F29D0 ranks the player against timed slots, absent from the physical grid (and each
+                    // finished local player so, M-01).
+                    std::iter::once(a.place(time))
+                        .chain(self.opponents.iter().map(|o| o.progress.racer.finished.filter(|_| o.local.is_some()).map_or(1, |t| a.place(t))))
+                        .collect()
                 } else if race::ranks_by_score(p.race_type) {
                     // The score +0x40: the player's is frenzy's (vt+0xB8 FUN_003DD030, from the per-player pass
                     // counter); tag's (FUN_003CF858) every racer's; nothing else writes an AI racer's in the ported
@@ -13597,7 +13626,12 @@ fn hud_input(hud: &hud::Hud, game: &Game, settings: &settings::Settings) -> Opti
             let other = if pt.teams.get(i) == Some(&1) { 2 } else { 1 };
             (pt.team_scores[other], if other == 1 { hud::PAINT_RED } else { hud::PAINT_BLUE })
         }),
-        autocross: game.autocross.as_ref().map(|a| hud::AutocrossTimes { target: a.target, personal_best: a.personal_best, delta: a.delta }),
+        // Each HUD flashes its own player's delta (racer +0x60).
+        autocross: game.autocross.as_ref().map(|a| hud::AutocrossTimes {
+            target: a.target,
+            personal_best: a.personal_best,
+            delta: if player == 0 { a.delta } else { a.others.get(player - 1).map_or(0.0, |o| o.1) },
+        }),
         // FUN_003CE908 shows the clock (vt+0x40) while no racer is it and the clock is in 0..=60; once one is, the
         // value −clock is not above 0.
         tag_clock: game.tag.as_ref().filter(|t| t.it.is_none() && 0.0 <= clock.time && clock.time <= tag::MEET_TIME).map(|_| tag::MEET_TIME - clock.time),
