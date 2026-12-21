@@ -2108,9 +2108,10 @@ values below are interim placeholders that keep the engine runnable; each must b
         The voice sets draw once per update (engine_sound.rs: the RPM warble, modes 1 / 2, and each layer's volume
         warble when its volume is not 0), so the count follows the rendered frames (one per replay packet) but the
         volume draws depend on `dt`-smoothed values; a playback at a different frame rate can draw a different number
-        of times and shift the seed the car simulation shares. Next: trace which step the game's vehAudio update
-        (FUN_002D14B8 and its caller) is given (likely the world step DAT_00618E20, which the replay reproduces) and
-        pass the engine sounds that step instead of the wall-clock time.
+        of times and shift the seed the car simulation shares. Traced: the game's vehAudio update FUN_002D0CF8
+        (the caller of FUN_002D14B8) reads its step from DAT_00618E20, the world step (0x2D0D94), which the replay
+        reproduces. Next: pass the engine sounds the game's world step (`dt` from the replay packet in playback)
+        instead of the wall-clock time.
       - Frame rate: the engine records one packet per rendered frame, so above 60 Hz the 128 KiB stream fills sooner
         than on the PS2 (the cap still drops silently).
       - (Resolved 2026-12-20: race end. FUN_003ECB40 case 6 offline (DAT_00619D5C +0x10 < 0; ≥ 0 is online) calls
