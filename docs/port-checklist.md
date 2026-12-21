@@ -2021,6 +2021,12 @@ values below are interim placeholders that keep the engine runnable; each must b
         camera sits closer and lower (the car fills more of the frame, the parked car straight ahead) than the port's
         after `tp`, so those regions compare different surfaces. A fair car / road check needs the PS2's camera pose
         (readable from the state) and a control command to set the port's camera, not yet written.
+        Checked: the PS2's eye in that state is (−685.88, 1.68, −251.62) (78 copies in EE memory, 6.15 m behind the car,
+        1.66 m up) and the port's (control `state` `player.eye`) (−685.84, 1.68, −251.65), within 4 cm. So the eye
+        matches and the framing difference is the aim or the projection: the car spans the same width in both 512 ×
+        448 frames (about 190 pixels) but the PS2's runs from the roof at y ≈ 215 to the bumper at ≈ 400 and the
+        port's from ≈ 250 to ≈ 420 (the horizon about level in both). Next: the PS2's look-at / view matrix and its
+        projection (vertical scale) from the state against the port's.
       - The same matched frame shows the player's Jetta from behind: PCSX2's paint reads brighter and redder (boot
         lid (50, 44, 43) vs the port's (35, 32, 32); rear panel (47, 21, 21) vs (29, 15, 15)) with its camera a little
         closer. Not a fair paint check yet: the port loaded the stock `vp_jetta_03`, while the state's car may carry

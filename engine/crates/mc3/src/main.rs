@@ -22452,7 +22452,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                     "{{\"dirs\":[{},{},{}],\"colors\":[{},{},{}],\"ambient\":{}}}",
                     v(r.directions[0]), v(r.directions[1]), v(r.directions[2]), v(r.colors[0]), v(r.colors[1]), v(r.colors[2]), v(r.ambient)
                 );
-                format!("{{\"pos\":[{:.2},{:.2},{:.2}],\"heading\":{h:.1},\"speed\":{:.2},\"rig\":{rig}}}", p.x, p.y, p.z, c.speed(w))
+                format!("{{\"pos\":[{:.2},{:.2},{:.2}],\"heading\":{h:.1},\"speed\":{:.2},\"rig\":{rig},\"eye\":{}}}", p.x, p.y, p.z, c.speed(w), v(self.game.last_eye))
             }
             _ => "null".into(),
         };
