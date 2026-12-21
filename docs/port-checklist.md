@@ -1891,7 +1891,8 @@ values below are interim placeholders that keep the engine runnable; each must b
         `sd_midnight_clear.mccolorfilter`; the constructor's alpha 0 draws nothing), the colour table's HSV scaling
         (applied at export, `CityColourTable.Apply`, Value 0.949 / Saturation 0.79 / Hue 1.0 from the parfileio) and
         PCSX2's own post-processing (portable PCSX2.ini: ShadeBoost false, TVShader 0; FXAA and CAS sharpening on,
-        which move edges, not region means).
+        which move edges, not region means). The port's `ps2_look` (512 × 448) path reads a little darker still (sky
+        top (24, 18, 17), hotel (21, 21, 18), lamp (77, 77, 95)), so the output path is not the cause either.
       - Frame alpha (the source weight with `m_useFbAlpha`, 19 of 39 files): the port writes each draw's own As where
         the GS writes As (blending never touches it; the clear writes 0, the sky hat and single-texture city / prop
         draws their texel × vertex alpha, `city_window` its base texture's alpha, `city_road` its grain's, the decal
