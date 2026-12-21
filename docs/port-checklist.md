@@ -1908,7 +1908,8 @@ values below are interim placeholders that keep the engine runnable; each must b
         (`Renderer` env steps `PropGround` / `PropDefault` with `fs_decal`, the garage props added to the env mask in
         the garage): the chrome and paint in the garage now reflect the room and its grey floor (texture RGB about
         (135, 132, 122)), so the rims are much brighter than before (an empty, dark map); the goldens have no garage
-        interior. Not compared with PCSX2) and the glows (FUN_005641E8 → FUN_00254130, mcGlow's flag-0x40 list). The map's depth is 32-bit
+        interior. Not compared with PCSX2) and the glows (FUN_005641E8 → FUN_00254130, mcGlow's flag-0x40 list; traced 2026-12-21, vu1.md "Glows": the
+        reflecting half vector's place in a 2 × 1.5 orthographic frame, size 0.1 → 0.05 over 75 m). The map's depth is 32-bit
         float, the game's 16-bit.
       - (Resolved 2026-12-21: the backdrop repeats, as the port samples it. FUN_00562F68 binds it through the texture
         object (+0x34 → the current-texture slot, vtable +0x2C at 0x5636B4), whose CLAMP_1 FUN_0052BDD0 builds from

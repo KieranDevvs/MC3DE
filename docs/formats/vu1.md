@@ -300,7 +300,16 @@ local player, DAT_00619B10 +0x4C = 1), so the cars of the same view (passes 0x10
      DAT_00615B40 +0x19C) × width / 2π, + width when negative: a panorama turned with the camera heading.
 - **Glows** (FUN_005641E8, one local player): the orthographic camera +0x3C, `fx_envmap_glow` (+0x30), raw ALPHA
   0x48 (Cs·As + Cd), and FUN_00254130 draws mcGlow's list at +0x2CC (records with flag 0x40, FUN_002514F0,
-  glow.md) through the sprite program. Not ported (GU-126).
+  glow.md) through the sprite program: FUN_0052CD60(1, centres +0x120C0, UV bytes +0x128C0, colours +0x11EC0,
+  count), then the count is reset. Traced 2026-12-21, FUN_002514F0(mcGlow, record), only with city +0x1D0's list
+  +0x48 set (C = its vec3, the map's centre), record +0xA0 (distance) < D = 75 (DAT_00615B28), fewer than 128 and
+  record flag 0x20 clear: f = clamp(+0xA0 / D, 0, 1); colour = record colour 1 (+0x10..+0x1C) as bytes with alpha
+  ((a · (1 − f) · 255) & 0xFF + 1) >> 1; with u = normalise(glow +0x64 − C) and w = normalise(mcGlow +0xD4 (the
+  camera) − C), h = normalise(u + w) (the half vector: the reflecting normal); the basis FUN_002410D8 / FUN_00240E80
+  of the look from the camera at C gives rows r0 (+0x100), r1 (+0xE8 side) and the vector t = h in that basis
+  (+0x7C..+0x74, normalised by its length L): centre x = −t.x / L · (1 − |h · r0|) · 2 (DAT_00615B1C), y = t.y / L ·
+  (1 − |h · r1|) · 1.5 (DAT_00615B20), z 0; size +0x120CC = 0.1 + (0.05 − 0.1) · f (DAT_00615B24); UV bytes 0, 0.
+  Not ported (GU-126); the basis rows are inferred from the stack names and want a check before porting.
 - **Sampling.** The target's texture object (FUN_002B9070, vtable 0x6271F8) has TEX0 PSMCT32 with TCC 1 and TFX 0
   (modulate), TEX1 0x121 (bilinear, level 0) and CLAMP 0 (repeat).
 
