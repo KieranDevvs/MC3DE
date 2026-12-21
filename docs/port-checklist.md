@@ -2083,6 +2083,17 @@ values below are interim placeholders that keep the engine runnable; each must b
         FUN_003CA188 was not ported. Ported now (race.md "Marker draw", `markers::pick_look`); the column then reads
         (78, 64, 56) in the port against (99, 75, 55). The left lamp head's halo is unchanged by it (r 6 (84, 84,
         103) against the PS2's (108, 95, 102)), so that gap stays open here.
+        The lamp halo traced further (2026-12-21): per-pass toggles in the port (a local build) give, at 4 px from the
+        head, soft glow (24, 23, 27), the fixed flare `fx_glowstar` (19, 22, 43), cone 0, the rest ~10. The PS2's
+        halo excess over the sky (71, 61, 69) fits 2.15 × the port's soft glow with almost no flare (and a warm
+        remainder in red, about +9). The 2 × is traced: the point-sprite passes write c · 255 without halving
+        (glow.md, now ported as `glow::gs_sprite`; atlanta_drive_4s re-stored, its lamp and car-lamp glows brighter).
+        The PS2's soft halo also fits a half-size of about 26 px = 2.2 m at 52 m, i.e. ± the size (+0x344 ×
+        `softGlowScale` = 2.1 × 1.125), which supports GU-48's world-unit reading over vu1.md's 0.25 × w. Still open:
+        why the PS2 shows little of this lamp's flare (the record FUN_00252300 sets flag 1 from `draw_flare`, colour 0
+        = `flare_color` × the fade, size +0x70 = city +0xC8 × `flare_size`, fixed; pass 3 binds `fx_glowstar`
+        +0x13C), so the port's halo is now bluer and brighter than the PS2's at r 4 ((123, 126, 168) against
+        (98, 84, 89)).
       - The same matched frame shows the player's Jetta from behind: PCSX2's paint reads brighter and redder (boot
         lid (50, 44, 43) vs the port's (35, 32, 32); rear panel (47, 21, 21) vs (29, 15, 15)) with its camera a little
         closer. Not a fair paint check yet: the port loaded the stock `vp_jetta_03`, while the state's car may carry

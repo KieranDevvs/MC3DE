@@ -233,17 +233,27 @@ fn gs(c: Vec4) -> [f32; 4] {
     crate::markers::gs_half(c.truncate().extend(0.0), c.w.clamp(0.0, 1.0))
 }
 
+/// The point-sprite passes' vertex colour (passes 1, 3 and 4 at 0x2529E0 / 0x25391C / 0x253C78, and the far sprites
+/// FUN_00251AA8 queues at 0x251C80): each RGB byte is c·255 masked to 8 bits, not halved, and alpha (a·255 + 1) / 2,
+/// on the PS2 scale (0x80 = 1.0), so a white sprite modulates its texture by 255/128. Only the star fans (pass 2)
+/// halve the colour.
+fn gs_sprite(c: Vec4) -> [f32; 4] {
+    let byte = |v: f32| ((v * 255.0) as i32 & 0xFF) as f32;
+    let a = ((((c.w.clamp(0.0, 1.0) * 255.0) as i32) & 0xFF) + 1) >> 1;
+    [byte(c.x) / 128.0, byte(c.y) / 128.0, byte(c.z) / 128.0, a as f32 / 128.0]
+}
+
 /// Pass 1 (flag 2): the soft glow, `fx_hlight_glow`, at the position raised by +0x360, size +0x344 × `softGlowScale`,
 /// colour 1 × `softGlowMultiply` × intensity.
 pub fn soft(entries: &[Entry], far: &[Far], cond: &Condition, right: Vec3, up: Vec3) -> Vec<DynTri> {
     let mut out = Vec::new();
     for e in entries.iter().filter(|e| e.flags & 2 != 0) {
         let c = e.colors[1] * cond.soft_mul * e.intensity;
-        quad(e.position + Vec3::Y * e.soft_raise, right, up, e.soft * cond.soft_scale, gs(c), &mut out);
+        quad(e.position + Vec3::Y * e.soft_raise, right, up, e.soft * cond.soft_scale, gs_sprite(c), &mut out);
     }
     // Pass 5: the far sprites, same texture.
     for f in far {
-        quad(f.position, right, up, f.size, gs(f.color), &mut out);
+        quad(f.position, right, up, f.size, gs_sprite(f.color), &mut out);
     }
     out
 }
@@ -279,7 +289,7 @@ pub fn glowstar(entries: &[Entry], cond: &Condition, right: Vec3, up: Vec3) -> V
     let mut out = Vec::new();
     for e in entries.iter().filter(|e| e.flags & 1 != 0 && e.fixed) {
         let c = e.colors[0] * cond.star_mul * e.intensity;
-        quad(e.position + Vec3::Y * e.star_raise, right, up, e.star * cond.star_scale, gs(c), &mut out);
+        quad(e.position + Vec3::Y * e.star_raise, right, up, e.star * cond.star_scale, gs_sprite(c), &mut out);
     }
     out
 }
@@ -291,7 +301,7 @@ pub fn cone(entries: &[Entry], cond: &Condition, right: Vec3, up: Vec3) -> Vec<D
     let mut out = Vec::new();
     for e in entries.iter().filter(|e| e.flags & 8 != 0) {
         let c = e.colors[2] * cond.cone_mul * e.intensity;
-        quad(e.position + Vec3::Y * (2.0 * e.cone_raise), right, up, e.cone * cond.cone_scale, gs(c), &mut out);
+        quad(e.position + Vec3::Y * (2.0 * e.cone_raise), right, up, e.cone * cond.cone_scale, gs_sprite(c), &mut out);
     }
     out
 }
