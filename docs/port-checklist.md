@@ -1945,7 +1945,11 @@ values below are interim placeholders that keep the engine runnable; each must b
         triangles, 51..75°), outside this view. So PCSX2 shows the clouds there too, at about 0.53..0.57 × their mean
         and with their detail gone (std near 0 where the texture's is 10..21), as a far coarser mip level or a
         blurred sample would give; the port shows them at 0.43 (110 / 255) with full detail. Next: the hat's mip
-        levels / LOD (TEX1 L, K, MXL) and the texture's CLUT on the PS2 against the export.
+        levels / LOD (TEX1 L, K, MXL) and the texture's CLUT on the PS2 against the export. The texture objects carry
+        their own mip chains (city.md: +0x18 level-1 upload word, +0x20 its TEX0, each level a separate upload) and the
+        batch state sets TEX1 / MIPTBP1 per texture (vu1.md); the export keeps level 0 only. If the hat's TEX1 picks a
+        coarse level (K / L), the PS2 samples a small, pre-built level, which would remove the detail and could also
+        move the mean (the levels are separate images): read the hat's levels (mat0@dcd38..) and their TEX1.
       - Frame alpha (the source weight with `m_useFbAlpha`, 19 of 39 files): the port writes each draw's own As where
         the GS writes As (blending never touches it; the clear writes 0, the sky hat and single-texture city / prop
         draws their texel × vertex alpha, `city_window` its base texture's alpha, `city_road` its grain's, the decal
