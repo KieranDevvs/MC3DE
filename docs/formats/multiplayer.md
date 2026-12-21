@@ -69,9 +69,14 @@ writer. Recommendation at the end.
    (0x3480B4..0x3480DC, 0x348100..0x348110). They are BSS (past the file's 0x677074) and outside the saved options
    structure (0x6E0398 .. 0x6F2CBC), so not saved; FUN_00577980 (the profile reset: a new save FUN_0037EBC8, Continue
    Without Saving FUN_0037E230 / FUN_0037E5A0, MenuConfirm's yes 0x26 FUN_0033BAF0, and FUN_005750C0 at 0x575360)
-   sets both players to showroom index 0 (0x5779C8..0x5779D8). Still to trace: whether loading an existing save
-   passes through FUN_00577980 (else player 2 starts on garage index 0), and the race start's copy of player 2's
-   record (+0x120 + 0x2C) into its car (FUN_004B6BD8). Spawn player 2 from car config +0x120 + 0x2C (its garage slot or showroom car,
+   sets both players to showroom index 0 (0x5779C8..0x5779D8). Loading an existing save (state 3, FUN_00577368 →
+   FUN_005771D0 / FUN_00577930 / FUN_001B07C0) does not call it — FUN_005750C0's call (0x575360) is one of the save
+   manager's message-box answers — so after a boot-time load player 2 stays on the BSS zero: garage slot 0. A new
+   save has no garage cars yet (inference: the career gives the first), so the port can take "a saved profile with
+   garage cars" for the load case and showroom 0 otherwise. The arcade items already take one car row per player
+   (`ArcadeSetup::items`, `Action::ArcadeCar(i)`); what is left is `CarSelect` holding player 2's choice and the
+   race loading player 2's car from it (as the opponents load a vehicle + config, plus a garage slot's body,
+   performance and vinyl), with the race start's copy of the record (+0x120 + 0x2C, FUN_004B6BD8) to trace. Spawn player 2 from car config +0x120 + 0x2C (its garage slot or showroom car,
    paint, parts, tune, vinyl, ability) instead of cloning player 1's (main.rs 3030..3066). Docs: frontend.md
    "Arcade" car select; customisation.md 290 (split-screen players' configs). The ability is one kind per session
    (player 0's, FUN_005102C8), and nobody activates it in split-screen anyway.
