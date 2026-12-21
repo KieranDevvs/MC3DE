@@ -2218,8 +2218,10 @@ values below are interim placeholders that keep the engine runnable; each must b
         the port's `heading` is gone; the port also now returns +0x17C to 5 at a reaction's end (FUN_00461D10) and
         reset (FUN_00461760), which it had left at the last kind. The fence flag (resolved 2026-12-21) is ped +0xC4: 3 in a fence reaction, 8 otherwise; the only
         writes are the reset (0x45F514, 8), the refusal (0x4602A0, 8) and the reaction's clear (0x461180: 3 → the
-        count DAT_006194A0 lowered, floored at 0, then 8), so it too carries over to a reused instance. Not found: the
-        store that makes it 3 (the fence path FUN_004601E8 is entered with kind 3 and does not write it).) the walker's avoidance FUN_004683F0
+        count DAT_006194A0 lowered, floored at 0, then 8), so it too carries over to a reused instance. The 3 is written
+        through a pointer: FUN_00460168 passes &ped +0xC4 to FUN_00467138, the walk-mesh search, which stores the
+        found polygon's kind (3 a fence, 4 an alcove), and FUN_004601E8 then reacts by it; a refusal sets 8, so
+        +0xC4 is 3 exactly while an accepted fence reaction runs, as the port's flag.) the walker's avoidance FUN_004683F0
         is ported (`Peds::avoid`, peds.md "Avoidance") (resolved 2026-12-13: only for the active list's update window,
         +0x19A, peds.md "Update slices", with the list's append / swap-remove order) with these interims: the obstacle table takes the props in the
         engine's index order (the game keeps the level query's cell-and-list order, FUN_004E6608); a member's "lower
