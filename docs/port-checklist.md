@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 410 / 431 items checked (95%)**
+**Progress: 410 / 432 items checked (95%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1008,6 +1008,20 @@ values below are interim placeholders that keep the engine runnable; each must b
       1 on a miss). Ported per car and frame (`mc3_assets::trim_lift`, `Renderer::set_trim_lift`), from this frame's probe
       where the game reads the previous one's. Verified by unit test and the values logged on the road and in the
       garage; not compared with the PS2 game.
+- [ ] GU-178 The display's two-circuit merge (R-23; opened 2026-12-21, from GU-128). R-23 says "no interlace filter to
+      port", but the display set-up FUN_00529BC8 (the only writer of PMODE, SMODE2, DISPFB1/2, DISPLAY1/2 and BGCOLOR;
+      called from FUN_0052A1A8 at 0x52A238 with the env at 0x715A40, or 0x715A40 + 40 × (DAT_00715A38 & 1)) builds
+      PMODE from the env's: with DAT_0061C3A0 < 1 and DAT_00715A2C = 1.0 (the fade level), DAT_0061C3A4 = 0 gives
+      EN1 only with ALP 0xFF (no merge), DAT_0061C3A4 ≠ 0 gives EN1 + EN2, MMOD, ALP = DAT_0061C3AC; DAT_00715A2C < 1
+      gives EN1 blended with BGCOLOR at ALP = DAT_00715A2C × 255 (a fade). With DAT_0061C380 = 2 (neither 1 nor 3)
+      circuit 2 reads the same buffer one line down (DISPFB2 DBY + 1, DISPLAY2 DH − 1, DX + DAT_0061C3A8). Observed in
+      the rival_icons race (RAM dump): DAT_00715A2C 1.0, DAT_0061C3A4 1, DAT_0061C3AC 128, DAT_0061C380 2,
+      DAT_0061C3A8 2, so if the registers were last set with these, the screen is a 50 / 50 merge of each line with the
+      next, shifted 2 clocks right (DISPLAY MAGH 4: about 0.4 pixel at 640 wide); a vertical soften, mean unchanged (so
+      not GU-128's brightness). Open: FUN_0052A1A8 calls the set-up only in the first two frames (DAT_00715A38 < 2) or
+      with DAT_0061C39D set (0 in the dump), so which switches the live registers were set with is not shown (PINE does
+      not map 0x12000000; the GS registers read 0). Next: the writers of DAT_0061C3A4 / DAT_0061C39D, then port the
+      merge under the PS2 look if it is on. PCSX2's default "PCRTC anti-blur" may hide it, so PCSX2 is no reference.
 - [x] GU-177 The pause menu's controller in split-screen (M-01; opened and resolved 2026-12-21). The menus' pad
       reader hudKeyboardInput (FUN_004208C8, update FUN_00420EE8 → FUN_00421550) ors the buttons of every port its
       mask +0x48 enables, 0x33331 by default (DAT_00618CE8; FUN_0034E8D0 restores it). Only MenuDisconnect's
