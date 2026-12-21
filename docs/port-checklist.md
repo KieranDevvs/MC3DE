@@ -1876,6 +1876,18 @@ values below are interim placeholders that keep the engine runnable; each must b
         is rendered at 640 × 480 and stretched to match. Teleporting the player each frame leaves the chase camera
         pitched and offset, and PCSX2's trails a moving car, so no matched frame yet; whole-frame region means are not
         comparable until the views match (a camera placement command, or a PCSX2 state with the car at rest).
+        Matched the same day: in that state the player coasts to rest at (−679.88, 0.02, −252.95), heading −77.7
+        (atan2 of the z row), by 4.7 s, and by 9.8 s every racer is over 430 m ahead (no icons). One `tp` there and 120
+        frames for the camera give PCSX2's view (lamp, hotel, bridge in place; only traffic and a smoke column differ).
+        Region means (PCSX2 picture vs the port at 640 × 480 stretched to 1048 × 594, glow on / off): sky top
+        (33, 29, 26) vs (26, 23, 21) / same; sky beside the lamp (57, 46, 45) vs (42, 39, 43) / same; the lamp head
+        (115, 100, 103) vs (84, 84, 103) / same; hotel facade (37, 36, 32) vs (25, 25, 22) / same; road ahead
+        (54, 51, 53) vs (48, 45, 46) / (46, 44, 47); near road (25, 18, 18) vs (25, 21, 22) / (26, 22, 23). So the
+        port's glow adds at most 2 levels in this view, and PCSX2 is 1.3..1.5× brighter in the mid-tones but equal in
+        the dark near road. Not yet attributed: the PS2's glow would not lift the hotel either if its walls write
+        alpha 0 (phase 8, above) and the lamp glows are drawn after 0x511C18; other candidates are the city's
+        light (vertex colour tables at night) and the sky hat. Next: PCSX2's frame alpha / a GS dump of this frame,
+        or the colour of one known city vertex in both.
       - Frame alpha (the source weight with `m_useFbAlpha`, 19 of 39 files): the port writes each draw's own As where
         the GS writes As (blending never touches it; the clear writes 0, the sky hat and single-texture city / prop
         draws their texel × vertex alpha, `city_window` its base texture's alpha, `city_road` its grain's, the decal
