@@ -1887,7 +1887,11 @@ values below are interim placeholders that keep the engine runnable; each must b
         the dark near road. Not yet attributed: the PS2's glow would not lift the hotel either if its walls write
         alpha 0 (phase 8, above) and the lamp glows are drawn after 0x511C18; other candidates are the city's
         light (vertex colour tables at night) and the sky hat. Next: PCSX2's frame alpha / a GS dump of this frame,
-        or the colour of one known city vertex in both.
+        or the colour of one known city vertex in both. Ruled out the same day: the colour filter (no
+        `sd_midnight_clear.mccolorfilter`; the constructor's alpha 0 draws nothing), the colour table's HSV scaling
+        (applied at export, `CityColourTable.Apply`, Value 0.949 / Saturation 0.79 / Hue 1.0 from the parfileio) and
+        PCSX2's own post-processing (portable PCSX2.ini: ShadeBoost false, TVShader 0; FXAA and CAS sharpening on,
+        which move edges, not region means).
       - Frame alpha (the source weight with `m_useFbAlpha`, 19 of 39 files): the port writes each draw's own As where
         the GS writes As (blending never touches it; the clear writes 0, the sky hat and single-texture city / prop
         draws their texel × vertex alpha, `city_window` its base texture's alpha, `city_road` its grain's, the decal
