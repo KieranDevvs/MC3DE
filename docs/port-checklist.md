@@ -1928,8 +1928,13 @@ values below are interim placeholders that keep the engine runnable; each must b
         (source read 2026-12-21: GSRendererSW.cpp / GSDrawScanline.cpp in full, GSRendererHW.cpp in part), does draw
         it on triangles when the draw is not opaque: the software renderer grows the bounding box by a pixel, gives
         interior pixels alpha 0x80 and edge pixels their coverage (`sel.aa1`, `sel.edge`), and writes no z on the
-        edges; the hardware one has `PS_AA1::TRIANGLE` modes. To port: whether these chrome draws blend (so the
-        coverage shows) and a coverage edge pass in the engine.
+        edges; the hardware one has `PS_AA1::TRIANGLE` modes. The three classes (`aa_trim`, `aa_chrome`,
+        `more_chrome_wheel_hi_lod_aa`) set `alphablend off`, `depthwrite on`, `depthfunc closerequal` and the blend
+        Cs Cd As Cd (their comments: "required for anti-aliasing to work"). Checked in the source (GSState.cpp
+        `IsOpaque` returns false for AA1; `IsCoverageAlpha` for triangles; GSDrawScanline.cpp 0x1223..0x1453 area: with
+        `aa1` and ABE 0 the alpha is replaced by the coverage, 0x80 inside, and the ALPHA-register blend still runs):
+        on PCSX2 these draws are opaque inside and blend their edge pixels into the frame by coverage, without z there.
+        To port: a coverage edge pass for these three classes (PCSX2's coverage is its edge interpolation, `scan.p`).
       - The rims' chrome (`more_chrome_wheel_hi_lod`, program 17): traced and drawn since 2026-12-13 (vu1.md
         "`light_texgen_dc`"); its interims are GU-127.
       - `car_window`'s second pass (vu1.md "`specular2_dc`", drawn since 2026-12-13): its vertex alpha ⌊255 · F⌋ is
