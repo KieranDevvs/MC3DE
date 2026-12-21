@@ -1990,6 +1990,14 @@ values below are interim placeholders that keep the engine runnable; each must b
         rear faces away from it. The headlight does not explain the rear; slot 0 does light it on the PS2 (light-to-car
         (0.765, −0.206, 0.611), so −d · n ≈ 0.62 on the rear normal, × 0.167 grey). Next: the port's slot 0 and
         ambient for the player at this pose against those.
+        Compared (the control `state` now reports the player rig): at the same pose, with the parked racer, the port's
+        slot 0 direction is (0.765, −0.2056, 0.6103) against the PS2's (0.7647, −0.2056, 0.6107), slot 2's
+        (−0.9804, −0.0105, 0.197) against (−0.98, −0.0002, 0.1991). The render object's +0x2B8 / +0x2F0 hold the
+        colours before FUN_002FB3B0's halving: the port's before halving are 0.162 / 0.1614 / 0.1702 (slot 0) and
+        0.8205 (slot 2) against the PS2's 0.1667 / 0.1661 / 0.1752 and 0.8205: slot 2 exact, slot 0 within 3 %. So
+        the rig's inputs match and the body's 1.6× (rear panel 47 vs 29) is not the rig; it is in line with the
+        mid-tone lift the sky, hotel and lamps show, which points at one global step after the scene (or the halving
+        itself, which the VU upload would show; its colours are not in EE memory, only the directions at 0x6BE4F8).
       - Frame alpha (the source weight with `m_useFbAlpha`, 19 of 39 files): the port writes each draw's own As where
         the GS writes As (blending never touches it; the clear writes 0, the sky hat and single-texture city / prop
         draws their texel × vertex alpha, `city_window` its base texture's alpha, `city_road` its grain's, the decal

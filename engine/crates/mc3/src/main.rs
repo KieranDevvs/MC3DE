@@ -22445,7 +22445,14 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                 let m = c.pose(w);
                 let p = m.w_axis;
                 let h = m.z_axis.x.atan2(m.z_axis.z).to_degrees();
-                format!("{{\"pos\":[{:.2},{:.2},{:.2}],\"heading\":{h:.1},\"speed\":{:.2}}}", p.x, p.y, p.z, c.speed(w))
+                // The car rig as the update leaves it (slot 1 is added at the draw), for PCSX2 comparisons (GU-128).
+                let r = &self.game.car_rig.rig;
+                let v = |v: Vec3| format!("[{:.4},{:.4},{:.4}]", v.x, v.y, v.z);
+                let rig = format!(
+                    "{{\"dirs\":[{},{},{}],\"colors\":[{},{},{}],\"ambient\":{}}}",
+                    v(r.directions[0]), v(r.directions[1]), v(r.directions[2]), v(r.colors[0]), v(r.colors[1]), v(r.colors[2]), v(r.ambient)
+                );
+                format!("{{\"pos\":[{:.2},{:.2},{:.2}],\"heading\":{h:.1},\"speed\":{:.2},\"rig\":{rig}}}", p.x, p.y, p.z, c.speed(w))
             }
             _ => "null".into(),
         };
