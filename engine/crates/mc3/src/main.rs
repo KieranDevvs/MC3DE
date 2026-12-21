@@ -12272,6 +12272,9 @@ impl Game {
             _ => None,
         };
         let mut blur_cars: Vec<(u64, mc3_render::sos::Mover)> = Vec::new();
+        // GU-125: the drawn traffic cars (list stamp, model, car) and their scene instances, for the pre-body window.
+        let mut drawn_cars: Vec<(u64, usize, usize)> = Vec::new();
+        let mut car_nodes: Vec<(usize, mc3_render::ModelId, usize, usize)> = Vec::new();
         if let Some(t) = &mut self.traffic {
             // FUN_0022AEC8 pass 1 draws a car only when its view depth |z| is within the draw distance FUN_00229C00,
             // its sphere is in the frustum (FUN_0039C5C0) and the occluders leave it (FUN_0039E8E0) (traffic.md, GU-113 /
@@ -12292,6 +12295,8 @@ impl Game {
                     let car_rigs = t.instance_rigs(i);
                     let mut rig_index = vec![0u32; transforms.len()];
                     let mut drawn = vec![false; cars.len()];
+                    let stamps = t.blur_cars(i);
+                    car_nodes.push((i, id, per, transforms.len()));
                     for (k, (active, p, r, d, paint)) in cars.into_iter().enumerate() {
                         let range = k * per..(k + 1) * per;
                         if !active || range.end > transforms.len() {
@@ -12302,6 +12307,7 @@ impl Game {
                             transforms[range].fill(glam::Mat4::ZERO);
                         } else {
                             drawn[k] = true;
+                            drawn_cars.push((stamps.get(k).map_or(0, |s| s.0), i, k));
                             // The fade byte +0xBF: 0xFF to 0.75·D, then (D − depth) · 255 / (0.25·D); below 0x40 FUN_0021F8E8
                             // gets f = (255 − 4·b) / 255 (else 0) as `ambientBodyColorA`, alpha ((int)(f·255) + 1) >> 1.
                             let b = if depth <= d * 0.75 { 255 } else { ((d - depth) * (255.0 / (d - d * 0.75))) as i32 as u8 };
@@ -12370,11 +12376,13 @@ impl Game {
             let eye = view.inverse().w_axis.truncate();
             let view_proj = proj * view;
             let mut per: Vec<(Vec<glam::Mat4>, Vec<[f32; 4]>, Vec<u32>)> = vec![Default::default(); self.part_models.len()];
+            let mut part_cars: Vec<u64> = Vec::new();
             for d in self.traffic.as_ref().map(|t| t.part_draws(eye, self.traffic_draw)).unwrap_or_default() {
                 let depth = (view * d.centre.extend(1.0)).z.abs();
                 if d.distance < depth || !sphere_in_frustum(&view_proj, d.centre, d.radius) || self.occluder_view.occluded(d.centre, d.radius) {
                     continue;
                 }
+                part_cars.push(d.added);
                 if let Some((m, c, g)) = per.get_mut(d.model).filter(|(m, ..)| m.len() < traffic_parts::COPIES) {
                     // Uploaded once per car (DAT_00615D08), before its first part.
                     let rig = Some(d.rig.tuple());
@@ -12396,6 +12404,12 @@ impl Game {
                 c.resize(scene.instances.len(), [1.0; 4]);
                 let g: Vec<u32> = rigs.iter().flat_map(|g| std::iter::repeat_n(*g, n)).collect();
                 renderer.set_instances_colored_rigged(queue, *id, &m, &c, &g);
+            }
+            // GU-125: the first drawn car's pre-body brake block sees the begin's basecolor 0x00FFFFFF (As = 0).
+            let window = traffic::pre_body_car(&drawn_cars, &part_cars);
+            for &(model, id, per, len) in &car_nodes {
+                let mask = window.filter(|w| w.0 == model).map(|(_, car)| (0..len).map(|n| n / per.max(1) == car).collect::<Vec<bool>>());
+                renderer.set_pre_body(id, mask.as_deref());
             }
         }
         renderer.set_object_rigs(&object_rigs);

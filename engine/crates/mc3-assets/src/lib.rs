@@ -212,6 +212,10 @@ pub struct Material {
     /// coming in as the instance colour; `ambient_emissive_brakelight` the renderer's 0x80FFFFFF; the `noHDR` undercar
     /// (1, 1, 1, 0)).
     pub vu15: Option<[f32; 4]>,
+    /// A program-15 material drawn before its shell's first `ambient_body` / `emissive_headlight` with no `basecolor` of
+    /// its own (`extras.mc3.preBody`, GU-125): on the first car the traffic draw draws it sees the begin's basecolor
+    /// 0x00FFFFFF, mem 42 alpha 0 (models.md "Material render states").
+    pub pre_body: bool,
 }
 
 /// A `rider.ppf` shader instance's class and passes (RiderGltf; vu1.md "`skinned_fresnel` (program 9) and the rider
@@ -850,7 +854,7 @@ impl Scene {
         // Primitives without a material get a shared untextured one.
         if scene.meshes.iter().flat_map(|m| &m.primitives).any(|p| p.material == usize::MAX) {
             let fallback = scene.materials.len();
-            scene.materials.push(Material { name: "fallback".into(), base: None, base_color: [0.63, 0.63, 0.67, 1.0], layer: Layer::None, uv_scroll: [0.0; 2], tex_matrix: None, slot: None, states: Vec::new(), pass: None, pass_after_carpaint: None, sweep: None, cull: false, rim: false, rim_insert: false, brake: None, rider: None, vu15: None });
+            scene.materials.push(Material { name: "fallback".into(), base: None, base_color: [0.63, 0.63, 0.67, 1.0], layer: Layer::None, uv_scroll: [0.0; 2], tex_matrix: None, slot: None, states: Vec::new(), pass: None, pass_after_carpaint: None, sweep: None, cull: false, rim: false, rim_insert: false, brake: None, rider: None, vu15: None, pre_body: false });
             for p in scene.meshes.iter_mut().flat_map(|m| &mut m.primitives) {
                 if p.material == usize::MAX {
                     p.material = fallback;
@@ -1158,6 +1162,7 @@ fn material(m: gltf::Material) -> Result<Material> {
     let mut brake = None;
     let mut rider = None;
     let mut vu15 = None;
+    let mut pre_body = false;
     if let Some(extras) = m.extras() {
         let v: serde_json::Value = serde_json::from_str(extras.get())?;
         if let Some(class) = v["mc3"]["riderClass"].as_u64() {
@@ -1191,6 +1196,7 @@ fn material(m: gltf::Material) -> Result<Material> {
         rim_insert = v["mc3"]["rimInsert"].as_bool().unwrap_or(false);
         // GU-125: a `.type` pass of VU program 15 (no vertex colour), its mem 42 before the instance colour.
         vu15 = v["mc3"]["vu15"].as_array().and_then(|a| Some([a.first()?.as_f64()? as f32, a.get(1)?.as_f64()? as f32, a.get(2)?.as_f64()? as f32, a.get(3)?.as_f64()? as f32]));
+        pre_body = vu15.is_some() && v["mc3"]["preBody"].as_bool().unwrap_or(false);
         // GU-127: a rim instance with its own colour, which its class draw uses in place of the car's.
         rim_own = v["mc3"]["rimColour"].as_array().and_then(|a| Some([a.first()?.as_f64()? as f32, a.get(1)?.as_f64()? as f32, a.get(2)?.as_f64()? as f32, a.get(3)?.as_f64()? as f32]));
         brake = match v["mc3"]["brake"].as_str() {
@@ -1281,7 +1287,7 @@ fn material(m: gltf::Material) -> Result<Material> {
     // A rider's first pass overwrites the frame (`ps2blend 0 0 As Cs`, 0x0A) or blends (`visor_normal`, 0x44, alpha
     // test always).
     let pass = rider.as_ref().map(|r| if r.blend1 & 0xFF == 0x0A { Pass::Opaque } else { Pass::Translucent });
-    let mut material = Material { name: m.name().unwrap_or_default().to_owned(), base, base_color: pbr.base_color_factor(), layer, uv_scroll, tex_matrix: None, slot, states, pass, pass_after_carpaint: None, sweep, cull: false, rim, rim_insert, brake, rider, vu15 };
+    let mut material = Material { name: m.name().unwrap_or_default().to_owned(), base, base_color: pbr.base_color_factor(), layer, uv_scroll, tex_matrix: None, slot, states, pass, pass_after_carpaint: None, sweep, cull: false, rim, rim_insert, brake, rider, vu15, pre_body };
     if let Some(c) = rim_own {
         // Set once with the instance's colour; `rim` stays false so the car's `RimChromecolor` does not replace it.
         material.rim = true;
@@ -1332,7 +1338,7 @@ mod data_tests {
     fn body_chrome_takes_the_car_colours() {
         let make = |name: &str, extra: RigPasses| {
             let masked = matches!(extra, RigPasses::Masked { .. });
-            Material { name: name.into(), base: None, base_color: [1.0; 4], layer: Layer::Rig { scale: if masked { [1.0; 4] } else { [0.0, 255.0 / 128.0, 0.0, 1.0] }, morph: false, texgen: (!masked).then_some([0.8, 0.5, 0.5, 1.0]), tinted: false, opaque: true, extra }, uv_scroll: [0.0; 2], tex_matrix: None, slot: Some("__envmap__".into()), states: Vec::new(), pass: None, pass_after_carpaint: None, sweep: None, cull: false, rim: false, rim_insert: false, brake: None, rider: None, vu15: None }
+            Material { name: name.into(), base: None, base_color: [1.0; 4], layer: Layer::Rig { scale: if masked { [1.0; 4] } else { [0.0, 255.0 / 128.0, 0.0, 1.0] }, morph: false, texgen: (!masked).then_some([0.8, 0.5, 0.5, 1.0]), tinted: false, opaque: true, extra }, uv_scroll: [0.0; 2], tex_matrix: None, slot: Some("__envmap__".into()), states: Vec::new(), pass: None, pass_after_carpaint: None, sweep: None, cull: false, rim: false, rim_insert: false, brake: None, rider: None, vu15: None, pre_body: false }
         };
         let set = |name: &str| {
             let mut m = make(name, RigPasses::None);
@@ -1355,7 +1361,7 @@ mod data_tests {
 
     #[test]
     fn aa1_classes_are_the_three_anti_aliased_templates() {
-        let m = |name: &str| Material { name: name.into(), base: None, base_color: [1.0; 4], layer: Layer::None, uv_scroll: [0.0; 2], tex_matrix: None, slot: None, states: Vec::new(), pass: None, pass_after_carpaint: None, sweep: None, cull: false, rim: false, rim_insert: false, brake: None, rider: None, vu15: None };
+        let m = |name: &str| Material { name: name.into(), base: None, base_color: [1.0; 4], layer: Layer::None, uv_scroll: [0.0; 2], tex_matrix: None, slot: None, states: Vec::new(), pass: None, pass_after_carpaint: None, sweep: None, cull: false, rim: false, rim_insert: false, brake: None, rider: None, vu15: None, pre_body: false };
         for name in [
             "colour:aa_trim#__metalflake__",
             "colour:aa_chrome#__envmap__",
@@ -1372,7 +1378,7 @@ mod data_tests {
 
     #[test]
     fn fov_scaled_classes_are_named_by_their_template() {
-        let m = |name: &str| Material { name: name.into(), base: None, base_color: [1.0; 4], layer: Layer::None, uv_scroll: [0.0; 2], tex_matrix: None, slot: None, states: Vec::new(), pass: None, pass_after_carpaint: None, sweep: None, cull: false, rim: false, rim_insert: false, brake: None, rider: None, vu15: None };
+        let m = |name: &str| Material { name: name.into(), base: None, base_color: [1.0; 4], layer: Layer::None, uv_scroll: [0.0; 2], tex_matrix: None, slot: None, states: Vec::new(), pass: None, pass_after_carpaint: None, sweep: None, cull: false, rim: false, rim_insert: false, brake: None, rider: None, vu15: None, pre_body: false };
         assert_eq!(m("colour:chrome#__envmap__").fov_lod(), Some(1.0));
         assert_eq!(m("colour:more_chrome_wheel_hi_lod#__specular__~own(1,1,1,0.2)").fov_lod(), Some(1.0));
         assert_eq!(m("resources/vehicle/rim.ppf#143@6040@more_chrome_wheel#__specular__").fov_lod(), Some(1.0));
@@ -1383,7 +1389,7 @@ mod data_tests {
 
     #[test]
     fn rim_chrome_takes_the_car_colour() {
-        let mut m = Material { name: "m".into(), base: None, base_color: [1.0; 4], layer: Layer::Rig { scale: [255.0 / 128.0, 255.0 / 128.0, 255.0 / 128.0, 1.0], morph: false, texgen: Some([0.8, 0.5, 0.5, 0.2]), tinted: false, opaque: true, extra: RigPasses::None }, uv_scroll: [0.0; 2], tex_matrix: None, slot: Some("__envmap__".into()), states: Vec::new(), pass: None, pass_after_carpaint: None, sweep: None, cull: false, rim: true, rim_insert: false, brake: None, rider: None, vu15: None };
+        let mut m = Material { name: "m".into(), base: None, base_color: [1.0; 4], layer: Layer::Rig { scale: [255.0 / 128.0, 255.0 / 128.0, 255.0 / 128.0, 1.0], morph: false, texgen: Some([0.8, 0.5, 0.5, 0.2]), tinted: false, opaque: true, extra: RigPasses::None }, uv_scroll: [0.0; 2], tex_matrix: None, slot: Some("__envmap__".into()), states: Vec::new(), pass: None, pass_after_carpaint: None, sweep: None, cull: false, rim: true, rim_insert: false, brake: None, rider: None, vu15: None, pre_body: false };
         // `gold` (1, 0.85, 0.55, 0.5): basecolor bytes (255, 216, 140) / 128, lift 0.5.
         m.set_rim_chrome([1.0, 0.849999, 0.549999, 0.5]);
         assert_eq!(m.layer, Layer::Rig { scale: [255.0 / 128.0, 216.0 / 128.0, 140.0 / 128.0, 1.0], morph: false, texgen: Some([0.8, 0.5, 0.5, 0.5]), tinted: false, opaque: true, extra: RigPasses::None });
@@ -1405,7 +1411,7 @@ mod data_tests {
     #[test]
     fn rim_insert_takes_the_car_colour() {
         // The export's class defaults (1, 0.1, 0.1, 1): basecolor (255, 25, 25, 128) = mem 42 (neutral instance colour).
-        let mut m = Material { name: "m".into(), base: None, base_color: [1.0; 4], layer: Layer::Rig { scale: [0.0; 4], morph: false, texgen: None, tinted: false, opaque: false, extra: RigPasses::VertexColour }, uv_scroll: [0.0; 2], tex_matrix: None, slot: None, states: Vec::new(), pass: None, pass_after_carpaint: None, sweep: None, cull: false, rim: false, rim_insert: true, brake: None, rider: None, vu15: None };
+        let mut m = Material { name: "m".into(), base: None, base_color: [1.0; 4], layer: Layer::Rig { scale: [0.0; 4], morph: false, texgen: None, tinted: false, opaque: false, extra: RigPasses::VertexColour }, uv_scroll: [0.0; 2], tex_matrix: None, slot: None, states: Vec::new(), pass: None, pass_after_carpaint: None, sweep: None, cull: false, rim: false, rim_insert: true, brake: None, rider: None, vu15: None, pre_body: false };
         m.set_rim_insert([1.0, 0.1, 0.1, 1.0]);
         assert!(matches!(m.layer, Layer::Rig { scale: [s0, s1, s2, s3], .. } if s0 == 255.0 / 128.0 && s1 == 25.0 / 128.0 && s2 == 25.0 / 128.0 && s3 == 1.0), "{:?}", m.layer);
         // Alpha 0.5: (127 + 1) >> 1 = 64.
@@ -1428,12 +1434,14 @@ mod data_tests {
     #[test]
     fn program_15_type_materials_carry_their_mem_42() {
         // GU-125: `extras.mc3.vu15` (the exporter's Model.Program15), with or without `ambient_body`'s kind.
-        let gltf = r#"{"asset":{"version":"2.0"},"materials":[{"name":"b","extras":{"mc3":{"kind":"basecolor","vu15":[0.5019608,0.5019608,0.5019608,1]}}},{"name":"l","extras":{"mc3":{"vu15":[1,1,1,1]}}},{"name":"w"}]}"#;
+        let gltf = r#"{"asset":{"version":"2.0"},"materials":[{"name":"b","extras":{"mc3":{"kind":"basecolor","vu15":[0.5019608,0.5019608,0.5019608,1]}}},{"name":"l","extras":{"mc3":{"vu15":[1,1,1,1]}}},{"name":"w"},{"name":"p","extras":{"mc3":{"vu15":[1,1,1,1],"preBody":true}}}]}"#;
         let doc = gltf::Gltf::from_slice(gltf.as_bytes()).unwrap();
         let ms: Vec<_> = doc.materials().map(|m| material(m).unwrap()).collect();
         assert_eq!((ms[0].layer, ms[0].vu15), (Layer::BaseColor, Some([0.5019608, 0.5019608, 0.5019608, 1.0])));
         assert_eq!((ms[1].layer, ms[1].vu15), (Layer::None, Some([1.0; 4])));
         assert_eq!(ms[2].vu15, None);
+        // The pre-body block of a shell (`extras.mc3.preBody`).
+        assert_eq!(ms.iter().map(|m| m.pre_body).collect::<Vec<_>>(), [false, false, false, true]);
     }
 
     #[test]
@@ -1474,7 +1482,7 @@ mod data_tests {
 
     #[test]
     fn scaling_a_pass_leaves_shared_meshes_alone_in_other_passes() {
-        let mat = Material { name: "m".into(), base: None, base_color: [1.0, 0.5, 1.0, 1.0], layer: Layer::None, uv_scroll: [0.0; 2], tex_matrix: None, slot: None, states: Vec::new(), pass: None, pass_after_carpaint: None, sweep: None, cull: false, rim: false, rim_insert: false, brake: None, rider: None, vu15: None };
+        let mat = Material { name: "m".into(), base: None, base_color: [1.0, 0.5, 1.0, 1.0], layer: Layer::None, uv_scroll: [0.0; 2], tex_matrix: None, slot: None, states: Vec::new(), pass: None, pass_after_carpaint: None, sweep: None, cull: false, rim: false, rim_insert: false, brake: None, rider: None, vu15: None, pre_body: false };
         let mesh = Mesh { name: "a".into(), primitives: vec![Primitive { vertices: vec![], indices: vec![], material: 0 }] };
         let inst = |pass| Instance { pass, mesh: 0, transform: Mat4::IDENTITY, name: String::new(), lod: None, rim_look: 0, parts: vec![], sphere: None, pvs: None, reflected: false, states: vec![], bone: None };
         let mut s = Scene { meshes: vec![mesh], materials: vec![mat], instances: vec![inst(Pass::Opaque), inst(Pass::Additive), inst(Pass::Additive)], ..Default::default() };
@@ -1488,7 +1496,7 @@ mod data_tests {
 
     #[test]
     fn swept_materials_and_wheel_parts_take_the_cull() {
-        let mat = |states: Vec<(u8, u32)>, sweep| Material { name: "m".into(), base: None, base_color: [1.0; 4], layer: Layer::None, uv_scroll: [0.0; 2], tex_matrix: None, slot: None, states, pass: None, pass_after_carpaint: None, sweep, cull: false, rim: false, rim_insert: false, brake: None, rider: None, vu15: None };
+        let mat = |states: Vec<(u8, u32)>, sweep| Material { name: "m".into(), base: None, base_color: [1.0; 4], layer: Layer::None, uv_scroll: [0.0; 2], tex_matrix: None, slot: None, states, pass: None, pass_after_carpaint: None, sweep, cull: false, rim: false, rim_insert: false, brake: None, rider: None, vu15: None, pre_body: false };
         let window = vec![(3, 0), (4, 1), (9, 15)];
         let mesh = |material| Mesh { name: "m".into(), primitives: vec![Primitive { vertices: vec![], indices: vec![], material }] };
         let inst = |mesh, name: &str| Instance { pass: Pass::Opaque, mesh, transform: Mat4::IDENTITY, name: name.into(), lod: None, rim_look: 0, parts: vec![], sphere: None, pvs: None, reflected: false, states: vec![], bone: None };

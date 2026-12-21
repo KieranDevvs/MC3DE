@@ -147,6 +147,11 @@ public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnly
     /// Value: mem 42 in PS2 units (1 = 0x80) as the template's first pass makes it (<see cref="Program15Scale"/>), which
     /// the engine multiplies by the instance colour. Exported as `extras.mc3.vu15` (GU-125).</summary>
     public IReadOnlyDictionary<string, Vector4> Program15 { get; init; } = new Dictionary<string, Vector4>();
+    /// <summary>`.type` models: the <see cref="Program15"/> keys drawn before the shell's first `ambient_body` /
+    /// `emissive_headlight` with no `basecolor` of their own (`ambient_emissive_brakelight`'s first block on eight
+    /// shells): on the first car the traffic draw draws they see the begin's basecolor 0x00FFFFFF, mem 42 alpha 0
+    /// (models.md "Material render states"). Exported as `extras.mc3.preBody` (GU-125).</summary>
+    public IReadOnlySet<string> PreBody { get; init; } = new HashSet<string>();
     /// <summary>Cars: the wheel rims' chrome keys (`rim.ppf`'s `more_chrome_wheel_hi_lod` / `_aa` through VU program 17,
     /// `more_chrome_wheel`'s pass 2), whose colour and ambient lift are the car's `rim_chrome_color_r..a`: the car update
     /// FUN_002FC880 writes the carcfg's `RimChromecolor` (car +0x1310) there every frame (FUN_002F7D10), so the engine
@@ -310,6 +315,11 @@ public sealed class ModelLoader
         if (level is null) return new Model(typePath, type, lod, parts, ["No LOD level with meshes."]);
         var baseColor = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var program15 = new Dictionary<string, Vector4>(StringComparer.OrdinalIgnoreCase);
+        var preBody = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // GU-125: the traffic begin's basecolor 0x00FFFFFF holds until the car's first `ambient_body` (FUN_003B8D00
+        // leaves 0x80FFFFFF) or `emissive_headlight` (FUN_003C2838 ends in FUN_003C28F8) in draw order (the lodgroup's
+        // sub-meshes, each mesh's materials in `.mesh` order: FUN_002A7EF8, FUN_002A8F50 / FUN_002A98C8).
+        bool window = true;
 
         foreach (var part in level.Parts)
         {
@@ -343,18 +353,31 @@ public sealed class ModelLoader
             // VU program 15 (`ps2microcode cpv_distort_vtx_dc`) reads no vertex colour (GU-125): such materials get their
             // own key (`#vu15`, aliasing the texture, unless already `ambient_body`'s) so a texture shared with another
             // template (the shells' `va_*_share` under `emissive_headlight`) keeps that template's vertex colour.
+            // GU-125: a material drawn while the traffic begin's basecolor 0x00FFFFFF still holds (`window`) whose
+            // template sets no basecolor of its own takes mem 42 alpha 0 on the one car that opens the window (the first
+            // drawn, models.md "Material render states"): such a program-15 material gets its own key (`#prebody`,
+            // Model.PreBody) so the engine can draw that car's copy with As = 0. The drop shadow (pass 0x10) is not in it.
             for (int k = 0; k < mesh.Materials.Count; k++)
             {
                 int si = mesh.Materials[k].ShaderIndex;
-                if (si >= type.Shaders.Count || textures[k] is not { } tex) continue;
+                if (si >= type.Shaders.Count) continue;
                 string template = Path.GetFileNameWithoutExtension(type.Shaders[si].Shader);
+                bool closes = template is "ambient_body" or "emissive_headlight";
+                bool inWindow = window && !closes && template != "ambient_shadow" && !TemplateSetsBasecolor(template);
+                if (closes) window = false;
+                if (textures[k] is not { } tex) continue;
                 var first = TemplateFirstPass(template);
-                if (first.Program != "cpv_distort_vtx_dc" || TemplateStatesOf(template) is { MultiPass: true }) continue;
+                if (first.Program != "cpv_distort_vtx_dc" || TemplateStatesOf(template) is { MultiPass: true })
+                {
+                    if (inWindow) warnings.Add($"{meshPath}: material {k} ({template}) is drawn before the body at base alpha 0, not ported (GU-125)");
+                    continue;
+                }
                 bool body = baseColor.Contains(tex);
-                string key = body ? tex : tex + "#vu15";
+                string key = body ? tex : tex + (inWindow ? "#vu15#prebody" : "#vu15");
                 if (!body && !_slotTextures.ContainsKey(key) && LoadTexture(tex) is { } t) _slotTextures[key] = t;
                 textures[k] = key;
                 program15[key] = Program15Scale(first, body);
+                if (inWindow && !body) preBody.Add(key);
             }
             // Materials whose template draws opaquely (TemplateStates.IsOpaque) get their own Opaque part; the rest
             // keep the default pass, split by their template's first-pass render states (exported as
@@ -365,9 +388,11 @@ public sealed class ModelLoader
             if (passes.All(p => p is null) && states.Select((_, k) => Signature(k)).Distinct().Count() == 1)
                 parts.Add(new ModelPart(meshPath, mesh, transform, textures, States: states.FirstOrDefault()));
             else
-                foreach (var g in Enumerable.Range(0, mesh.Materials.Count).GroupBy(Signature))
+                // One part per run of materials with one signature, so the parts keep the `.mesh` draw order (GU-125:
+                // `va_civic_sh`'s second brake block draws after its body, not with the first before it).
+                foreach (var g in SignatureRuns(mesh.Materials.Count, Signature))
                     parts.Add(new ModelPart(meshPath, new Mesh { Vertices = mesh.Vertices, Materials = g.Select(k => mesh.Materials[k]).ToList() },
-                        transform, g.Select(k => textures[k]).ToList(), passes[g.First()], States: states[g.First()]));
+                        transform, g.Select(k => textures[k]).ToList(), passes[g[0]], States: states[g[0]]));
         }
         // The `glow_*` bone tags (the traffic models' lamps, FUN_0021F98C), as locators at the bones' rest transforms; a
         // bone whose name ends in a one-letter suffix (`coplight0_r`) also goes out as `<tag>_<letter>` (the colour test
@@ -384,8 +409,46 @@ public sealed class ModelLoader
                 if (name.Length >= 2 && name[^2] == '_' && char.IsLetter(name[^1])) glows[tag + name[^2..]] = m;
             }
         }
-        return new Model(typePath, type, level.Name, parts, warnings) { Exhausts = glows, BaseColor = baseColor, Program15 = program15 };
+        return new Model(typePath, type, level.Name, parts, warnings) { Exhausts = glows, BaseColor = baseColor, Program15 = program15, PreBody = preBody };
     }
+
+    /// <summary>Material indices 0..count − 1 split into runs of consecutive indices with the same signature, in order.</summary>
+    public static List<List<int>> SignatureRuns(int count, Func<int, string> signature)
+    {
+        var runs = new List<List<int>>();
+        for (int k = 0; k < count; k++)
+        {
+            if (runs.Count == 0 || signature(runs[^1][0]) != signature(k)) runs.Add([]);
+            runs[^1].Add(k);
+        }
+        return runs;
+    }
+
+    /// <summary>Whether a template's first pass has a `basecolor` line of its own (its draw replays and restores it,
+    /// so it does not see the renderer's base colour; models.md "Material render states").</summary>
+    private bool TemplateSetsBasecolor(string template)
+    {
+        string name = template.EndsWith(".shadert", StringComparison.OrdinalIgnoreCase) ? template : template + ".shadert";
+        if (_templateBasecolor.TryGetValue(name, out bool set)) return set;
+        set = false;
+        if (Exists("shaderlib/" + name))
+        {
+            bool ps2 = false;
+            foreach (var raw in System.Text.Encoding.Latin1.GetString(ReadFile("shaderlib/" + name)).Split((char)10))
+            {
+                var line = raw.Trim();
+                var w = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+                if (line.StartsWith("#if PS2", StringComparison.Ordinal)) ps2 = true;
+                else if (line.StartsWith("#else", StringComparison.Ordinal) || line.StartsWith("#endif", StringComparison.Ordinal)) ps2 = false;
+                else if (!ps2 || w.Length == 0 || line.StartsWith(';')) continue;
+                else if (w[0] == "nextpass") break;
+                else if (w[0] == "basecolor") { set = true; break; }
+            }
+        }
+        return _templateBasecolor[name] = set;
+    }
+
+    private readonly Dictionary<string, bool> _templateBasecolor = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>GU-125: mem 42 of a program-15 `.type` pass in PS2 units (1 = 0x80), before the instance colour: the
     /// state replay FUN_002AD1D8 makes it basecolor × the instance colour (a neutral 0x80FFFFFF side takes the other as

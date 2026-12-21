@@ -2908,13 +2908,30 @@ values below are interim placeholders that keep the engine runnable; each must b
         material, before the body, in `va_civic_sh`, `va_cop_a`, `va_cop_s`, `va_explorer_sh`, `va_lifeguard_s` and
         `va_taxi_a` / `_d` / `_s`; `va_civic_sh`'s second brake block comes after the body. On the PS2 that block
         blends with As = 0 under ALWAYS with z write: it writes depth only, and the body drawn after it fails the z
-        test there. Still the interim: the port has no per-instance state for one car's primitives. Porting it needs
-        the exporter to split a shell's brake block before the body from one after it (`va_civic_sh`'s two blocks
-        are two primitives of one material, nothing telling them apart), a per-instance flag for the one window
-        car (its instance colour is taken by the body and ignored by the other materials, flags bits 8 / 9), and the
-        car's materials drawn in its own order
-        (the port draws each pass's instances together, the lenses' `Pass::TypeBlendAlways` before `Pass::BaseColor`),
-        so it is left as described. Evaluated 2026-12-21.)
+        test there. Evaluated 2026-12-21.)
+        (Resolved 2026-12-21: the pre-body window. (1) The exporter walks a `.type` model's parts and materials in the
+        draw order above and gives a program-15 material drawn before the first `ambient_body` / `emissive_headlight`
+        with no `basecolor` line its own key (`#vu15#prebody`, `Model.PreBody`, `extras.mc3.preBody`); a mesh is split
+        into parts by runs of consecutive materials of one signature instead of by grouping, so `va_civic_sh`'s
+        shell is three parts (pre-body brake block; body and undercarriage; second brake block) in `.mesh` order. Of
+        the 42 `va_*` models exactly the eight above get one such key, and no other in-window material occurs (no
+        warning). (2) The window car is picked each frame (`traffic::pre_body_car`): the drawn car with the latest
+        list stamp, unless a loose part of a car before it in the list was drawn (each drawn part's draw writes
+        0x80FFFFFF to the basecolor slot 0x70000098 at 0x22C7C4, after 0x22C568). `Renderer::set_pre_body` marks its
+        nodes, and the draw binds an alternative group with mem 42 alpha 0 (`pre_body_params`) for those slots of a
+        `pre_body` material. No new instance attribute (locations 14 / 15 are the AA1 edges'). (3) Within a pass-0x20
+        model the batches already draw in primitive order whatever their pass (`GpuModel::ordered`), so the window car's
+        depth-only block is drawn before its body and before its model's other cars; the PS2 draws it before every
+        car, the port after the traffic models drawn before its model (the cross-model interim below). Unit tests
+        `Signature_runs_keep_the_mesh_order`, `Traffic_pre_body_window_is_the_first_brake_block` (local data),
+        `program_15_type_materials_carry_their_mem_42`, `pre_body_window_draws_at_mem_42_alpha_0`,
+        `pre_body_window_is_the_first_drawn_car_unless_a_part_drew_before_it`. 18 of the 42 `va_*` models re-exported
+        into out/engine (the mesh-order parts; local data). Goldens pass; against the previous build and export only
+        `atlanta_drive_4s` differs, 14 px: 3 px (1 over 24) at x 984..987, y 366..367 from the mesh-order parts (old
+        engine with the new export), and 11 px (all over 24, up to 146) at x 1061..1073, y 362..364, where the
+        rightmost car ahead, the window car, loses its red lens texels: the body fails the z test there and what
+        was drawn behind it shows through, as on the GS. Repeatable on a second run. Not compared with a running PS2
+        game.)
         (Resolved 2026-12-21: the program-15 colour, a gap found the same day. VU program 15 (vu1.md "Colour and alpha,
         exactly", vu15.dis 0xB0..0xF7) writes ftoi0(min(S, 1) × mem 42) with alpha ftoi0(mem 42.w): S.w = 1 from mem
         31.w, and the +128 quad is only the bone weights. The port drew the traffic's three program-15 templates

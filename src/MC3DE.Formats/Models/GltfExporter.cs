@@ -230,6 +230,8 @@ public static class GltfExporter
             {
                 if (mat["extras"]?["mc3"] is not JsonObject vuMc3) mat["extras"] = new JsonObject { ["mc3"] = vuMc3 = new JsonObject() };
                 vuMc3["vu15"] = new JsonArray(vu15.X, vu15.Y, vu15.Z, vu15.W);
+                // GU-125: drawn before the body, at mem 42 alpha 0 on the first car the traffic draw draws.
+                if (model.PreBody.Contains(key)) vuMc3["preBody"] = true;
             }
             // Car paint (carpaint.shadert): the engine lays the car's vinyl (`__decal__`, pass 2) over it.
             if (key == "colour:carpaint")

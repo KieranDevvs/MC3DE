@@ -168,6 +168,14 @@ struct MaterialParams {
 /// A rider material's parameters (flags bit 27; `rider::shade`, scene.wgsl `rider_fold`): base_color = pass 1's mem 42,
 /// tint = mem 53, scale = the detail map's UV scale, slide / glow.x = pass 2's mem 42 rgb, glow.y its alpha byte (pass
 /// 1's for a single pass), texgen = (texture-matrix scale, mode, fov-scaled, 0).
+/// GU-125: a program-15 material's parameters under the traffic begin's basecolor 0x00FFFFFF, i.e. before the first
+/// drawn car's body: mem 42 alpha 0 (tint.w, which scene.wgsl takes as the program's alpha × the instance colour's).
+/// Under the material's normal blend (Cs − Cd)·0 + Cd and `alphafunc always` with z write the texels then write only
+/// depth and frame alpha 0, as on the GS (models.md "Material render states").
+fn pre_body_params(params: MaterialParams) -> MaterialParams {
+    MaterialParams { tint: [params.tint[0], params.tint[1], params.tint[2], 0.0], ..params }
+}
+
 fn rider_params(sh: &rider::RiderShade, flags: u32) -> MaterialParams {
     let byte = if sh.blend == rider::Blend::None { (sh.first[3] * 128.0).round() } else { sh.second_alpha_byte };
     MaterialParams {
@@ -567,6 +575,12 @@ struct GpuModel {
     carbon_params: Vec<(wgpu::Buffer, bool)>,
     /// Per material: its thumbnail variants (PS2 look only), or None.
     thumbs: Vec<Option<ThumbVariants>>,
+    /// Per `Material::pre_body` material: its bind groups at mem 42 alpha 0 (GU-125), by thumbnail state (none, base,
+    /// layer, both; the thumbnail ones when it has them), for the `pre_body_slots` instances.
+    pre_body_groups: Vec<Option<[Option<wgpu::BindGroup>; 4]>>,
+    /// Per buffer slot: whether the instance draws its `pre_body` materials at mem 42 alpha 0 (`set_pre_body`; the
+    /// traffic's first drawn car), or None for none.
+    pre_body_slots: Option<Vec<bool>>,
     /// Per buffer slot: the instance's draw bounding sphere (world centre, radius), when exported.
     spheres: Vec<Option<glam::Vec4>>,
     /// The thumbnails' textures, kept alive with the model.
@@ -655,6 +669,7 @@ impl ModelBuilder {
         let mut trim_params = Vec::new();
         let mut carbon_buffers = Vec::new();
         let mut thumbs = Vec::new();
+        let mut pre_body_groups = Vec::new();
         let material_groups = scene
             .materials
             .iter()
@@ -807,7 +822,7 @@ impl ModelBuilder {
                 if m.is_trim() { trim_params.push(buffer.clone()); }
                 let base_view = base.and_then(|i| views.get(i)).unwrap_or(&self.white);
                 let layer_view = layer.and_then(|i| views.get(i)).unwrap_or(&self.white);
-                let group = |base_view: &wgpu::TextureView, layer_view: &wgpu::TextureView| {
+                let group_of = |buffer: &wgpu::Buffer, base_view: &wgpu::TextureView, layer_view: &wgpu::TextureView| {
                     device.create_bind_group(&wgpu::BindGroupDescriptor {
                         label: None,
                         layout: &self.material_layout,
@@ -819,6 +834,7 @@ impl ModelBuilder {
                         ],
                     })
                 };
+                let group = |base_view: &wgpu::TextureView, layer_view: &wgpu::TextureView| group_of(&buffer, base_view, layer_view);
                 let thumb_of = |t: Option<usize>| t.and_then(|i| Some((thumb_views.get(i)?.as_ref()?, scene.textures[i].level_count as u32)));
                 let (base_thumb, layer_thumb) = (thumb_of(base), thumb_of(layer));
                 thumbs.push((base_thumb.is_some() || layer_thumb.is_some()).then(|| ThumbVariants {
@@ -828,6 +844,21 @@ impl ModelBuilder {
                         layer_thumb.map(|(l, _)| group(base_view, l)),
                         base_thumb.zip(layer_thumb).map(|((b, _), (l, _))| group(b, l)),
                     ],
+                }));
+                // GU-125: the pre-body block of the first car the traffic draw draws sees the begin's basecolor
+                // 0x00FFFFFF: mem 42 alpha 0 (scene.wgsl's program-15 alpha = tint.w × the instance's).
+                pre_body_groups.push(m.pre_body.then(|| {
+                    let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                        label: Some("material params (pre-body window)"),
+                        contents: bytemuck::bytes_of(&pre_body_params(params)),
+                        usage: wgpu::BufferUsages::UNIFORM,
+                    });
+                    [
+                        Some(group_of(&buffer, base_view, layer_view)),
+                        base_thumb.map(|(b, _)| group_of(&buffer, b, layer_view)),
+                        layer_thumb.map(|(l, _)| group_of(&buffer, base_view, l)),
+                        base_thumb.zip(layer_thumb).map(|((b, _), (l, _))| group_of(&buffer, b, l)),
+                    ]
                 }));
                 group(base_view, layer_view)
             })
@@ -956,6 +987,8 @@ impl ModelBuilder {
         BuiltModel(GpuModel {
             material_groups,
             thumbs,
+            pre_body_groups,
+            pre_body_slots: None,
             window_params,
             decal_params,
             wheel_params,
@@ -2920,6 +2953,14 @@ impl Renderer {
         });
     }
 
+    /// GU-125: the instances (indexed like the scene's) that draw their `Material::pre_body` materials at mem 42 alpha 0:
+    /// the nodes of the first car the traffic draw draws (`mc3::traffic::pre_body_car`), whose pre-body brake block
+    /// sees the begin's basecolor 0x00FFFFFF. None: none. Every view takes it (the port gates the traffic once a frame).
+    pub fn set_pre_body(&mut self, model: ModelId, mask: Option<&[bool]>) {
+        let m = &mut self.models[model.0];
+        m.pre_body_slots = mask.map(|k| m.order.iter().map(|&i| k.get(i).copied().unwrap_or(false)).collect());
+    }
+
     /// The instances (indexed like the scene's) the car environment map draws, FUN_00563C58's queue; None: none.
     pub fn set_env_mask(&mut self, model: ModelId, mask: Option<&[bool]>) {
         let m = &mut self.models[model.0];
@@ -3488,6 +3529,9 @@ impl Renderer {
                         pass.set_vertex_buffer(0, prim.vertices.slice(..));
                         pass.set_index_buffer(prim.indices.slice(..), wgpu::IndexFormat::Uint32);
                         let thumb = model.thumbs.get(prim.material).and_then(|t| t.as_ref());
+                        // GU-125: the window car's slots of a pre-body material draw with its alpha-0 groups.
+                        let pre_body = model.pre_body_groups.get(prim.material).and_then(|g| g.as_ref()).zip(model.pre_body_slots.as_deref())
+                            .filter(|(_, k)| slots.clone().any(|s| k[s as usize]));
                         let resolved = pipelines.iter().map(|&pipeline| {
                             let pipeline = if batch.cull { p.culled(pipeline) } else { pipeline };
                             if batch.rgb_only { p.rgb_only(pipeline) } else { pipeline }
@@ -3510,19 +3554,21 @@ impl Renderer {
                                 Some(e) => pass.draw(0..e.count, range),
                                 None => pass.draw_indexed(0..prim.index_count, 0, range),
                             };
-                            if thumb.is_none() && mask.is_none() {
+                            if thumb.is_none() && mask.is_none() && pre_body.is_none() {
                                 pass.set_bind_group(1, &model.material_groups[prim.material], &[]);
                                 draw(pass, slots.clone());
                                 continue;
                             }
                             // GU-111: per object, the draw level from its sphere picks each texture's thumbnail; runs
                             // of drawn instances in the same state share a draw.
+                            // Bits 0 / 1: the base / layer thumbnail; bit 2: the pre-body window (GU-125).
                             let state = |slot: u32| {
-                                let Some(thumb) = thumb else { return 0 };
+                                let window = (pre_body.is_some_and(|(_, k)| k[slot as usize]) as usize) << 2;
+                                let Some(thumb) = thumb else { return window };
                                 let level = model.spheres.get(slot as usize).copied().flatten().map_or(0, |s| {
                                     draw_level((s.truncate() - frame.camera_pos).length() - s.w)
                                 });
-                                (thumb.levels[0] < level) as usize | ((thumb.levels[1] < level) as usize) << 1
+                                window | (thumb.levels[0] < level) as usize | ((thumb.levels[1] < level) as usize) << 1
                             };
                             let mut start = slots.start;
                             while start < slots.end {
@@ -3535,7 +3581,10 @@ impl Renderer {
                                 while end < slots.end && on(end) && state(end) == s {
                                     end += 1;
                                 }
-                                let group = thumb.filter(|_| s != 0).and_then(|t| t.groups[s - 1].as_ref());
+                                let group = match pre_body.filter(|_| s & 4 != 0) {
+                                    Some((g, _)) => g[s & 3].as_ref().or(g[0].as_ref()),
+                                    None => thumb.filter(|_| s != 0).and_then(|t| t.groups[s - 1].as_ref()),
+                                };
                                 pass.set_bind_group(1, group.unwrap_or(&model.material_groups[prim.material]), &[]);
                                 draw(pass, start..end);
                                 start = end;
@@ -4276,7 +4325,7 @@ mod mip_tests {
             name: "m".into(), base: None, base_color: [1.0; 4],
             layer: Layer::Rig { scale: [1.0; 4], morph: false, texgen: None, tinted: false, opaque: false, extra },
             uv_scroll: [0.0; 2], tex_matrix: None, slot: None, states: Vec::new(), pass: None, pass_after_carpaint: None, sweep: None, cull: false,
-            rim, rim_insert: false, brake: None, rider: None, vu15: None,
+            rim, rim_insert: false, brake: None, rider: None, vu15: None, pre_body: false,
         };
         let masked = |lit| RigPasses::Masked { texgen: [0.0; 4], specular: false, lit, overlay: false };
         let window = m(RigPasses::Window { params: [0.0; 4] }, false);
@@ -4685,5 +4734,20 @@ mod draw_level_tests {
         let p = super::rider_params(&crate::rider::stealth(super::Distort::CLOAK.second), super::STEALTH_FLAGS);
         assert_eq!((p.tint, p.texgen, p._pad[3]), ([0.4, 0.0, 0.2, 1.0], [0.5, 0.0, 0.0, 0.0], 128.0));
         assert_eq!(p.flags & (1 << 28 | 1 << 29 | 1 << 30 | 1 << 31), 1 << 28 | 1 << 29);
+    }
+}
+
+#[cfg(test)]
+mod pre_body_tests {
+    use super::*;
+
+    #[test]
+    fn pre_body_window_draws_at_mem_42_alpha_0() {
+        // GU-125: the first drawn car's pre-body brake block under the begin's basecolor 0x00FFFFFF: only mem 42.w
+        // changes (rgb 0xFF either way), so the program-15 alpha is 0 and the normal blend leaves Cd.
+        let p = MaterialParams { tint: [1.0, 1.0, 1.0, 1.0], flags: 1 | 1 << 2 | 1 << 9, ..Zeroable::zeroed() };
+        let w = pre_body_params(p);
+        assert_eq!(w.tint, [1.0, 1.0, 1.0, 0.0]);
+        assert_eq!((w.flags, w.kind, w.base_color, w.texgen), (p.flags, p.kind, p.base_color, p.texgen));
     }
 }

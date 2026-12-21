@@ -735,7 +735,11 @@ renderer's basecolor, 0x80FFFFFF after the first car's body (models.md "Material
 (`Model.Program15`, `extras.mc3.vu15` = mem 42 in PS2 units before the instance colour; non-body ones get their own
 `#vu15` key, since `emissive_headlight` shares the shells' texture), the engine drops the vertex colour and draws
 ftoi0(min(rig, 1) × tint × instance colour) through the GS modulate (scene.wgsl flags bit 2, `lighting::program15_bytes`),
-and each drawn traffic car takes its own rig +0x1A0 as its instance rig (`CityTraffic::instance_rigs`).
+and each drawn traffic car takes its own rig +0x1A0 as its instance rig (`CityTraffic::instance_rigs`). The brake
+lens block drawn before the body of the first car the traffic draws sees the begin's basecolor 0x00FFFFFF instead:
+mem 42 = (128, 128, 128, 0), alpha ftoi0(0) = 0 for every texel (GS (At · 0) >> 7 = 0). Ported the same day: the
+exporter keys it `#vu15#prebody` (`extras.mc3.preBody`) and the engine draws that one car's copy with tint.w = 0
+(`pre_body_params`), the rest as above (models.md "Material render states", GU-125).
 
 Programs 6 (`noise_cn_lighttexgen_dc`: `chrome`, `aa_trim`, `brake_caliper`, …), 7 (`noise_cn_pointlight_dc`:
 `colored_glass`, `licenseplate`, the coplight passes, …) and 8 (`noise_pointlight_dc`) have the identical vertex loop

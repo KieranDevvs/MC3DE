@@ -123,8 +123,22 @@ save's DMA list, vu1.md "Blend").
   (`va_civic_sh`'s second brake block, after the body, is not in the window). A mesh's materials draw in their
   `.mesh` order (FUN_002A8F50 builds the shader list in that order; FUN_002A98C8 walks it), and the sub-meshes in
   the `lodgroup` order (FUN_002A7EF8). Over the begin's ALWAYS test with z write, that block blends with As = 0. It
-  writes depth and no colour, so the body drawn after it fails the z test there. Not ported: the engine has no
-  per-instance, per-primitive state for it (GU-125).
+  writes depth and no colour, so the body drawn after it fails the z test there. The per-part restores confirm the
+  loose parts' end of it: for each drawn part (record view byte clear, 0x22C530) 0x22C568 writes 0x80FFFFFF to
+  0x70000080 and, after the part's model draw (0x22C7B4), 0x22C7C4 writes it to 0x70000098, where 0x22C610 put the
+  part's base colour (its ((a · 255) + 1) >> 1 alpha), so the basecolor slot.
+  **Ported 2026-12-21 (GU-125).** The exporter walks each `.type` model's parts and materials in that draw order and
+  gives a program-15 material drawn before the first `ambient_body` / `emissive_headlight` with no `basecolor` line of
+  its own a key of its own (`#vu15#prebody`, `Model.PreBody`, `extras.mc3.preBody`; the drop shadow, pass 0x10, is left
+  out); a non-program-15 one would be a warning, and none occurs. It also splits a mesh into parts by runs of
+  consecutive materials of one signature, not by grouping, so the parts keep the `.mesh` order (`va_civic_sh`'s second
+  brake block now draws after its body and undercarriage). The engine picks the window car each frame
+  (`traffic::pre_body_car`: the drawn car with the latest list stamp, unless a loose part of a car before it in the list
+  was drawn) and draws that car's slots of a `pre_body` material with mem 42 alpha 0 (`Renderer::set_pre_body`, an
+  alternative bind group with tint.w = 0): under the template's normal blend, ALWAYS and z write the texels write only
+  depth and frame alpha 0, as on the GS. Within a model the port draws a batch for all instances before the next
+  batch, and the models one after another, so that car's depth-only block is drawn before its own body and before the
+  other cars of its model, but after the traffic models drawn before its model (the cross-model order interim, GU-125).
 - **Trains** (slot 6, FUN_0022FF80, mask 0x20): the defaults; the begin FUN_0022FFD8 and the car draw FUN_00213DD0 set
   only the lighting.
 

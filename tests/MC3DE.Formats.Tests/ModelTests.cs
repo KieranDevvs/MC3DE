@@ -102,13 +102,13 @@ public class ModelTests(ITestOutputHelper output)
     [GameFact]
     public void Traffic_program_15_materials_are_marked()
     {
-        // GU-125: `ambient_body`, `ambient_emissive_brakelight` and `lit_textured_damage_noHDR` run program 15; the
-        // shells' `emissive_headlight` (program 10) on the same texture keeps its own key.
+        // GU-125: `ambient_body`, `ambient_emissive_brakelight` (here its pre-body block) and `lit_textured_damage_noHDR`
+        // run program 15; the shells' `emissive_headlight` (program 10) on the same texture keeps its own key.
         using var a = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
         var loader = new ModelLoader(a);
         var m = loader.Load("vehicle/va_cop_a/va_cop_a.type");
         Assert.Equal(
-            ["vehicle/va_cop_a/texture/va_cop_a.tex#ambient_body", "vehicle/va_cop_a/texture/va_cop_a.tex#vu15", "vehicle/va_cop_a/texture/va_undercar_1.tex#vu15"],
+            ["vehicle/va_cop_a/texture/va_cop_a.tex#ambient_body", "vehicle/va_cop_a/texture/va_cop_a.tex#vu15#prebody", "vehicle/va_cop_a/texture/va_undercar_1.tex#vu15"],
             m.Program15.Keys.Order(StringComparer.Ordinal).ToArray());
         Assert.Equal(new System.Numerics.Vector4(1, 1, 1, 0), m.Program15["vehicle/va_cop_a/texture/va_undercar_1.tex#vu15"]);
         Assert.Contains(m.Parts, p => p.MaterialTextures.Contains("vehicle/va_cop_a/texture/va_cop_a.tex"));
@@ -118,5 +118,41 @@ public class ModelTests(ITestOutputHelper output)
             var model = loader.Load(t);
             Assert.Equal(model.BaseColor.Count, model.Program15.Keys.Count(k => k.EndsWith("#ambient_body", StringComparison.Ordinal)));
         }
+    }
+
+    [Fact]
+    public void Signature_runs_keep_the_mesh_order()
+    {
+        // GU-125: a .type mesh's materials draw in `.mesh` order, so parts split by signature keep their runs in order.
+        string[] sig = ["blend", "opaque", "opaque", "blend"];
+        var runs = ModelLoader.SignatureRuns(sig.Length, k => sig[k]);
+        Assert.Equal([[0], [1, 2], [3]], runs);
+        Assert.Empty(ModelLoader.SignatureRuns(0, _ => ""));
+    }
+
+    [Fact]
+    public void Traffic_pre_body_window_is_the_first_brake_block()
+    {
+        // GU-125: only `ambient_emissive_brakelight` is drawn before a shell's first `ambient_body` / `emissive_headlight`
+        // without a basecolor of its own, on eight shells; `va_civic_sh`'s second block (after the body) is not.
+        using var a = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        var loader = new ModelLoader(a);
+        var found = new Dictionary<string, string[]>();
+        foreach (var t in a.Entries.Select(e => e.Name.ToLowerInvariant()).Where(n => n.StartsWith("vehicle/va_") && n.EndsWith(".type")).Distinct())
+        {
+            var model = loader.Load(t);
+            Assert.DoesNotContain(model.Warnings, w => w.Contains("GU-125"));
+            if (model.PreBody.Count > 0) found[t.Split('/')[1]] = model.PreBody.ToArray();
+            Assert.All(model.PreBody, k => Assert.True(model.Program15.ContainsKey(k)));
+        }
+        Assert.Equal(["va_civic_sh", "va_cop_a", "va_cop_s", "va_explorer_sh", "va_lifeguard_s", "va_taxi_a", "va_taxi_d", "va_taxi_s"],
+            found.Keys.Order(StringComparer.Ordinal).ToArray());
+        Assert.All(found.Values, keys => Assert.Single(keys));
+        var civic = loader.Load("vehicle/va_civic_sh/va_civic_sh.type");
+        output.WriteLine(string.Join(" | ", civic.Parts.Select(p => string.Join(",", p.MaterialTextures))));
+        const string tex = "vehicle/va_civic_sh/texture/";
+        var shell = civic.Parts.Where(p => p.MeshPath.EndsWith("vroot_civic_sh_LOD_Body_H.mesh")).Select(p => p.MaterialTextures.ToArray()).ToArray();
+        Assert.Equal([[tex + "va_civic_share.tex#vu15#prebody"], [tex + "va_civic_share.tex#ambient_body", tex + "va_undercar_1.tex#vu15"], [tex + "va_civic_share.tex#vu15"]], shell);
+        Assert.Equal(civic.Program15[tex + "va_civic_share.tex#vu15"], civic.Program15[tex + "va_civic_share.tex#vu15#prebody"]);
     }
 }

@@ -575,6 +575,20 @@ pub struct PartDraw {
     pub centre: Vec3,
     pub radius: f32,
     pub distance: f32,
+    /// The car's place in the traffic renderer's list (`list_stamp`, latest started first; GU-125).
+    pub added: u64,
+}
+
+/// GU-125: the car whose pre-body materials see the traffic begin's basecolor 0x00FFFFFF, mem 42 alpha 0
+/// (`Material::pre_body`): the first car in the renderer's list (FUN_0024A668, latest started first) whose view byte
+/// is clear, i.e. that FUN_0022AEC8 draws. `drawn`: (list stamp, model, car in `instance_cars` order) of the cars
+/// drawn; `parts`: the list stamps of the cars a loose part is drawn for. A loose part's draw writes basecolor
+/// 0x80FFFFFF (0x22C568), even for a culled car's thrown part, so a part of a car before that one in the list leaves
+/// no window; the car's own parts draw after its body. The window also ends at the car's first `ambient_body` or
+/// `emissive_headlight`, which the exporter's `preBody` marking accounts for (models.md "Material render states").
+pub fn pre_body_car(drawn: &[(u64, usize, usize)], parts: &[u64]) -> Option<(usize, usize)> {
+    let &(stamp, model, car) = drawn.iter().max_by_key(|d| d.0)?;
+    (!parts.iter().any(|&p| p > stamp)).then_some((model, car))
 }
 
 /// A chunk burst a struck car throws in its physical tick (FUN_00228758 → FUN_001BF9F8).
@@ -3058,7 +3072,7 @@ impl CityTraffic {
                     let Some(rec) = c.parts.get(i).copied().flatten() else { continue };
                     let rec = self.parts.records[rec as usize];
                     let (matrix, centre, radius) = if rec.detached { (rec.matrix, rec.matrix.w_axis.truncate(), 2.0) } else { (car * rec.matrix, p, r) };
-                    out.push(PartDraw { model: crate::traffic_parts::MODELS[chunk.1.min(3)], matrix, colour, rig, centre, radius, distance: d });
+                    out.push(PartDraw { model: crate::traffic_parts::MODELS[chunk.1.min(3)], matrix, colour, rig, centre, radius, distance: d, added: c.added });
                 }
             }
         }
@@ -3561,6 +3575,18 @@ fn basis(dir: Vec3, origin: Vec3) -> Mat4 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pre_body_window_is_the_first_drawn_car_unless_a_part_drew_before_it() {
+        // GU-125: latest started first; a loose part of a car before it in the list closes the window.
+        let drawn = [(3, 0, 1), (7, 2, 0), (5, 1, 4)];
+        assert_eq!(super::pre_body_car(&drawn, &[]), Some((2, 0)));
+        // Its own parts (and those of cars after it) draw after its body.
+        assert_eq!(super::pre_body_car(&drawn, &[7, 5, 3]), Some((2, 0)));
+        // A thrown part of a culled car started later (before it in the list).
+        assert_eq!(super::pre_body_car(&drawn, &[9]), None);
+        assert_eq!(super::pre_body_car(&[], &[]), None);
+    }
 
     #[test]
     fn race_densities() {

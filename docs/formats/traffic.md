@@ -185,9 +185,9 @@ the bodies at about the paint × the texel without the rig, and the brake lenses
 so not at all. Now the exporter marks those materials (`extras.mc3.vu15`), and each drawn car's instances take its rig
 (`CityTraffic::instance_rigs`, at most `mc3_render::OBJECT_RIGS` = 128 object rigs a frame with the opponents', the
 trains' and the loose parts'; past that a car falls back to the frame's car rig). The lens draws as its texel under the
-rig, with the texel's alpha; `lit_textured_damage_noHDR` (the undercarriage) writes frame alpha 0. Still the
-interim: the first drawn car's lenses before its body (models.md "Material render states") draw like every other
-car's, not with As = 0 (GU-125). `ambient_wheel` and `default` (program 1's lit branch) and `ambient_chrome` /
+rig, with the texel's alpha; `lit_textured_damage_noHDR` (the undercarriage) writes frame alpha 0. The first drawn
+car's lens block before its body (models.md "Material render states") draws with As = 0, depth only (ported
+2026-12-21: `#vu15#prebody`, `traffic::pre_body_car`, `Renderer::set_pre_body`; GU-125). `ambient_wheel` and `default` (program 1's lit branch) and `ambient_chrome` /
 `emissive_headlight` / `emissive_taillight` (programs 6 and 10) are not rig-lit in the traffic draw yet either.
 
 **Paint and draw distance (traced 2026-12-13, GU-113 / GU-114).** `ambient_body` is shader class 0x2E: its
