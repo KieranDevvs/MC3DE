@@ -185,7 +185,8 @@ pub struct React {
 
 impl Default for React {
     fn default() -> React {
-        React { alert: 1, pick: 0, state: 5, kind: 5, slots: [NONE; 4], done: true, frozen: false, heading: None, back: None, fence: false, ground: false, crossing: false, hurry: false }
+        // FUN_00463888(timer, 1): the last pick +0x10 = −1 (none of 0..3).
+        React { alert: 1, pick: u8::MAX, state: 5, kind: 5, slots: [NONE; 4], done: true, frozen: false, heading: None, back: None, fence: false, ground: false, crossing: false, hurry: false }
     }
 }
 
@@ -329,6 +330,8 @@ fn point(pack: &PedPack, polygon: usize, rand: &mut impl FnMut() -> u32) -> Vec3
 /// A spawned pedestrian (a 0x1A0-byte instance).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ped {
+    /// The pool instance (root +0x60's first array, 0x1A0 bytes each): its index orders the instances' addresses.
+    pub instance: usize,
     /// +0x114; the matrix +0xF0 is the identity at spawn (FUN_0045F990).
     pub position: Vec3,
     /// The body type (FUN_00469EB8's round robin) and its look (+0x199, the type's counter).
@@ -499,8 +502,38 @@ impl Range {
     }
 }
 
+/// What a pool instance keeps from its last life (FUN_0045F538's start and FUN_0045F720's leave touch none of it;
+/// only the reset FUN_0045F350 does): the timer object +0xE0 (idle mode, perception, time, last pick), the reaction
+/// object +0x168 (state, kind, slots, done), +0x154 bit 1, +0x18D, +0x191, +0x192 and the clip controller's queue
+/// +0x08.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Instance {
+    pub idle: bool,
+    pub timer: f32,
+    pub react: React,
+    pub pending: Option<usize>,
+}
+
+impl Instance {
+    /// FUN_0045F350's: FUN_00463888(timer, 1) and FUN_004638A0(timer, 1) (walk mode, a new time: one draw),
+    /// FUN_00461760 on the reaction object, +0x191 / +0x192 / +0x154 cleared, the clip controller FUN_004634E8.
+    fn reset(rand: &mut impl FnMut() -> u32) -> Instance {
+        Instance { idle: false, timer: idle_time(rand), react: React::default(), pending: None }
+    }
+
+    /// The parts a respawn keeps; the walker's direction, return point and the fence flag start fresh (GU-118).
+    fn keep(p: &Ped) -> Instance {
+        let r = &p.react;
+        let react = React { alert: r.alert, pick: r.pick, state: r.state, kind: r.kind, slots: r.slots, done: r.done, frozen: r.frozen, ground: r.ground, crossing: r.crossing, hurry: r.hurry, ..React::default() };
+        Instance { idle: p.idle, timer: p.timer, react, pending: p.pending }
+    }
+}
+
 pub struct Peds {
     pub pack: PedPack,
+    /// The pool's instances and its free list (+0x10, a stack: FUN_00465AF8 takes the last, FUN_00465BE8 appends).
+    pub pool: Vec<Instance>,
+    pub free: Vec<usize>,
     /// The zone walk (zone object +0x04 / +0x06) and the candidate polygons (+0x0C).
     cursor: usize,
     walk_end: usize,
@@ -535,7 +568,10 @@ impl Peds {
         // FUN_00464D18 → FUN_004648C0: the active list emptied and its window reset, the stored total kept.
         let mut slices = Range { total: pack.slice_total as i32, step: pack.slice_step as i32, ..Default::default() };
         slices.reset();
+        let n = pack.pool as usize;
         Peds {
+            pool: vec![Instance { idle: false, timer: 0.0, react: React::default(), pending: None }; n],
+            free: (0..n).collect(),
             cursor: 0,
             walk_end: pack.polygons.len(),
             candidates: Vec::new(),
@@ -564,7 +600,16 @@ impl Peds {
     /// counts zeroed. The look counters (spawner +0x34) and DAT_006194A0 (`fences`) are not touched. FUN_0045EC18's
     /// re-placing does nothing with the shipped packs: the placed instances (root +0x68, count +0x6C) are 0 and root
     /// +0x7C is −1 in every city, so neither loop runs (and FUN_0045EB20's list +0xC0 stays empty).
-    pub fn reset(&mut self) {
+    /// FUN_00465868: every instance of the pool reset in order (FUN_0045F350(inst, 0), one draw each) and pushed back
+    /// on the free list, so the first taken is the last instance. Run by the reset and by the session start
+    /// (FUN_001A3AA8 → FUN_0045E7C8, 0x1A3BDC).
+    pub fn reset_pool(&mut self, rand: &mut impl FnMut() -> u32) {
+        self.pool = (0..self.pool.len()).map(|_| Instance::reset(rand)).collect();
+        self.free = (0..self.pool.len()).collect();
+    }
+
+    pub fn reset(&mut self, rand: &mut impl FnMut() -> u32) {
+        self.reset_pool(rand);
         self.type_rr = 0;
         self.spawned = 0;
         self.cursor = 0;
@@ -739,7 +784,8 @@ impl Peds {
         let (own, facing) = (p.position, p.facing);
         let mut member: Option<(Vec3, f32, Vec3, Vec3, bool)> = None;
         let mut min = f32::MAX;
-        let others = peds.iter().enumerate().filter(|&(j, _)| j != i).map(|(j, q)| (q.position, PED_RADIUS, q.velocity, j < i));
+        // The member's grid entry (instance + 4) ≤ the walker's + 4: an instance earlier in the pool array.
+        let others = peds.iter().enumerate().filter(|&(j, _)| j != i).map(|(_, q)| (q.position, PED_RADIUS, q.velocity, q.instance < p.instance));
         for (at, r, v, lower) in others.chain(objects.iter().map(|&(at, r, v)| (at, r, v, false))) {
             let d = at - own;
             if d.y < 3.0 {
@@ -954,6 +1000,11 @@ impl Peds {
             if zones.iter().all(|z| z.outside(2, (p.position.x, p.position.z))) {
                 let p = self.peds.swap_remove(i);
                 Self::leave(&mut self.counts, &p);
+                // FUN_00465BE8: back on the free list, keeping its state.
+                if let Some(slot) = self.pool.get_mut(p.instance) {
+                    *slot = Instance::keep(&p);
+                }
+                self.free.push(p.instance);
                 self.slices.set_total(self.peds.len() as i32);
                 self.slices.window();
             } else {
@@ -966,7 +1017,7 @@ impl Peds {
             self.range.set_total(self.candidates.len() as i32);
             self.range.window();
             let mut cursor = self.range.start;
-            while cursor <= self.range.end && (self.peds.len() as u32) < self.pack.pool {
+            while cursor <= self.range.end && !self.free.is_empty() {
                 let polygon = self.candidates[cursor as usize] as usize;
                 let p = &self.pack.polygons[polygon];
                 if self.spawned < self.limit && p.enabled != 0 && !(1..=3).contains(&p.kind) && self.counts[polygon] < p.cap {
@@ -986,9 +1037,12 @@ impl Peds {
                                 *c = 0;
                             }
                         }
+                        // FUN_00465AF8: the free list's last instance, with what it kept.
+                        let Some(instance) = self.free.pop() else { break };
+                        let kept = self.pool[instance].clone();
                         let slot = if rand() % 101 < 41 { IDLE } else { WALK };
                         // FUN_0045F990 / FUN_0045F708: at the point, facing nothing, home polygon both current and next.
-                        let mut ped = Ped { position, kind: k, look: self.counters.get(k).copied().unwrap_or(0), slot, frame: 0.0, scale: 1.0, polygon: polygon as u16, next: polygon as u16, target: position, facing: Vec3::ZERO, arrive2: ARRIVE2, rate: 1.0, next_rate: 1.0, pending: None, idle: false, timer: 0.0, velocity: Vec3::ZERO, detour: None, react: React::default() };
+                        let mut ped = Ped { instance, position, kind: k, look: self.counters.get(k).copied().unwrap_or(0), slot, frame: 0.0, scale: 1.0, polygon: polygon as u16, next: polygon as u16, target: position, facing: Vec3::ZERO, arrive2: ARRIVE2, rate: 1.0, next_rate: 1.0, pending: kept.pending, idle: kept.idle, timer: kept.timer, velocity: Vec3::ZERO, detour: None, react: kept.react };
                         // FUN_0045F538 → the walker's start FUN_00467850: target = the position, the first steering,
                         // then the facing towards the target.
                         Self::steer(&self.pack, &mut self.counts, &mut ped, true, rand);
@@ -1311,7 +1365,7 @@ mod tests {
         peds.pack.polygons[0].max = 1;
         peds.apply_density(0.0278);
         assert_eq!(peds.pack.polygons[0].cap, 1);
-        peds.reset();
+        peds.reset(&mut || 0);
         assert_eq!(peds.pack.polygons[0].max, -1);
         peds.apply_density(0.0278);
         assert_eq!(peds.pack.polygons[0].cap, 2);
@@ -1374,6 +1428,33 @@ mod tests {
     }
 
     #[test]
+    fn pool_instances_are_taken_last_first_and_keep_their_state() {
+        let mut peds = Peds::new(pack(), 1);
+        let mut lcg = crate::engine_sound::Lcg::new(5);
+        let mut rand = || lcg.next();
+        peds.reset_pool(&mut rand);
+        let n = peds.pool.len();
+        assert!(peds.pool.iter().all(|i| !i.idle && (10.0..=15.0).contains(&i.timer) && i.react.pick == u8::MAX));
+        let frames = |_: usize, _: usize| Some((49usize, true));
+        let zones = [Zone::new(Vec3::new(120.0, 0.0, 100.0), Vec3::Z)];
+        for _ in 0..5 {
+            peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], Vec3::splat(1.0e6), None, &[], &Senses::none(), &mut rand, &frames, &|_, _, _| None);
+        }
+        assert!(!peds.peds.is_empty());
+        // FUN_00465AF8 pops the stack: the first spawned is the last instance.
+        assert_eq!(peds.peds[0].instance, n - 1);
+        assert_eq!(peds.free.len() + peds.peds.len(), n);
+        let first = peds.peds[0].instance;
+        peds.peds[0].react.pick = 2;
+        peds.peds[0].pending = Some(IDLE);
+        // Every view far away: all freed (FUN_00469A90), each instance keeping its state.
+        let far = [Zone::new(Vec3::splat(1.0e5), Vec3::Z)];
+        peds.update(1.0 / 60.0, &far, (0.0, 0.0), &[], Vec3::splat(1.0e6), None, &[], &Senses::none(), &mut rand, &frames, &|_, _, _| None);
+        assert!(peds.peds.is_empty() && peds.free.len() == n);
+        assert_eq!((peds.pool[first].react.pick, peds.pool[first].pending), (2, Some(IDLE)));
+    }
+
+    #[test]
     fn the_race_end_reset_frees_every_pedestrian_and_restarts_the_spawner() {
         let mut peds = Peds::new(pack(), 1);
         let mut lcg = crate::engine_sound::Lcg::new(5);
@@ -1385,7 +1466,8 @@ mod tests {
         }
         assert!(!peds.peds.is_empty() && peds.counts.iter().any(|&c| c != 0));
         let counters = peds.counters.clone();
-        peds.reset();
+        peds.reset(&mut rand);
+        assert_eq!(peds.free, (0..peds.pool.len()).collect::<Vec<_>>());
         assert!(peds.peds.is_empty() && peds.candidates.is_empty() && peds.table.is_empty());
         assert!(peds.counts.iter().all(|&c| c == 0));
         assert_eq!((peds.cursor, peds.walk_end, peds.spawned, peds.type_rr), (0, 16, 0, 0));
@@ -1454,7 +1536,7 @@ mod tests {
     }
 
     fn walker(position: Vec3, target: Vec3) -> Ped {
-        Ped { position, kind: 0, look: 0, slot: WALK, frame: 3.0, scale: 1.2, polygon: 0, next: 1, target, facing: (target - position).normalize(), arrive2: ARRIVE2, rate: 1.2, next_rate: 1.0, pending: None, idle: false, timer: 0.0, velocity: Vec3::ZERO, detour: None, react: React::default() }
+        Ped { instance: 0, position, kind: 0, look: 0, slot: WALK, frame: 3.0, scale: 1.2, polygon: 0, next: 1, target, facing: (target - position).normalize(), arrive2: ARRIVE2, rate: 1.2, next_rate: 1.0, pending: None, idle: false, timer: 0.0, velocity: Vec3::ZERO, detour: None, react: React::default() }
     }
 
     #[test]

@@ -4261,6 +4261,12 @@ impl Game {
         recorder.start_recording(args.players, seed);
         replay::selectors_built(args.players.max(1) as u32);
         game.replay = Some(recorder);
+        // The session start FUN_001A3AA8 resets the pedestrians' pool (0x1A3BDC → FUN_0045E7C8 → FUN_00465868: one
+        // draw per instance on the simulation seed).
+        if let Some(p) = &mut game.peds {
+            let mut lcg = engine_sound::Lcg::default();
+            p.reset_pool(&mut || lcg.next());
+        }
         // The session start FUN_001A3AA8 resets the traffic (trains back at their `.train` positions, claims cleared;
         // here the freshly loaded trains), then FUN_001A3E70 runs the race's vt+0x34 → vt+0x9C reset below.
         // Career free roam has no RaceProgress. Its garage and Movers lines are still live.
@@ -7218,7 +7224,8 @@ impl Game {
     /// the outro's FUN_0045EB20 then empties the placed instances' list +0xC0, empty in every pack.
     fn reset_peds(&mut self) {
         if let Some(p) = &mut self.peds {
-            p.reset();
+            let mut lcg = engine_sound::Lcg::default();
+            p.reset(&mut || lcg.next());
         }
     }
 

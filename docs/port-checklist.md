@@ -2206,18 +2206,19 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-118 Pedestrian interims (F-21; opened 2026-12-13): the engine's pedestrians (`peds`, `load_peds`) spawn,
       despawn and animate as traced (peds.md "Spawning"), with these interim choices:
       - (Ported 2026-12-13, peds.md "Walking".) Walkers walk the mesh in the default reaction state 5 with the
-        walk-mesh behaviour. (The reactions are ported, below.) Still interim there: a spawn starts from the stored instance state (timer mode 1) where the
-        game reuses one of its 50 pool instances, keeping a despawned idler's timer mode (traced 2026-12-20: the start
-        FUN_0045F538 sets the timer object's mode only when instance +0xC0 is 0 and the chosen list entry's +4 is 4:
-        FUN_004638A0(ped +0xE0, 0) writes mode 0 and time 0 and runs FUN_00463DF0; with +0xC0 = 1 it sets bit 0x80 of
-        (+0xD0) +0x44; otherwise the reused instance's mode stays; it also clears +0x158, +0x150, +0x190, sets +0xB8 = 2,
-        +0x160 = −1 and +0x154 bit 3. The port's spawn matches the idle start (entry 4: mode 0, its timer); a walking
-        start keeps, in the game, the mode the reused instance last had, which needs the pool's instance identity); the walker's avoidance FUN_004683F0
+        walk-mesh behaviour. (The reactions are ported, below.) (Resolved 2026-12-21: the pool's instance identity. FUN_00465868 resets the 50 instances in order (FUN_0045F350: one
+        seed draw each for the idle time; the last pick −1) and pushes them on the free list, a stack (FUN_00465AF8 takes
+        the last, FUN_00465BE8 appends), at the session start (0x1A3BDC) and the race-end reset. Neither the start
+        FUN_0045F538 nor the leave FUN_0045F720 touches the timer object, the reaction object +0x168, +0x154 bit 1,
+        +0x18D / +0x191 / +0x192 or the clip queue +0x08, so a reused instance keeps them: `Peds::pool` / `free`,
+        `Instance::keep`. Remaining interim: the walker's direction (`heading`), return point (`back`) and the fence
+        flag start fresh, their storage not traced.) the walker's avoidance FUN_004683F0
         is ported (`Peds::avoid`, peds.md "Avoidance") (resolved 2026-12-13: only for the active list's update window,
         +0x19A, peds.md "Update slices", with the list's append / swap-remove order) with these interims: the obstacle table takes the props in the
         engine's index order (the game keeps the level query's cell-and-list order, FUN_004E6608); a member's "lower
-        address" test (member ≤ own + 4, which skips the facing test for moving members) counts a pedestrian updated
-        earlier as lower and the cars, traffic and trains as higher (heap and pool addresses not modelled); a broken
+        address" test (member ≤ own + 4, which skips the facing test for moving members) compares pedestrians by pool
+        instance (exact since 2026-12-21) and counts the cars, traffic and trains as higher (their heap and pool
+        addresses not modelled); a broken
         prop leaves the stale table (the game keeps the pointer until the next refill); (resolved: a walker idled by a failed
         detour stays idle until a restart, as in the game: FUN_0045FD20 never changes the timer mode, and its only
         walk-clip callers are the reaction slots FUN_00461BC0 (0x461BCC), the reaction end FUN_00461698 (0x4616B8, skipped

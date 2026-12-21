@@ -183,7 +183,16 @@ position, unless its LOD (FUN_004608C8: the squared x / z distance to the camera
 6D9108 = 6400 / 196 / 196, set at 0x461F78; 3 beyond 80 m, 2 beyond 14 m, else 0, so 1 never) is 3, which
 FUN_00460350 does not draw. The drawn LODs 0 and 2 both reach the LOD group as level min(LOD >> 2, count − 1) = 0, which
 FUN_002A7DC0 draws when resident (else the nearest resident level below, then above): the most detailed mesh.
-Interims: GU-118.
+The pool (2026-12-21, `Peds::pool` / `free`): FUN_00465868 resets the 50 instances in order (FUN_0045F350; its
+FUN_00463888(timer, 1) sets the perception 1 and the last pick −1, FUN_004638A0(timer, 1) walk mode and, through
+FUN_00463DF0, a time 10 + 5 · rand / 32768: one seed draw per instance) and pushes each on the free list, a stack:
+FUN_00465AF8 takes the last entry, FUN_00465BE8 appends a freed one (FUN_00466398, called first, is empty). It runs
+at the session start (FUN_001A3AA8 0x1A3BDC → FUN_0045E7C8) and the race-end reset, so the first pedestrian is
+instance 49. The start FUN_0045F538 resets only +0x158, the walker (FUN_00467850: its points, +0x2C..+0x34, +0x48),
++0xB8, the rate +0x15C and the clip (FUN_004633C8 / FUN_004633B0: rates, slot, frame 0; not the queue +0x08), the
+idle timer for an idle start, +0x150, +0x160, +0x190 and +0x154 bit 3; the leave FUN_0045F720 only the grid, the
+walker's polygon and +0x44 bit 0x80. A reused instance therefore keeps its timer object, reaction object, +0x154
+bit 1, +0x18D, +0x191, +0x192 and clip queue. Interims: GU-118.
 
 ### Walking (traced 2026-12-13, X-11)
 
