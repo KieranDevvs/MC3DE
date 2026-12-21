@@ -105,9 +105,16 @@ writer. Recommendation at the end.
    view shows the icon over player 1's car ahead.
 6. ~~Cinematic camera for players 2..n~~ (done 2026-12-20: `Game::local_cinematic`, swapped in by `as_local`;
    checklist X-02's resolved note).
-7. **Pause / results with two players** (untraced detail). Who may pause (any local pad?) and the results /
-   rewards path for player 2: start at the press-start handler FUN_001B2480 (stores the controller index, +0x3DC),
-   the pause request path FUN_001A5278, MenuResults FUN_0035D850's list (+0x15D0 holds the local players first).
+7. ~~Pause / results with two players~~ (done 2026-12-21, one gap left as GU-177). The race manager's start test
+   FUN_003EA310 loops over every local player (FUN_004B7138), reading the newly pressed 0x800 on that player's pad
+   (FUN_004B71D0; a Logitech wheel's button through FUN_00459E50): not paused it calls FUN_003460A0(front end,
+   player) (0x3EAA74, a1 = the loop index s6), which stores the player in the pause object's +0x220 before opening
+   it; paused, start resumes only when +0x21B is set and `(char)+0x220` equals the player. The front end's option
+   screens read the per-profile options of player +0x220 (frontend.md 742 / 803 / 853). Port: `App::toggle_pause_by`
+   (player 1's keyboard / pad 0 and players 2..'s pads), `paused_by`. FUN_001B2480 (session +0x3DC) is the network
+   packet handler FUN_001B2150's, not the local pause. Results: the finish-order list already puts every local
+   player's row in colour 4 and autocross gives player 2 its best-lap finish (gap 8); arcade has no rewards. Open
+   (GU-177): which pad drives the pause menus' cursor (the port uses player 1's controls).
 8. ~~Split-screen autocross~~ (done 2026-12-21). FUN_003F26C8 writes splits and the delta for **each** local player
    (race +0x134C + racer·0x50, racer +0x60); the best splits (+0x12FC) and the target are the race's. The port keeps
    players 2..'s tables in `Autocross::others` and swaps one in (`swap_local`) for that player's split, lap

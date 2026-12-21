@@ -16194,8 +16194,15 @@ impl App {
         }
     }
 
-    /// The pause toggle (PAUSE / start; FUN_0033B2A8).
+    /// The pause toggle (PAUSE / start; FUN_0033B2A8) from player 1.
     fn toggle_pause(&mut self) {
+        self.toggle_pause_by(0);
+    }
+
+    /// The race manager's start test FUN_003EA310 for local player `player` (its pad FUN_004B71D0, newly pressed
+    /// 0x800): not paused, FUN_003460A0(front end, player) opens the pause and records the player (+0x220); paused,
+    /// only that player's start resumes it (`(char)+0x220 == player`).
+    fn toggle_pause_by(&mut self, player: usize) {
         // Start is read by the race manager (FUN_003EA310), not the menus, whose own start event 0xC0000BCC none of
         // these handles.
         if self.results_up() || self.navsys.is_some() {
@@ -16212,7 +16219,7 @@ impl App {
             // FUN_0033B580), as does the replay's list, MenuRaceOver's (FUN_00358BF0 at 0x359644 hands over to it), which
             // only its items close. The race-over menu does not pause the game: its race state 11 fails the test below.
             let over_list = self.pause.as_ref().is_some_and(|p| p.confirm.is_some() || !p.back.is_empty());
-            if self.game.race_lost || self.game.race_over_menu || self.game.replaying || over_list {
+            if self.game.race_lost || self.game.race_over_menu || self.game.replaying || over_list || player != self.paused_by {
                 return;
             }
             self.close_pause();
@@ -16222,6 +16229,9 @@ impl App {
                 return;
             }
             self.open_pause();
+            if self.pause.is_some() {
+                self.paused_by = player;
+            }
         }
     }
 
@@ -19258,6 +19268,11 @@ struct App {
     /// Characters typed while the name keyboard is up (its typed-character path, keyboard::Keyboard::typed).
     typed: Vec<char>,
     menu_prev_pad: u32,
+    /// The local player whose start opened the pause (pause object +0x220, FUN_003460A0's argument): only that
+    /// player's start resumes it (FUN_003EA310).
+    paused_by: usize,
+    /// Players 2..'s pad buttons last frame, for their start presses (M-01).
+    local_prev_pad: Vec<u32>,
     /// The mouse buttons at the last pause update (U-09).
     menu_prev_mouse: u32,
     /// The cursor (window fractions) at the last update, and whether it moved in this one: the menus' hover (U-09)
@@ -19701,6 +19716,21 @@ impl App {
         let pad = self.input.pad_buttons();
         let pressed = (pad ^ self.menu_prev_pad) & pad;
         self.menu_prev_pad = pad;
+        // Players 2..'s start (FUN_003EA310 loops over every local player's pad).
+        let locals = self.game.local_controls.len();
+        self.local_prev_pad.resize(locals, 0);
+        for i in 0..locals {
+            let b = self.input.pad_state_of(i + 1).map_or(0, |p| p.buttons);
+            let start = (b ^ self.local_prev_pad[i]) & b & 0x800 != 0;
+            self.local_prev_pad[i] = b;
+            if start && self.loading.is_none() {
+                let was = self.pause.is_some();
+                self.toggle_pause_by(i + 1);
+                if self.pause.is_some() != was {
+                    return;
+                }
+            }
+        }
         if pressed & 0x800 != 0 && self.loading.is_none() {
             self.toggle_pause();
             if self.pause.is_some() {
@@ -24638,7 +24668,7 @@ fn main() -> Result<()> {
         let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
         controlmap::PadMap::load(&root.join("tune").join("controller").join("pc_controls_mouse.map")).map_err(|e| log::warn!("mouse map: {e:#}")).ok()
     }).flatten();
-    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, !args.hidden, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_wipe: None, movie_wiped: false, boot_over: false, movie_prev_pad: 0, fe_music: false, garage_music: false, quit: false, wheel: 0.0, script_start: Instant::now(), movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, open_garage_movie: false, garage_movie: None, navsys: None, pause_font: None, sub_fonts: None, typed: Vec::new(), menu_prev_pad: 0, menu_prev_mouse: 0, mouse_at: (0.5, 0.5), mouse_moved: false, race_ctrl: None, career: None, career_movie: false, career_session: false, garage_return: None, test_drive: None, career_tokyo: false, session_city: None, replay_paused: false, replay_advance: false, replay_pending: None, replay_idle: 0.0, replay_keys: 0, car_choices: None, control: None, control_waits: Vec::new(), frames: 0, loading: Some(loading), pending_switch: None, args };
+    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, !args.hidden, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_wipe: None, movie_wiped: false, boot_over: false, movie_prev_pad: 0, fe_music: false, garage_music: false, quit: false, wheel: 0.0, script_start: Instant::now(), movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, open_garage_movie: false, garage_movie: None, navsys: None, pause_font: None, sub_fonts: None, typed: Vec::new(), menu_prev_pad: 0, paused_by: 0, local_prev_pad: Vec::new(), menu_prev_mouse: 0, mouse_at: (0.5, 0.5), mouse_moved: false, race_ctrl: None, career: None, career_movie: false, career_session: false, garage_return: None, test_drive: None, career_tokyo: false, session_city: None, replay_paused: false, replay_advance: false, replay_pending: None, replay_idle: 0.0, replay_keys: 0, car_choices: None, control: None, control_waits: Vec::new(), frames: 0, loading: Some(loading), pending_switch: None, args };
     app.open_garage_movie = app.game.garage;
     if let Some(port) = app.args.control {
         app.control = Some(control::listen(port).with_context(|| format!("--control: listen on 127.0.0.1:{port}"))?);
