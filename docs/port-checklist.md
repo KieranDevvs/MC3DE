@@ -1896,7 +1896,11 @@ values below are interim placeholders that keep the engine runnable; each must b
         `extras.mc3.reflected`, and without it nothing is reflected. Verified by the unit test of the lists and by
         the garage goldens, re-stored for it; not compared with a running PS2 game.)
       - Not drawn into it: the garage props (FUN_00563C58 in game state 5: the 0x1D groups of FUN_003925D0, passes 2
-        and 0x20) and the glows (FUN_005641E8 → FUN_00254130, mcGlow's flag-0x40 list). The map's depth is 32-bit
+        and 0x20; traced 2026-12-21: after the city lists, for each group g < 0x1D and each of its FUN_00392600(g)
+        entries k, the object FUN_003925D0(mgr, g, k) (the list at mgr +4, +0x84 + 4g) gets (+0x10 vtable)+0x18 with
+        pass 2, then with 0x20, under the states set for the city objects; that object's class and slot +0x18 are not
+        identified yet: the prop renderer's table 0x62CCD8.. (begin FUN_0038BE98, draw FUN_0038C520, destructor
+        0x38BE10) is held at +0x18 / +0x24, not +0x10) and the glows (FUN_005641E8 → FUN_00254130, mcGlow's flag-0x40 list). The map's depth is 32-bit
         float, the game's 16-bit.
       - (Resolved 2026-12-21: the backdrop repeats, as the port samples it. FUN_00562F68 binds it through the texture
         object (+0x34 → the current-texture slot, vtable +0x2C at 0x5636B4), whose CLAMP_1 FUN_0052BDD0 builds from
