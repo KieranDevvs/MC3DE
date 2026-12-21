@@ -819,9 +819,8 @@ composited. Cutscene race starters draw the same way with their own `decal.pck` 
   `Distort*` parameters: the second set's clip-space scale 0.4 and the Fresnel clamp [0, 0.2] with scale 1. The draw
   setup FUN_003C3A60 with its fourth argument 0 uploads no mem 53 (only the twelve texture quads), so it stays in VU1
   memory for the rider's `rider_stealth.shadert` (class 1, which uploads none either; abilities.md, Stealth).
-- The guard band is not specific to this program: every program whose texgen takes clip.xy or n_c.xy from mem
-  20..23 (6, 7, 9, 10, 13, 14, 17) sees the same quarter. The port's other texgens use its own clip space unscaled
-  (an open question in port-checklist.md GU-103); only `distort_dc` takes the quarter so far.
+- The guard band is not specific to this program: every texgen sees the same quarter ("The guard band in the
+  texgens" below, GU-180).
 - The pack's texture 1 is a texture reference of type 0, an image in the pack (manager 4: vtable 0x627280, name
   pointer +0x78): `noalpha`, the 8 × 8 white mask with alpha 0 (car-definition.md), in every car pack. Under
   modulate2x and the normal blend (Cs − Cd)·As + Cd its pass leaves the colour unchanged.
@@ -838,6 +837,39 @@ composited. Cutscene race starters draw the same way with their own `decal.pck` 
   interpolates it perspective-correct. The colour is the colour-table entry (896 + W) × mem 42, as in program 0.
 - With `city_specular`'s `scales / scalet 0.75` and `slides / slidet 0.5` the matrix (FUN_002AF440) is
   s = 0.75 u + 0.5, t = 0.75 v + 0.5: a scale with its slide set skips the centring (+0.5 − 0.5 · scale).
+
+## The guard band in the texgens (traced 2026-12-21, GU-180)
+
+Every formula in this file of the form `k · clip.xy + n_c.xy` (or `clip.xy / w + n.xy`) is in the PS2's clip space,
+which carries the camera's ×4 guard band: the camera bind FUN_0052E1C0 uploads mem 4..7 = the view-projection × diag(
+camera +0x198, +0x198, 1, 1), +0x198 = 0.25 from the camera constructor (0x530E74; the other +0x198 stores in
+0x51xxxx..0x52xxxx are the camera controllers' tuning fields, camera.md, not DAT_0070E50C), and the viewport mem 8 / 9
+four times the screen (read live for program 21 above). Each program's entry 0x0C..0x21 builds mem 20..23 = mem 4..7
+× the model rows 12..15 with no other factor, and its texgen loop reads clip from mem 20..23 and n_c.xy from the xy
+rows of mem 20..22, so both are a quarter of an unscaled clip space; n_c.w (the Fresnel term) is not. Nothing undoes
+it outside `distort_dc`: the `loi` constants of programs 6, 7, 9..14, 17 are only 16 (the viewport z), 1/128 (the
+normal), 1/255, 127.5, 0.5, 0.2 / 1 (the clip-term scale), −1 / 1 and 0x5F3759DF (point lights); only program 16 has
+±4 (`vudis.py dis … N`, 2026-12-21). mem 53.x scales only the clip term against the normal term, which keeps their ratio
+in both spaces, so no mem 53 value can compensate. The texture matrix mem 16..19 is uploaded by FUN_002AE128 as
+FUN_002AF440 / FUN_002AF178 build it (identity × `scales` / `scalet`, the `slides`, and the rotation), with no factor
+of 4; FUN_003B5F50's lod · (0.35 + 0.65 · (fov − 25) / 40) is 0.59..0.92 in the chase views. So the PS2's texgen
+coordinate is scale · 0.25 · (k · clip.xy + n_c.xy) + slide in an unscaled clip space. Per program:
+
+| Program | Texgen loop | Clip / normal from | Compensation | Port (scene.wgsl) |
+|---|---|---|---|---|
+| 6 `noise_cn_lighttexgen_dc` | 0x160..0x1AD: mem 53.x · clip.xy + n_c.xy | mem 20..23 / 20..22 | none | chrome, `aa_trim`, `aa_chrome`, `exhaust_chrome`, `sprocket` (flags bit 5, `texgen_scale`) |
+| 7 `noise_cn_pointlight_dc` | 0x160..0x1B4, program 6's UVs | the same | none | `masked_chrome` pass 2, `carpaint_novinyl`, `colored_glass`, `rubber`, third brake, `train` pass 2 |
+| 9 `skinned_fresnel` | 0x75..0xBB: mem 53.x · clip.xy + n_c.xy | the same | none | the rider classes (bit 27), the stealth rider |
+| 10 `specular2_dc` | 0x89..0xE9: mem 53.x · clip.xy + n_c.xy | the same | none | `car_window`, the emissive lights |
+| 11 `texgen_fresnel_dc` | 0xD3..0x109, program 7's | the same | none | `default_shiny(_rim)(_no_alpha)` |
+| 12 `carbon_fiber_dc` | 0x89..0xED: 0.2 / mem 53.x · clip.xy + n_c.xy | the same | none | carbon fibre passes 2 and 3 |
+| 13 `carpaint_3pass_dc` | 0xA5..0xD9: EnvScale / 0.2 · clip.xy + n_c.xy | the same | none | carpaint passes 1 and 3 |
+| 14 `city_reflect_ci` | 0x115..0x166: clip.xy / w + n.xy | the same | none | city `texgen reflect` (`reflect_uv`) |
+| 16 `distort_dc` | 0x5E..0xCB: (4u, −4v) | the same | ×4 on the first set only | the cloak (GU-103); its second set has none |
+| 17 `light_texgen_dc` | 0xD3..0x111, program 6's | the same | none | the rims' chrome |
+
+Ported: `scene_vertex` keeps the texgen inputs (`clip_xy`, `clip_n.xy`) in the PS2's space (× `GUARD_BAND` = 0.25),
+so every texgen there is its program's own formula; `vs_cloak` takes the ×4 as the program does.
 
 ## Program 18: the immediate-mode overlay's mesh renderer (traced 2026-12-07)
 

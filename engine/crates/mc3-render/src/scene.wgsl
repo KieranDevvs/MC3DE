@@ -73,7 +73,7 @@ struct VertexOut {
     @location(4) fog: f32,
     @location(5) reflect_uv: vec2<f32>,
     // carpaint_3pass_dc texgen inputs (vu1.md program 13): the vertex's clip x, y (not divided by w) and its
-    // normal through the clip matrix (x, y, w).
+    // normal through the clip matrix (x, y, w), x and y in the PS2's guard-banded clip space (GU-180, scene_vertex).
     @location(6) clip_xy: vec2<f32>,
     @location(7) clip_n: vec3<f32>,
     // `lighting dir` (vu1.md "Lighting"): Σ max(0, −d_k · n) · colour_k + ambient per vertex, clamped ≤ 1 where used
@@ -230,6 +230,9 @@ fn rig_row(r: u32, j: u32) -> vec4<f32> {
     return camera.object_rigs[(r - 1u) * 8u + j];
 }
 
+// The PS2 clip matrix's ×4 guard band (camera +0x198, FUN_0052E1C0; vu1.md "The guard band", GU-180).
+const GUARD_BAND: f32 = 0.25;
+
 fn scene_vertex(v: VertexIn) -> VertexOut {
     let model = mat4x4<f32>(v.m0, v.m1, v.m2, v.m3);
     var out: VertexOut;
@@ -253,14 +256,21 @@ fn scene_vertex(v: VertexIn) -> VertexOut {
     out.uv0 = v.uv0;
     out.uv1 = v.uv1;
     out.normal = (model * vec4<f32>(v.normal, 0.0)).xyz;
+    // GU-180: the texgen inputs in the PS2's clip space. Every VU1 texgen (programs 6, 7, 9..14, 16, 17) reads clip.xy
+    // and the normal's clip xy from mem 20..23 = mem 4..7 × the model, and the camera bind FUN_0052E1C0 uploads mem
+    // 4..7 with its x and y × camera +0x198 = 0.25 (the ×4 guard band; mem 8 / 9, the viewport, are four times the
+    // screen). No texgen has a constant that undoes it (only `distort_dc`'s (4u, −4v)), and the texture matrix
+    // (FUN_002AF440 → FUN_002AE128, mem 16..19) is the scales / slides as built. So clip_xy and clip_n.xy hold a
+    // quarter of the port's clip x, y and every texgen below is its program's own formula; clip_n.z (n_c.w, the
+    // Fresnel term's) is not scaled.
+    let clip_n = camera.view_proj * vec4<f32>(out.normal, 0.0);
+    out.clip_xy = GUARD_BAND * out.clip.xy;
+    out.clip_n = vec3<f32>(GUARD_BAND * clip_n.xy, clip_n.w);
     // `texgen reflect` (VU program 14 city_reflect_ci, 0x115..0x166, vu1.md): (u, v) = the vertex's clip x / w, y / w
     // plus the clip-space x, y of its normal (model -> clip without w), through the texture matrix (FUN_002AF440:
     // scales 0.75 with slides set -> no centring, slides 0.5): s = 0.75 u + 0.5, t = 0.75 v + 0.5. Interpolated
     // perspective-correct, as the program writes STQ with Q = 1 / w. Clip y is up in both (GU-37).
-    let clip_n = camera.view_proj * vec4<f32>(out.normal, 0.0);
-    out.reflect_uv = 0.75 * (out.clip.xy / out.clip.w + clip_n.xy) + 0.5;
-    out.clip_xy = out.clip.xy;
-    out.clip_n = clip_n.xyw;
+    out.reflect_uv = 0.75 * (out.clip_xy / out.clip.w + out.clip_n.xy) + 0.5;
     out.fresnel = clamp((clip_n.w + 1.0) * material.tint.w, material.tint.y, material.tint.z);
     // `car_window` (flags bit 12; VU program 10, vu1.md "specular2_dc"): the same term with mem 53 = (EnvScale,
     // Min / 2, Max / 2, Scale) (texgen holds them unhalved), stored at +44.w and sent by pass 2 as the vertex alpha
@@ -1187,8 +1197,10 @@ fn fs_env_glow_alpha(in: VertexOut) -> @location(0) vec4<f32> {
 @vertex
 fn vs_cloak(v: VertexIn) -> VertexOut {
     var out = scene_vertex(v);
-    let uv = out.clip.xy / out.clip.w + material.texgen.x * out.clip_n.xy;
-    out.reflect_uv = vec2<f32>(0.5 * uv.x + 0.5, -0.5 * uv.y + 0.5);
+    // clip_xy / clip_n.xy are already the PS2's quartered values (scene_vertex, GU-180), so this is the program's own
+    // (4u, −4v) through the 0.5 / 0.5 matrix: 2u + 0.5 = 0.5 · the port's u + 0.5 (`distort_copy_st`).
+    let uv = out.clip_xy / out.clip.w + material.texgen.x * out.clip_n.xy;
+    out.reflect_uv = vec2<f32>(2.0 * uv.x + 0.5, -2.0 * uv.y + 0.5);
     out.fog = 0.0;
     return out;
 }
@@ -1220,9 +1232,9 @@ fn fs_cloak(in: VertexOut) -> @location(0) vec4<f32> {
     // The 776..779 pass: the second set mem 53.x · clip.xy + n_c.xy through the template's texture matrix (scales /
     // slides 0.5), colour mem 42 × (1, 1, 1, Fresnel), Fresnel = clamp((n_c.w + 1) · mem 53.w, mem 53.y, mem 53.z) ×
     // the mem 792 `.z` (1), normal blend; the model's texture (flags bit 1) or `__envmap__` when the view drew it. Its
-    // clip.xy and n_c.xy carry the guard band's quarter too (vs_cloak): 0.5 · 0.25 in the port's clip space.
+    // clip.xy and n_c.xy carry the guard band's quarter too (scene_vertex): 0.5 · 0.25 in the port's clip space.
     let m53 = material.tint;
-    let uv = 0.125 * (m53.x * in.clip_xy + in.clip_n.xy) + 0.5;
+    let uv = 0.5 * (m53.x * in.clip_xy + in.clip_n.xy) + 0.5;
     var e = vec4<f32>(0.0);
     let eo = textureSample(layer_tex, tex_sampler, uv);
     let ee = textureSample(env_tex, env_sampler, uv);

@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 411 / 434 items checked (95%)**
+**Progress: 412 / 434 items checked (95%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -3287,13 +3287,27 @@ values below are interim placeholders that keep the engine runnable; each must b
         `translucent` pipeline in the rider's place after its bike; nothing where the view drew no environment map.
       Remaining: the fog interim above; the other texgens' guard band is GU-180. A PCSX2 capture of a Stealth car
       would confirm the look; Stealth needs pad input to trigger.
-- [ ] GU-180 The ×4 guard band in the other VU1 texgens (opened 2026-12-21, from GU-103): the camera bind
+- [x] GU-180 The ×4 guard band in the other VU1 texgens (opened 2026-12-21, from GU-103): the camera bind
       FUN_0052E1C0 scales the clip matrix's x / y columns by camera +0x198 = 0.25 (constructor 0x530E6C..74), so
       every texgen that reads clip.xy or n_c.xy (programs 6, 7, 9, 10, 13, 14, 17) works in that scaled space. Only
       `distort_dc` (GU-103) is corrected. The port's other texgens (the car chrome and trim, the riders' passes
       including the stealth rider, the city's `texgen reflect`, the train's reflection) take its unscaled clip space,
       which would be a 4× larger spread if each program's texgen reads the scaled value with no compensating
       constant. Each program's texgen constants must be checked against the scale before changing any of them.
+      Resolved 2026-12-21 (static; vu1.md "The guard band in the texgens"): programs 6 (0x160..0x1AD), 7, 9, 10, 11,
+      12, 13 (0xA5..0xD9), 14 (0x115..0x166) and 17 build mem 20..23 = mem 4..7 × the model (0x0C..0x21, no other
+      factor) and take clip.xy and n_c.xy from it; none has a compensating constant (their `loi` values are 16, 1/128,
+      1/255, 127.5, 0.5, 0.2, ±1 and the point lights' 0x5F3759DF; only program 16 has ±4); mem 53.x scales only the clip
+      term against the normal term, so it cannot compensate; the texture matrix mem 16..19 is uploaded by FUN_002AE128
+      as FUN_002AF440 / FUN_002AF178 build it, without a ×4. So every one of them was 4× too spread in the port. Fixed
+      at one place: `scene_vertex` stores `clip_xy` / `clip_n.xy` × `GUARD_BAND` (0.25), n_c.w untouched, so the car
+      chrome / trim / masked chrome, carpaint passes 1 and 3, `carpaint_novinyl`, window, carbon, shiny, rubber,
+      coloured glass, emissive lights, the riders (the stealth rider included), the city's `texgen reflect` and the
+      train's reflection all take the PS2's coordinates; the cloak's `vs_cloak` / `fs_cloak` were re-expressed in that
+      space (unchanged output: `distort_copy_st` still holds). Verified: cargo and dotnet suites pass; golden: the three
+      garage scenes and atlanta_drive_4s move on the car only (rendered again with the factor at 1 they return to the
+      references but for differences that predate this change: the Tokyo sign lamps, 916 pixels, and atlanta_midnight_fly's
+      7364, which pass). References not re-stored. A PCSX2 capture of a car close up would confirm the look.
 - [x] GU-94 The racers' world icons' colour (`icons`, S-04; opened 2026-12-08): `fx_opponent_icon` has no texture
       (its `.type` binds none to `default.shadert`'s %0, `texcombine decal`, `lighting dir`), so the port draws it
       untextured and lit, the rig's sum × mem 42 (`Layer::Rig { tinted }`), with the car's object rig as the rig in
