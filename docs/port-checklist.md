@@ -1963,6 +1963,10 @@ values below are interim placeholders that keep the engine runnable; each must b
         A RAM dump of the state (0x100000..0x2000000) holds no text config: `PaintType` only as the executable's
         keywords (0x64E086, 0x64E958, 0x66922E) and `vp_jetta_03` as file names (59 hits), so the paint must be read
         from the parsed car config (customisation.md `m_paintColor1`, paint type) once its runtime offsets are traced.
+        The offsets are known (customisation.md "Selection": car +0x1218 type, +0x121C preset, job +0x122C with
+        `m_paintColor1` at job +0x2C), but the player object's +0x14 (0x19A23F0 in the dump) is not that car: its
+        +0x1218 reads 0x7E7E7E7E. Next: the object that embeds the job (the car model / customisation object the
+        player's car points to).
       - Frame alpha (the source weight with `m_useFbAlpha`, 19 of 39 files): the port writes each draw's own As where
         the GS writes As (blending never touches it; the clear writes 0, the sky hat and single-texture city / prop
         draws their texel × vertex alpha, `city_window` its base texture's alpha, `city_road` its grain's, the decal
