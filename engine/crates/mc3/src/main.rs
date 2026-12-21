@@ -9615,6 +9615,34 @@ impl Game {
                 }
                 self.traffic_parts = Some(arch.map(|a| traffic_parts::PartBodies::new(world, a)));
             }
+            // The traffic's vehicles and loose parts take their active records from the props' level (GU-118).
+            if let Some(level) = self.props.as_ref().map(|p| p.level()) {
+                if let Some(b) = &mut self.traffic_bodies {
+                    b.set_level(level.clone());
+                }
+                if let Some(Some(p)) = &mut self.traffic_parts {
+                    p.set_level(level);
+                }
+            }
+            // FUN_00223DA0's level work from the traffic's update (after the last world step, so outside it): each
+            // leaving car's parts' records, then its vehicles' (FUN_00229FC8), freed at once.
+            if let Some(t) = &mut self.traffic {
+                for e in t.parts.take_outside() {
+                    match e {
+                        traffic_parts::PartEvent::Release { record } => {
+                            if let Some(Some(p)) = &mut self.traffic_parts {
+                                p.release(world, record);
+                            }
+                        }
+                        traffic_parts::PartEvent::Left { slot } => {
+                            if let Some(b) = &mut self.traffic_bodies {
+                                b.left(slot);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
             if let Some(Some(p)) = &mut self.traffic_parts {
                 p.pre_step(world);
             }
@@ -9684,7 +9712,7 @@ impl Game {
             // active records): the records freed since the last iteration leave the array (`Records::sweep`). The
             // tyres' activations above ran before it, outside the step (list A); the blasts and contacts below are in it.
             if let Some(p) = self.props.as_ref().or(self.race_props.as_ref()) {
-                p.level().lock().unwrap().sweep();
+                p.level().lock().unwrap().start_step();
             }
             // The blasts against the props (F-17): activation past the threshold and −F at each contact for this
             // step (FUN_004EACC0 → FUN_004DDE20), taken back after it.
@@ -9946,8 +9974,17 @@ impl Game {
                 p.drop_evicted(world);
             }
             // The level step's end (vt+0x44 FUN_004E7218): the step's list changes linked, the moved records re-listed.
+            // The traffic's records are in it too: a loose part its sleep object deactivated goes inactive here.
             let mut sets: Vec<&mut props::Props> = [&mut self.props, &mut self.race_props].into_iter().flatten().collect();
-            props::Props::settle(&mut sets, world);
+            let mut offs = Vec::new();
+            props::Props::settle_with(&mut sets, world, |r, end| {
+                if end == props::StepEnd::Off {
+                    offs.push(r);
+                }
+            });
+            if let Some(Some(p)) = &mut self.traffic_parts {
+                p.ended(world, &offs);
+            }
             let ghosted = std::mem::take(hooks.ghosted.get_mut().unwrap());
             self.impacts.extend(car.impacts(world, v_before));
             // The racers' cars for the wipeout branch (archetype type flags 8: the player's set-up 0x50C06C; 4: the

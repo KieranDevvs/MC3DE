@@ -1012,13 +1012,19 @@ impl CityTraffic {
             Action::Remove(i) => {
                 if let Some(k) = slot(i) {
                     self.scripted[k].car.active = false;
-                    self.parts.release(&mut self.scripted[k].car.parts);
+                    {
+                    let slot = self.pool_slots() + k;
+                    self.parts.release(slot, &mut self.scripted[k].car.parts);
+                }
                 }
             }
             Action::Place(i) => {
                 if let Some(k) = slot(i) {
                     // FUN_00223F08 starts with FUN_00223DA0 (the car out of the world, its parts released).
-                    self.parts.release(&mut self.scripted[k].car.parts);
+                    {
+                    let slot = self.pool_slots() + k;
+                    self.parts.release(slot, &mut self.scripted[k].car.parts);
+                }
                     let axle = self.models[self.scripted[k].car.pool].axle;
                     self.scripted[k].place(axle, &mut self.rand);
                 }
@@ -1208,7 +1214,10 @@ impl CityTraffic {
             let r = if s.refused { self.radii[1] } else { self.radii[2] };
             if !s.path_car && self.outside_every(s.car.position, r) {
                 self.scripted[k].car.active = false;
-                self.parts.release(&mut self.scripted[k].car.parts);
+                {
+                    let slot = self.pool_slots() + k;
+                    self.parts.release(slot, &mut self.scripted[k].car.parts);
+                }
             }
             let level = self.level_at(self.scripted[k].car.position);
             self.scripted[k].car.level = level;
@@ -1296,9 +1305,10 @@ impl CityTraffic {
             let p = s.car.position;
             let r = if s.refused { self.radii[1] } else { self.radii[2] };
             if self.outside_every(p, r) {
+                let slot = self.pool_slots() + k;
                 let s = &mut self.scripted[k];
                 s.car.active = false;
-                self.parts.release(&mut s.car.parts);
+                self.parts.release(slot, &mut s.car.parts);
                 log::debug!("{}: taken out at {:.1?}", s.rec.vehicle, p);
             }
         }
@@ -1994,7 +2004,7 @@ impl CityTraffic {
         self.detach(i, e as u16);
         self.cars[i].active = false;
         // FUN_00223DA0's first loop: the car's parts' records deactivated, the slots cleared.
-        self.parts.release(&mut self.cars[i].parts);
+        self.parts.release(i, &mut self.cars[i].parts);
     }
 
     /// FUN_00226C80: braking behind the car ahead (FUN_00225750), cruise / stop lines (FUN_00225A08), advance

@@ -687,7 +687,19 @@ slots sit 8 above the prop class's: +0x68 = FUN_004DF4A8, +0x78 = FUN_004DF520 t
   kinematic), set up by FUN_00217BC8 and stored at +0x148; with a trailer (+0xF8) a second one (FUN_00217F00 /
   FUN_00218380, the hitch through FUN_002642C8 at the two models' hitch points, the trailer's +0x90..+0x98 from its
   bones' mean, +0xD8.. / +0x118.. from the model's +0x698 → +0x10..+0x18). A pool exhausted on the trailer returns
-  the first vehicle (FUN_0021C180).
+  the first vehicle (FUN_0021C180). The pool holds 16 vehicles of 0x2D0 bytes (FUN_00218F68 at 0x21C1CC, or the
+  packed pool fixed up by FUN_002193A0 at 0x21E184), so at most 16 cab or trailer bodies are physical at once
+  (ported 2026-12-21: `traffic_body::VEHICLES`).
+- **The level records** (traced and ported 2026-12-21, GU-118; city.md "The level's records"). The cab's vehicle
+  (FUN_00217BC8, or FUN_00217F00 for an 18-wheeler) and then the trailer's (FUN_00218380, after adding its phInst
+  inactive with vt+0x88) take active records through vt+0xD0(level, index, vehicle, 1), so record +0x12 = 1 and the
+  level refuses an in-step deactivation of them. They share the level's record array and free list with the props
+  and the loose parts. The return to the graph (FUN_00229FC8, from the tick in the traffic's update, which runs after
+  the world step) frees the cab's record (vt+0x54, FUN_00217E90) and removes the trailer (vt+0x20, FUN_002187D8,
+  through FUN_00218310); a car leaving the world (FUN_00223DA0) first frees its loose parts' records (vt+0x54, slots
+  0..3), then its vehicles', then removes the car (vt+0x20). The port's traffic tick runs before its step's end, so
+  `TrafficBodies::release` queues the frees for it (`Records::leave_after_step`) and the leaving car's frees run
+  before the next substep (`PartEvent::Release` / `Left`).
 - **Traffic against traffic** (FUN_00225750, the braking step): a near car (level ≤ 1) within (pool +0x270 + r)² of
   its obstacle first runs FUN_002297B8: only for a type-2 obstacle (another traffic car) without a body or with
   body state +0x260 of 0 / 2, on the graph (+0x38 ≠ −1); the two cars' bounds are tested as a pair (FUN_004DC6F0 /
@@ -835,8 +847,8 @@ slots sit 8 above the prop class's: +0x68 = FUN_004DF4A8, +0x78 = FUN_004DF520 t
   FUN_00226C28 each tick (+0x152 &= 1, speed 0), so it shows only the blink bit there (ported: `physical_tick`,
   `drive`).
 - **The pool of vehicles** (FUN_00219110): a free list (+4 head, +8 tail) and a used list (+0xC / +0x10) linked
-  through vehicle +0x2BC / +0x2C0 (free) and +0x2C4 / +0x2C8 (used); FUN_0021C160 takes one. Its size is the
-  manager's (not traced further; the port does not limit it).
+  through vehicle +0x2BC / +0x2C0 (free) and +0x2C4 / +0x2C8 (used); FUN_0021C160 takes one. It holds 16
+  (FUN_00218F68; ported, `traffic_body::VEHICLES`).
 - **Destructor** (vt+8 FUN_002179B0): frees the four trails and the wheels, resets the sleep object's vtable, the body
   (FUN_00578A70) and the record base.
 - **Trailers** (traced and ported 2026-12-14, `traffic_body`, `traffic::follow_trailer`). FUN_00224230 gives a

@@ -846,7 +846,10 @@ impl Peds {
     /// be, and a still one is detoured around (clearance max(2 · radius, 6)). A failed detour or a blocker within 0.75 m
     /// idles the walker (FUN_0045FD20(ped, 4, 0)). Which moving members are let be depends on the instances' addresses
     /// (member ≤ own + 4 skips the facing test): a pedestrian updated earlier counts as lower, the cars, traffic and
-    /// trains as higher (GU-118).
+    /// trains as higher: the pool's instances lie in `<city>_peds.pck`'s image, loaded in the city's world state
+    /// (FUN_001BDB10 at 0x1BDC24) before `<city>_traffic.pck` (0x1BDDF4 / 0x1BDE14: the traffic cars and the trains in
+    /// its image) and the race's racers (GU-118; an inference from that order, seen in the San Diego save state's
+    /// object grid).
     #[allow(clippy::too_many_arguments)]
     fn avoid(pack: &PedPack, counts: &mut [u8], p: &mut Ped, i: usize, peds: &[Ped], objects: &[(Vec3, f32, Vec3)], props: &[(Vec3, f32)], rand: &mut impl FnMut() -> u32) {
         let (own, facing) = (p.position, p.facing);
@@ -1158,8 +1161,10 @@ impl Peds {
             }
         }
         self.avoiders = 0;
-        // Each record read through its object (its position now, even out of the level). A break part freed by a reset
-        // is gone here; the game's pointer would read the freed pool entry (not modelled).
+        // Each record read through its object (its position now, even out of the level); a break part through its pool
+        // entry (`props::part_entry_id`: a recycled entry reads its new part). An entry a reset freed has no part here:
+        // the game's FUN_00468D60 would read the bound pointer at address 0x0C through the cleared archetype and fault
+        // on the EE (`Props::ped_obstacles`); the port leaves the record out (PC-only).
         let table: Vec<(Vec3, f32)> = self.table.iter().filter_map(|&id| props.iter().find(|o| o.id == id)).map(|o| (o.at, o.size)).collect();
         // FUN_00464040 → FUN_00464298 per threat: the pedestrians in a 3 × 3 block of grid cells (20 m) whose
         // FUN_0046A1A0 passes are alerted (FUN_00463DD0: mode 2 unless 3). A moving car's block leans along its

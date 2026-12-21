@@ -743,6 +743,9 @@ struct Body {
     parts: Vec<(ColliderHandle, Pose)>,
     /// The physical trailer (FUN_00218380's vehicle, trailer +0xC0) and its hitch (trailer +0x00).
     trailer: Option<Trailer>,
+    /// While physical, the vehicles' active records in the shared level (`props::Records`): the cab's, then the
+    /// trailer's.
+    records: Vec<u32>,
 }
 
 /// The trailer's vehicle: its body, wheels (those from (n − 2) / 2 + 2), sleep object, held pose and +0x2B0.
@@ -838,6 +841,9 @@ pub struct Report {
 }
 
 /// The traffic cars' bodies, per pool its physics constants and colliders.
+/// The manager's pool of physics vehicles (FUN_00218F68 / FUN_002193A0: 16).
+pub const VEHICLES: usize = 16;
+
 pub struct TrafficBodies {
     /// Per pool: the friction and elasticity its cars have now.
     materials: Vec<(f32, f32)>,
@@ -863,6 +869,8 @@ pub struct TrafficBodies {
     /// The step's blast pairs of the cars' own objects (not a trailer's) for the contact callback: the slot, the
     /// summed impulse (an 18-wheeler's scaled) and the contacts' mean point (FUN_004A3168).
     blast_pairs: Vec<(usize, f32, Vec3)>,
+    /// The level the props share (GU-118), whose free list and iteration array the vehicles' records take part in.
+    level: Option<crate::props::Level>,
 }
 
 /// A traffic bound's parts as a blast's sphere meets them (`explosion::Part`), each with its matrix in the bound's
@@ -973,7 +981,7 @@ impl TrafficBodies {
         let parts = pools.iter().map(|p| p.as_ref().map(|(_, b)| blast_parts(b)).unwrap_or_default()).collect();
         let split_parts = splits.iter().map(|s| s.as_ref().map(|s| (blast_parts(&s.cab), blast_parts(&s.trailer)))).collect();
         let materials = pools.iter().map(|p| p.as_ref().map_or((0.0, 0.0), |(p, _)| if p.material.is_some() { DEFAULT_MATERIAL } else { p.collide })).collect();
-        TrafficBodies { materials, pools, splits, bodies: std::collections::BTreeMap::new(), pending: HashMap::new(), trailer_push: HashMap::new(), towing: towing.to_vec(), blast_parts: parts, split_parts, blasted: Vec::new(), blast_pairs: Vec::new() }
+        TrafficBodies { materials, pools, splits, bodies: std::collections::BTreeMap::new(), pending: HashMap::new(), trailer_push: HashMap::new(), towing: towing.to_vec(), blast_parts: parts, split_parts, blasted: Vec::new(), blast_pairs: Vec::new(), level: None }
     }
 
     /// Each pool's contact material for the coming step: the packed ones share theirs with the racers, whose cars
@@ -989,6 +997,24 @@ impl TrafficBodies {
             }
         }
         self.materials = new;
+    }
+
+    /// The level the props share, for the vehicles' active records.
+    pub fn set_level(&mut self, level: crate::props::Level) {
+        self.level = Some(level);
+    }
+
+    /// FUN_00223DA0 for the car in `slot` (`PartEvent::Left`, from the traffic's update before the next step): a
+    /// physical car's vehicles go back to the pool (FUN_00229FC8), their records freed at once (the cab's vt+0x54, the
+    /// trailer's vt+0x20). The body itself goes with the car (`pre_step`).
+    pub fn left(&mut self, slot: usize) {
+        let Some(b) = self.bodies.get_mut(&slot) else { return };
+        if let Some(level) = &self.level {
+            let mut level = level.lock().unwrap();
+            for r in b.records.drain(..) {
+                level.leave(r);
+            }
+        }
     }
 
     pub fn remove_all(&mut self, world: &mut World) {
@@ -1009,6 +1035,7 @@ impl TrafficBodies {
         let live: HashMap<usize, &CarPose> = cars.iter().map(|c| (c.slot, c)).collect();
         let gone: Vec<usize> = self.bodies.iter().filter(|(k, b)| live.get(k).is_none_or(|c| c.stamp != b.stamp)).map(|(&k, _)| k).collect();
         for k in gone {
+            self.left(k);
             if let Some(b) = self.bodies.remove(&k) {
                 world.physics.remove_body(b.handle);
                 if let Some(t) = b.trailer {
@@ -1041,7 +1068,7 @@ impl TrafficBodies {
                         insert_colliders(world, handle, bound, material, Pose::IDENTITY, kinematic_groups(phys.type_flags), false);
                     }
                 }
-                self.bodies.insert(c.slot, Body { handle, stamp: c.stamp, pool: c.pool, physical: None, held: None, time: 0.0, parts, trailer: None });
+                self.bodies.insert(c.slot, Body { handle, stamp: c.stamp, pool: c.pool, physical: None, held: None, time: 0.0, parts, trailer: None, records: Vec::new() });
             }
             let b = self.bodies.get_mut(&c.slot).expect("inserted");
             let handle = b.handle;
@@ -1385,13 +1412,27 @@ impl TrafficBodies {
     /// FUN_00229C78: the car takes its vehicle (FUN_00217BC8, or with a trailer FUN_00217F00 for the cab and
     /// FUN_00218380 for the trailer, whose body starts at the trailer matrix with the cab's velocity, then the hitch
     /// FUN_002642C8 with the anchors at −CG and the pivot at the trailer wheels' mean + anchor B).
+    ///
+    /// The vehicles come from the manager's pool +0x128 (FUN_0021C160 → FUN_00219110): 16 of 0x2D0 bytes (FUN_00218F68,
+    /// and the packed pool's fixup FUN_002193A0), so with none free the car stays static (FUN_00229C78 returns 0), and
+    /// an 18-wheeler needing a second for its trailer with none left gives the first back (FUN_0021C180) and stays.
     fn go_physical(&mut self, world: &mut World, c: &CarPose, velocity: Vec3) -> bool {
+        let in_use: usize = self.bodies.values().filter(|b| b.physical.is_some()).map(|b| 1 + b.trailer.is_some() as usize).sum();
         let Some(b) = self.bodies.get_mut(&c.slot).filter(|b| b.physical.is_none() && b.stamp == c.stamp) else { return false };
         let Some(Some((phys, _))) = self.pools.get(b.pool) else { return false };
         let split = self.splits.get(b.pool).and_then(|s| s.as_ref());
+        if VEHICLES < in_use + 1 + split.is_some() as usize {
+            return false;
+        }
         let Some(body) = world.physics.bodies.get(b.handle) else { return false };
         b.physical = Some((vec![Wheel::default(); phys.wheels.len()], Sleep::new(Sleep::pose(body))));
         b.time = 0.0;
+        // The vehicles' records (level vt+0xD0(…, vehicle, 1) → vt+0x104 with +0x12 = 1): the cab's (FUN_00217BC8 /
+        // FUN_00217F00), then the trailer's (FUN_00218380), in list B when the level steps.
+        if let Some(level) = &self.level {
+            let mut level = level.lock().unwrap();
+            b.records = std::iter::once(()).chain(split.map(|_| ())).map(|_| level.enter_kept()).collect();
+        }
         let handle = b.handle;
         let car_pose = *body.position();
         if split.is_some() {
@@ -1578,10 +1619,20 @@ impl TrafficBodies {
     /// FUN_00229FC8's release: the vehicle back to the pool, the car a static object again at its pose. With a
     /// trailer (FUN_00218310 / FUN_002187D8 / FUN_002644F8): its body goes, its children back into the car's
     /// composite at trailer × car⁻¹ (FUN_00227C50).
+    ///
+    /// The records: FUN_00217E90's vt+0x54 frees the cab's (the tick runs in the traffic's update, after the world step,
+    /// so outside it), FUN_002187D8's vt+0x20 removes the trailer's object; FUN_00229FC8's own vt+0x54 on the car then
+    /// finds it inactive. Here the tick runs before the step's end, so the frees wait for it (`leave_after_step`).
     pub fn release(&mut self, world: &mut World, slot: usize) {
         let Some(b) = self.bodies.get_mut(&slot) else { return };
         b.physical = None;
         b.held = None;
+        if let Some(level) = &self.level {
+            let mut level = level.lock().unwrap();
+            for r in b.records.drain(..) {
+                level.leave_after_step(r);
+            }
+        }
         let handle = b.handle;
         if let Some(t) = b.trailer.take() {
             let trailer = world.physics.bodies.get(t.handle).map(|tb| *tb.position());
@@ -1979,6 +2030,50 @@ mod tests {
         bodies.push(0, Vec3::X * 1e5, Vec3::ZERO);
         assert!(0.5 < step(&mut bodies));
         assert!(bodies.bodies[&0].held.is_none());
+    }
+
+    /// The vehicles' records come from the props' level (cab, then trailer, list B in the step), the frees wait for
+    /// the step's end, and the 16-vehicle pool runs out: a 17th car stays static, an 18-wheeler needs two.
+    #[test]
+    fn physical_cars_take_level_records_and_the_vehicle_pool_runs_out() {
+        let (p, bound) = rig();
+        let mut world = World::flat();
+        let mut bodies = TrafficBodies::new(vec![Some((p.clone(), bound.clone())), Some((p, bound))], &[false, true]);
+        let level = crate::props::new_level();
+        bodies.set_level(level.clone());
+        let car = |slot: usize, pool: usize| CarPose {
+            slot,
+            stamp: 1,
+            pool,
+            matrix: Mat4::from_translation(Vec3::new(slot as f32 * 10.0, 0.05, 0.0)),
+            velocity: Vec3::ZERO,
+            physical: false,
+            steer: 0,
+            speed: 0.0,
+            roar: false,
+            trailer: (pool == 1).then(|| Mat4::from_translation(Vec3::new(slot as f32 * 10.0, 0.05, 0.0))),
+        };
+        let cars: Vec<CarPose> = (0..15).map(|k| car(k, 0)).chain([car(15, 1), car(16, 0)]).collect();
+        bodies.pre_step(&mut world, &cars);
+        level.lock().unwrap().start_step();
+        for c in &cars[..14] {
+            assert!(bodies.force(&mut world, c));
+        }
+        assert_eq!(bodies.bodies[&0].records, [0]);
+        // Two vehicles left: the 18-wheeler takes both (its cab's record, then its trailer's).
+        assert!(bodies.force(&mut world, &cars[15]));
+        assert_eq!(bodies.bodies[&15].records, [14, 15]);
+        // None left: the next car stays static and takes no record.
+        assert!(!bodies.force(&mut world, &cars[16]));
+        assert!(bodies.bodies[&16].records.is_empty());
+        // Back on the graph (the traffic's tick): freed at the step's end, the trailer's last, so on top.
+        bodies.release(&mut world, 15);
+        assert!(level.lock().unwrap().deactivate(0) == false, "a vehicle's record is never deferred in the step");
+        level.lock().unwrap().step_end(|_, _| {});
+        assert_eq!(level.lock().unwrap().enter(false), 15);
+        // A plain car fits again, an 18-wheeler in the freed pair.
+        assert!(bodies.force(&mut world, &cars[16]));
+        assert_eq!(bodies.bodies[&16].records, [14]);
     }
 
     /// A forced 18-wheeler on flat ground: two bodies, the hitch keeps the anchors within the slack and both sit on

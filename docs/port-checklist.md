@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 413 / 434 items checked (95%)**
+**Progress: 414 / 434 items checked (95%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -2944,7 +2944,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       Verified: unit tests (triggers, set-up, pans, skip); in the port, live: the pause camera, results free look, the
       skip and hints, the flash, Race Over after drowning, and two players' wreck and results cameras. Not compared
       with the PS2 (it needs pad input).
-- [ ] GU-118 Pedestrian interims (F-21; opened 2026-12-13): the engine's pedestrians (`peds`, `load_peds`) spawn,
+- [x] GU-118 Pedestrian interims (F-21; opened 2026-12-13): the engine's pedestrians (`peds`, `load_peds`) spawn,
       despawn and animate as traced (peds.md "Spawning"), with these interim choices:
       - (Ported 2026-12-13, peds.md "Walking".) Walkers walk the mesh in the default reaction state 5 with the
         walk-mesh behaviour. (The reactions are ported, below.) (Resolved 2026-12-21: the pool's instance identity. FUN_00465868 resets the 50 instances in order (FUN_0045F350: one
@@ -3014,15 +3014,52 @@ values below are interim placeholders that keep the engine runnable; each must b
         disabled path (FUN_00388FB0, no player within 150 m) leaves the level too (vt+0x1C). The ped update (resolved
         2026-12-21): FUN_001A3784 runs the world step at 0x1A38C8 and the pedestrians (FUN_001A3670 → FUN_0045E880 →
         FUN_00465060) at 0x1A399C after it, so the query runs outside the step and list B is empty, as the port has
-        it. Remaining guesses: the traffic's records (FUN_00217BC8 / FUN_00218380 vt+0xD0 for a cab and trailer, the
-        release's vt+0x54 / vt+0x20, the loose parts' vt+0x104 / vt+0x54) share the array and the free list but are not
-        modelled, so after a traffic activation a prop can take a different record (which decides whether a freed and
-        reused record keeps its slot); how vt+0x104 takes a state-1 record deferred in the same step is not traced (the
-        port keeps it active, `Records::undefer`); a break part freed by a reset drops out of a stale table, where the
-        game's pointer would read the freed pool entry.) A member's "lower
+        it. The traffic's records (resolved 2026-12-21, `TrafficBodies` / `PartBodies` on the props' level): a car made
+        physical (FUN_00229C78) takes its cab's record (FUN_00217BC8, or FUN_00217F00 for an 18-wheeler's cab) and then
+        its trailer's (FUN_00218380, which first adds the trailer's phInst inactive, vt+0x88), each through vt+0xD0(…,
+        vehicle, 1) → vt+0x104 FUN_004E6DD8, which stores the last argument at record +0x12; FUN_004E6CE0 refuses an
+        in-step deactivation of a +0x12 record (it returns 0), so a vehicle's record is never deferred. The vehicles
+        come from a pool of 16 (FUN_00218F68, the packed pool's fixup FUN_002193A0 at 0x21E184; FUN_0021C160 →
+        FUN_00219110 takes the free head): with none free the car stays static and takes no record, and an 18-wheeler
+        short of a trailer vehicle gives the cab's back (FUN_0021C180); the port had no limit (`traffic_body::VEHICLES`).
+        The return to the graph (FUN_00229FC8 from the tick FUN_00226FD8, in the traffic's update FUN_0021C4A0 →
+        FUN_0021C240 → FUN_0022E8C8 → FUN_0022EBA0, which App_UpdateWorld FUN_001A3780 runs after the world,
+        FUN_004F2630) frees the cab's record with vt+0x54 (FUN_00217E90) and removes the trailer's object with vt+0x20
+        (FUN_002187D8), outside the step; the port's tick runs before its step's end, so those frees wait for it
+        (`Records::leave_after_step`). A car leaving the world (FUN_00223DA0, also the traffic's update) frees its loose
+        parts' records (vt+0x54, slot order), then its vehicles' (`PartEvent::Release` / `Left`, done before the next
+        substep's start). A loose part takes a record when thrown (FUN_00228B90: vt+0xD0(…, 0, 0)) or woken by a contact
+        (FUN_004EB558 → vt+0x60 FUN_004DF310 → vt+0x104, +0x12 clear) and gives it back as a prop does. A deactivated
+        record in the step (resolved 2026-12-21): FUN_004EB558 first looks the object's active record up
+        (FUN_004E0098: state 1 or 5) and treats a found one as active, and vt+0xD0 FUN_004E71B0 acts only on states 2 /
+        3, so nothing reactivates a deferred record; the sleep pass (FUN_004E9820, after vt+0x40) only sets +0x13, the
+        record stays in the solve unintegrated (its sleep state 2; the integration loop takes state 1 or no sleep
+        object) and the step's end frees it. The port had made the body inactive at once and let a hit reactivate it
+        (`undefer`, gone): now it stays frozen and active until `Props::settle_with` / `PartBodies::ended`. FUN_004E7218
+        moves a state-5 record to list A without reading +0x13, so one deferred in the step it entered is freed at the
+        next step's end (`a_record_deferred_in_list_b_is_freed_at_the_next_step_end`). The break part pool (resolved
+        2026-12-21): FUN_00394010 links the 16 entries into the free list in index order; FUN_00394078 takes the free
+        head (with none, FUN_003940F8 recycles the used list's head, the oldest), FUN_003940F8 appends a freed entry to
+        the free tail, and FUN_0038B760 makes all of a prop's parts (so a recycled part's record is freed, vt+0x20 in
+        FUN_0038B5F0) before FUN_004DF788 adds any to the level; the port had freed the recycled record after the new
+        parts entered. The table keeps the entry's phInst (entry +0x20), so a recycled entry reads its new part
+        (`props::part_entry_id`). An entry a reset frees (FUN_00388318 → FUN_0038B7F0, e.g. a knocked traffic light, class 10
+        `a_prop_trafltsngl_01x` / `a_prop_trafltdbl_01x`, all 323 Atlanta instances with break parts, put back by a
+        signal reset FUN_00507D58 mid-race with no pedestrian reset) has its archetype released (FUN_0038B5F0 → FUN_004DEF50(entry +0x20, 0)): FUN_00468D60 would
+        read the bound pointer at address 0x0C, which holds 0x3C1A8001 (a `lui k0, 0x8001` of the kernel's TLB-refill
+        handler, read with PINE on the San Diego save state), and then load the box floats from 0x3C1A8009.., odd
+        and unmapped addresses: an address error on the EE. The full resets do not reach it (0x1A3AA8 resets the pedestrians and their
+        table at 0x1A3BDC; the outros 0x3DF2B8 / 0x3DF7B0 after the props, 0x3DF348 / 0x3DF884; the port's
+        `reset_props` / `reset_peds` likewise). The port leaves such a record out of the walker's view (PC-only; the
+        game would fault). A member's "lower
         address" test (member ≤ own + 4, which skips the facing test for moving members) compares pedestrians by pool
-        instance (exact since 2026-12-21) and counts the cars, traffic and trains as higher (their heap and pool
-        addresses not modelled); (resolved 2026-12-21: a broken, disabled or handed-back prop stays in a table that took
+        instance (exact since 2026-12-21) and counts the cars, traffic and trains as higher (resolved 2026-12-21, an
+        inference from the load order checked on one state: the instances lie in `<city>_peds.pck`'s image, loaded
+        by FUN_001BDB10 at 0x1BDC24 before `<city>_traffic.pck` at 0x1BDDF4 / 0x1BDE14, whose image holds the traffic
+        cars and the train manager, and the race's racers load later; in the San Diego save state the object grid
+        DAT_0061B164 holds the 50 pedestrian entries at 0x013698E4..0x0136E884, the 6 train segments at
+        0x0167FF04..0x01680624, 116 traffic cars at 0x016C8CA0..0x017181D0, 5 opponents at 0x017C0800..0x017C19C0 and the
+        player at 0x0199AF90); (resolved 2026-12-21: a broken, disabled or handed-back prop stays in a table that took
         it until the next refill, as the game keeps the object pointer: the table holds the props' identities and reads
         each where it is, `TableProp::listed` keeping it out of a refill); (resolved: a walker idled by a failed
         detour stays idle until a restart, as in the game: FUN_0045FD20 never changes the timer mode, and its only
@@ -3182,6 +3219,20 @@ values below are interim placeholders that keep the engine runnable; each must b
         rotation against Rx · Rz · Ry (`bone_rotation_is_x_then_z_then_y`), golden unchanged (no pedestrian in shot).
       - (Resolved, exact.) The "size scale" +0x15C is a playback rate: every read of it (0x45F664, 0x45FD54, 0x45FD6C)
         passes it to FUN_004633C8, the clip controller's rates, and the draw does not scale the body.
+      Closed 2026-12-21: the last guesses (the traffic's records, a record deferred in the step, a reset-freed break
+      part in a stale table, the members' address order) are resolved above. Verified statically (the level, vehicle
+      pool, part pool and traffic release paths decompiled), by a PINE read of the San Diego save state (address 0x0C's
+      word and the object grid's addresses by vtable), and by unit tests (`the_part_pool_recycles_its_oldest_part`,
+      `a_recycled_part_leaves_the_level_before_the_new_parts_enter`, `the_traffic_vehicles_records_share_the_free_list`,
+      `a_record_deferred_in_list_b_is_freed_at_the_next_step_end`,
+      `a_prop_its_sleep_deactivated_stays_active_until_the_step_end`, `the_walkers_table_keeps_a_part_entry_not_the_part`,
+      `the_records_take_active_records_from_the_shared_level`,
+      `physical_cars_take_level_records_and_the_vehicle_pool_runs_out`); golden 8/8 ok. A loose part given back to
+      its car in a contact callback keeps its record to the step's end in both; the game integrates it once more in
+      that step and the port, whose callbacks follow its solve, fixes it at once; the ring sets its pose from the car
+      either way (an inference). The members' order rests on the load order and one save state; reopen if another
+      state shows a non-pedestrian member below a pedestrian. The stale-table skip is a PC-only deviation (the game
+      would take an address error).
 - [x] GU-112 The rim draw's type and spin constants (R-28; opened 2026-12-13): FUN_00304278 passes the rim mesh's
       virtual draw (FUN_003B23C8 → resource +0x20, vt +0x20) a type, 0 when the wheel spins at most π/8 per frame and
       the camera is within 7 + 7 · (D − 0.305) / 0.406 m, else 1, and writes |spin| to the wheel shaders' constants

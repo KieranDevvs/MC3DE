@@ -1125,8 +1125,16 @@ post callback FUN_003911F0 driven by the type's +0x5C part object, and no third;
   in its place), vt+0x40 FUN_004E9530 / vt+0x44 FUN_004E7218 the step's start and end, vt+0x54 FUN_004E6C88
   deactivate (vt+0xEC: freed at once outside the step, deferred by +0x13 within it), vt+0x78 FUN_004E3A90 add active,
   vt+0x1C FUN_004E2210 leave (→ vt+0x20), vt+0xD0 → vt+0x104 FUN_004E6DD8 activate (a record from cell 0's free
-  list, a stack: FUN_004E1EE0 pops, FUN_004E24D8 pushes). Ported as `props::Records`, shared by the city's and the
-  race's props (GU-118). Each grid cell (level +0xE8, 10 bytes) heads five lists, each linked at
+  list, a stack: FUN_004E1EE0 pops, FUN_004E24D8 pushes; its last argument is stored at record +0x12). vt+0xD0
+  FUN_004E71B0 acts only on an object whose record is in state 2 (→ vt+0x104) or 3 (→ vt+0x100); vt+0xEC refuses an
+  in-step deactivation of a +0x12 record (returns 0) and otherwise sets +0x13; FUN_004E24D8 clears both at the free.
+  A deferred record stays active to the step's end: the contact handler FUN_004EB558 treats an object with a state
+  1 / 5 record (FUN_004E0098) as active, so nothing reactivates it, and FUN_004E9820 integrates only records whose
+  sleep state is 1 (or that have no sleep object), so it stays where it froze. FUN_004E7218 moves a state-5 (list B)
+  record to list A without reading +0x13, so one deferred in the step it entered is freed at the next step's end.
+  The records are shared with the traffic's vehicles (vt+0xD0(…, 1): +0x12 set) and loose parts (traffic.md
+  "Physical traffic cars", "Loose parts"). Ported as `props::Records`, shared by the city's and the race's props
+  and the traffic (GU-118). Each grid cell (level +0xE8, 10 bytes) heads five lists, each linked at
   the head (newest first); the order a query meets them is peds.md "Avoidance" (GU-118).
 - FUN_003889D0 (after a hit): for prop types with +0x4D (the class) in 9 – 12 or 23 – 26 that are active, the
   instance breaks into its parts (see "Break parts" below); types with +0x4C set play the break
@@ -1158,9 +1166,14 @@ callback FUN_003889D0, while the instance is active (FUN_004E0098 finds its reco
   (FUN_0023E2B8), is added to the level as active (level vt+0x78) with the parent's velocity at its point, v + ω ×
   (p − centre of mass), and spin ω (FUN_004DFA48 / FUN_004DFB78), and the parent leaves the level (vt+0x1C). The
   parts are made from the library's 16 × 0x80 part pool (library +4, FUN_00394010), shared by the city and race
-  props: FUN_00394078 takes the free list's head or, with all in use, recycles the oldest (FUN_003940F8 →
-  FUN_0038B5F0: unfiled from the manager, removed from the level with vt+0x20, its type cleared). Within the step
-  each part goes to list B in the part order, the parent's record freed after them (GU-118).
+  props: FUN_00394010 links the 16 entries into the free list in index order (head +4, tail +8; the used list's
+  oldest at +0xC, newest +0x10); FUN_00394078 takes the free list's head or, with none free, first recycles the used
+  list's head (FUN_003940F8 → FUN_0038B5F0: unfiled from the manager, removed from the level with vt+0x20, entry +0xC
+  = 0 and its archetype released, FUN_004DEF50(entry +0x20, 0)), and a freed entry joins the free list's tail.
+  FUN_003889D0 makes all of the prop's parts before FUN_004DF788 adds any to the level, so a recycled part's record
+  is free (on top of the free stack) when the new parts enter. Within the step each part goes to list B in the part
+  order, the parent's record freed after them (GU-118). The pedestrians' obstacle table keeps an entry's phInst,
+  so a stale table reads whatever part the entry holds now (peds.md "Avoidance").
 So a knocked bench, planter or table is replaced, in the step it is first hit while active, by its break parts
 flying with its velocity. The parts' types are ordinary prop types (sounds, archetypes), placed by the parent.
 The velocity point (FUN_004DFB78): r = the part phInst's matrix position (+0x34..) − the parent's centre of mass

@@ -374,7 +374,14 @@ DAT_006194A8.
   reused last-in first-out (`props::Records`). The pedestrians query after the world step (FUN_001A3784: the step
   at 0x1A38C8, the pedestrians at 0x1A399C), so list B is empty for them. A prop that leaves the level (broken,
   disabled, a window's hand-back) is not found by a refill, but a table that holds it still reads it (the pointer
-  stays until the refill).
+  stays until the refill). A break part is a pool entry (city.md "Break parts"): a table holding one reads the part
+  the entry holds now, after a recycle the new one. An entry freed by a props reset has its archetype released,
+  and FUN_00468D60 would read the bound pointer at address 0x0C (0x3C1A8001 in PCSX2's memory on the San Diego save
+  state, a kernel instruction word) and fault on its odd address; only the signal reset FUN_00507D58 →
+  FUN_00388318 frees parts without a pedestrian reset, so a knocked traffic light put back mid-race would do it. The
+  port leaves such an entry out (PC-only). The traffic's records share the level's array and free list (traffic.md
+  "Physical traffic cars"), so a vehicle's activation moves the props' record numbers as in the game; the table
+  keeps only props.
 - **Members** (FUN_00468ED0): the object grid's 3 × 3 cells round the walker; each member less than 3 m above it with
   gap = distance² − (0.5 + radius)² (vt+0x18) below the best so far (from FLT_MAX) and in the path (FUN_00469198 with
   its radius) is the blocker. Velocities (vt+0x10): cars and traffic their body's +0x40 (0x51B848, 0x22AB50), train
@@ -384,11 +391,16 @@ DAT_006194A8.
 - **In the path** (FUN_00469198): 0 ≤ t = (p − position) · facing ≤ 6 and |(p − position) − t · facing| < 1.1 · 0.5 +
   size; the lateral vector is kept for the detour's side.
 - **Choice** (FUN_00468808): the nearer surface (distance − size or radius, 10000 when absent). A prop: detour with
-  clearance max(2 · size, 6). A member: when it is at a lower address than the walker or ahead (velocity · facing > 0)
+  clearance max(2 · size, 6). A member: when it is at a lower address than the walker (member ≤ walker + 4) or ahead (velocity · facing > 0)
   and moving (|velocity| > 0.01), the walker only stops behind one ahead within 0.75 m (FUN_0045FD20(ped, 4, 0): idle
   now; (ped, 0, 1): the walk queued at the scale); otherwise detour with clearance max(2 · radius, 6). A distance of
   1 mm or less does nothing; a failed detour or a blocker nearer than 0.75 m idles the walker (FUN_0045FD20(ped, 4, 0),
-  +0x191 = 0, +0x154 bit 1 cleared).
+  +0x191 = 0, +0x154 bit 1 cleared). The pedestrians (pool instances in `<city>_peds.pck`'s image, loaded at
+  0x1BDC24 before `<city>_traffic.pck` at 0x1BDDF4 / 0x1BDE14 and the race's racers) lie below every other member,
+  so the cars, traffic and trains count as higher (an inference from that order; in the San Diego save state the
+  object grid DAT_0061B164 holds the 50 pedestrians at 0x013698E4..0x0136E884, 6 train segments at
+  0x0167FF04..0x01680624, 116 traffic cars at 0x016C8CA0..0x017181D0, 5 opponents at 0x017C0800..0x017C19C0 and the
+  player at 0x0199AF90). Ported (`Peds::avoid`).
 - **Detour** (FUN_004684C8): turn the facing about y by a = ∓π/8 · clamp(1 − distance / clearance, 0, 1) (FUN_0023F7B8
   rows (cos a, 0, −sin a), (0, 1, 0), (sin a, 0, cos a); minus when facing.z · lateral.x − facing.x · lateral.z ≥ 0);
   the point 2 m along it must lie in the current polygon (FUN_00466A68 → FUN_0023CA40, crossings on the +z ray). Then

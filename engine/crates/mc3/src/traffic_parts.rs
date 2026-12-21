@@ -71,6 +71,11 @@ pub enum PartEvent {
     /// FUN_00228B90: activated (level vt+0xD0 FUN_004E71B0) at the record's world matrix, then given the car's
     /// velocity there (FUN_0057C108) and its spin (FUN_0057C1D8). `slot` is the car.
     Detach { record: usize, slot: usize },
+    /// FUN_00223DA0's level vt+0x54 for a car leaving the world: from the traffic's update, after the world step, so
+    /// an active record is freed at once.
+    Release { record: usize },
+    /// FUN_00223DA0 after its parts: the car `slot` leaves, its vehicle (FUN_00229FC8) back to the pool first.
+    Left { slot: usize },
 }
 
 /// The ring of records and the level work they ask for.
@@ -120,14 +125,23 @@ impl PartRing {
         true
     }
 
-    /// FUN_00223DA0's loop (the car leaving the world): each slot's record is deactivated (level vt+0x54) and the
-    /// slot cleared. The records keep their matrices and flags.
-    pub fn release(&mut self, slots: &mut [Option<u8>; 4]) {
+    /// FUN_00223DA0's loop (car `slot` leaving the world): each slot's record is deactivated (level vt+0x54) and the
+    /// slot cleared, then the car's vehicle goes back to the pool (`Left`). The records keep their matrices and flags.
+    pub fn release(&mut self, slot: usize, slots: &mut [Option<u8>; 4]) {
         for s in slots.iter_mut() {
             if let Some(k) = s.take() {
-                self.events.push(PartEvent::Deactivate { record: k as usize });
+                self.events.push(PartEvent::Release { record: k as usize });
             }
         }
+        self.events.push(PartEvent::Left { slot });
+    }
+
+    /// The level work the traffic's update asked for (`Release`, `Left`), taken out of the queue in order; the contact
+    /// callback's (`Place`, `Deactivate`, `Detach`) stay for `take_events`.
+    pub fn take_outside(&mut self) -> Vec<PartEvent> {
+        let (out, keep): (Vec<_>, Vec<_>) = std::mem::take(&mut self.events).into_iter().partition(|e| matches!(e, PartEvent::Release { .. } | PartEvent::Left { .. }));
+        self.events = keep;
+        out
     }
 
     /// The level work since the last call.
@@ -224,6 +238,10 @@ pub struct PartBodies {
     /// The blasts' force and torque on frozen bodies: FUN_004DDE20 adds them to the accumulators, which only the next
     /// sleep test reads (FUN_0057C060: it wakes the body with them or, quiet, clears them, FUN_00578BB0).
     frozen_push: std::collections::HashMap<usize, (Vec3, Vec3)>,
+    /// The level the props share (`props::Records`, GU-118) and each record's active record there: a thrown or woken
+    /// record takes one (vt+0x104 FUN_004E6DD8 with +0x12 clear) from the free list the props use.
+    level: Option<crate::props::Level>,
+    records: Vec<Option<u32>>,
 }
 
 fn pose_of(m: Mat4) -> Pose {
@@ -259,7 +277,12 @@ impl PartBodies {
         let blast_parts = crate::traffic_body::blast_parts(&arch.bound);
         // The reset calls the level's vt+0x90 after the identity matrix, so the grid lists them there.
         let cells = vec![cell(arch.cg); RECORDS];
-        PartBodies { arch, handles, sleep: vec![None; RECORDS], held: vec![None; RECORDS], cells, blast_parts, blasted: Vec::new(), frozen_push: Default::default() }
+        PartBodies { arch, handles, sleep: vec![None; RECORDS], held: vec![None; RECORDS], cells, blast_parts, blasted: Vec::new(), frozen_push: Default::default(), level: None, records: vec![None; RECORDS] }
+    }
+
+    /// The level the props share, for the records' active records.
+    pub fn set_level(&mut self, level: crate::props::Level) {
+        self.level = Some(level);
     }
 
     /// The records out of the world (the traffic unloads).
@@ -272,8 +295,20 @@ impl PartBodies {
     }
 
     /// Deactivate (level vt+0x54 → vt+0xEC FUN_004E6CE0): a fixed body where it is, listed in that place's cell
-    /// (FUN_004E2E20).
+    /// (FUN_004E2E20). Its active record is freed at once outside the step, else at the step's end (+0x13, `ended`).
     fn deactivate(&mut self, world: &mut World, k: usize) {
+        if let (Some(level), Some(r)) = (&self.level, self.records[k]) {
+            let mut level = level.lock().unwrap();
+            level.deactivate(r);
+            if !level.stepping() {
+                self.records[k] = None;
+            }
+        }
+        self.fix(world, k);
+    }
+
+    /// The body inactive: fixed where it is and listed there.
+    fn fix(&mut self, world: &mut World, k: usize) {
         self.sleep[k] = None;
         self.held[k] = None;
         self.cells[k] = cell(self.centre(world, k));
@@ -305,8 +340,20 @@ impl PartBodies {
         }
     }
 
-    /// Activated (level vt+0x104 FUN_004E6DD8): a dynamic body with a fresh sleep object, at rest.
-    fn wake(&mut self, world: &mut World, k: usize) {
+    /// Activated (level vt+0x104 FUN_004E6DD8): a dynamic body with a fresh sleep object, at rest, and an active
+    /// record (list B within the step). Returns false for a record still active in the level (deactivated earlier in
+    /// this step, +0x13): vt+0xD0 FUN_004E71B0 does nothing for a state-1 object and the step's end frees it.
+    fn wake(&mut self, world: &mut World, k: usize) -> bool {
+        if let Some(level) = &self.level {
+            let mut level = level.lock().unwrap();
+            if self.records[k].is_some_and(|r| level.is_deferred(r)) {
+                return false;
+            }
+            if self.records[k].is_none() {
+                let stepping = level.stepping();
+                self.records[k] = Some(level.enter(stepping));
+            }
+        }
         let h = self.handles[k];
         if let Some(b) = world.physics.bodies.get_mut(h) {
             b.set_body_type(RigidBodyType::Dynamic, true);
@@ -315,6 +362,26 @@ impl PartBodies {
         self.held[k] = None;
         crate::props::set_groups(world, h, crate::props::awake_groups());
         self.list(world, k);
+        true
+    }
+
+    /// The step's end (`Props::settle_with`): records `offs` freed, a body its sleep object deactivated in the step
+    /// (kept active until now) fixed where it froze.
+    pub fn ended(&mut self, world: &mut World, offs: &[u32]) {
+        for &r in offs {
+            let Some(k) = self.records.iter().position(|&x| x == Some(r)) else { continue };
+            self.records[k] = None;
+            if self.sleep[k].is_some() {
+                self.fix(world, k);
+            }
+        }
+    }
+
+    /// FUN_00223DA0's frees from the traffic's update (`PartEvent::Release`), before the next step.
+    pub fn release(&mut self, world: &mut World, record: usize) {
+        if self.handles.len() >= RECORDS && self.sleep[record].is_some() {
+            self.deactivate(world, record);
+        }
     }
 
     /// After a step: every inactive record in contact with a moving body is activated, and the caller solves the step
@@ -326,10 +393,11 @@ impl PartBodies {
             return false;
         }
         let hit: Vec<usize> = (0..RECORDS).filter(|&k| self.sleep[k].is_none() && self.touched(world, k)).collect();
+        let mut any = false;
         for &k in &hit {
-            self.wake(world, k);
+            any |= self.wake(world, k);
         }
-        !hit.is_empty()
+        any
     }
 
     /// Whether a dynamic body is in contact with record `k`.
@@ -374,14 +442,18 @@ impl PartBodies {
                     }
                     self.list(world, record);
                 }
-                PartEvent::Deactivate { record } => {
+                PartEvent::Deactivate { record } | PartEvent::Release { record } => {
                     if self.sleep[record].is_some() {
                         self.deactivate(world, record);
                     }
                 }
+                PartEvent::Left { .. } => {}
                 PartEvent::Detach { record, slot } => {
                     let m = ring.records[record].matrix;
                     let (v, w) = velocity(world, slot, m.w_axis.truncate());
+                    if self.records[record].is_some_and(|r| self.level.as_ref().is_some_and(|l| l.lock().unwrap().is_deferred(r))) {
+                        continue;
+                    }
                     if let Some(b) = world.physics.bodies.get_mut(self.handles[record]) {
                         b.set_position(pose_of(m), true);
                     }
@@ -433,7 +505,12 @@ impl PartBodies {
                     self.held[k] = None;
                     crate::props::set_groups(world, h, crate::props::awake_groups());
                 }
-                SleepAction::Deactivate => self.deactivate(world, k),
+                // FUN_004E9820's sleep pass runs after vt+0x40 set +9: deferred (+0x13), the record stays active and
+                // frozen until the step's end (`ended`).
+                SleepAction::Deactivate => match (&self.level, self.records[k]) {
+                    (Some(level), Some(r)) => level.lock().unwrap().defer(r),
+                    _ => self.fix(world, k),
+                },
             }
         }
     }
@@ -555,6 +632,59 @@ mod tests {
         let h = world.physics.insert_body(RigidBodyBuilder::dynamic().translation(at).linvel(v).gravity_scale(0.0).can_sleep(false));
         world.physics.insert_collider(ColliderBuilder::ball(0.5).mass(100.0), Some(h));
         h
+    }
+
+    /// The records take their active records from the props' level: thrown in the step (list B), then released by
+    /// the traffic's update (freed at once); a deactivation in the step waits for its end.
+    #[test]
+    fn the_records_take_active_records_from_the_shared_level() {
+        let mut world = World::flat();
+        let mut parts = PartBodies::new(&mut world, archetype());
+        let level = crate::props::new_level();
+        parts.set_level(level.clone());
+        let mut ring = PartRing::default();
+        let mut slots = [None; 4];
+        ring.attach(0, &mut slots, &[Mat4::IDENTITY, Mat4::IDENTITY]);
+        ring.detach(0, 0, Mat4::IDENTITY, Mat4::from_translation(Vec3::new(5.0, 2.0, 0.0)));
+        level.lock().unwrap().start_step();
+        let events = ring.take_events();
+        parts.apply(&mut world, &mut ring, &events, STILL);
+        assert_eq!(parts.records[0], Some(0));
+        // Given out again in the same step (FUN_00228E00's vt+0x54): deferred, so still listed until the step's end,
+        // and a throw before then does nothing (vt+0xD0 on a state-1 object).
+        ring.attach(0, &mut slots, &[Mat4::IDENTITY]);
+        let events = ring.take_events();
+        parts.apply(&mut world, &mut ring, &events, STILL);
+        assert!(level.lock().unwrap().is_deferred(0));
+        parts.apply(&mut world, &mut ring, &[PartEvent::Detach { record: 0, slot: 0 }], STILL);
+        assert!(parts.sleep[0].is_none());
+        // Thrown in this step it is in list B: the step's end moves it to list A with +0x13 still set, and the next
+        // step's end frees it.
+        let end = |level: &crate::props::Level| {
+            let mut offs = Vec::new();
+            level.lock().unwrap().step_end(|r, e| {
+                if e == crate::props::StepEnd::Off {
+                    offs.push(r)
+                }
+            });
+            offs
+        };
+        assert!(end(&level).is_empty());
+        level.lock().unwrap().start_step();
+        let offs = end(&level);
+        parts.ended(&mut world, &offs);
+        assert_eq!((offs.as_slice(), parts.records[0]), (&[0][..], None));
+        // Thrown again outside the step, then the car leaves: freed at once, back on top of the free list.
+        parts.apply(&mut world, &mut ring, &[PartEvent::Detach { record: 1, slot: 0 }], STILL);
+        let r = parts.records[1].unwrap();
+        ring.release(0, &mut slots);
+        for e in ring.take_outside() {
+            if let PartEvent::Release { record } = e {
+                parts.release(&mut world, record);
+            }
+        }
+        assert_eq!(parts.records[1], None);
+        assert_eq!(level.lock().unwrap().enter(false), r);
     }
 
     /// A part at rest is a fixed collider until anything touches it; the first contact, however light, wakes it.
@@ -700,9 +830,9 @@ mod tests {
         assert!(!ring.detach(0, 3, local, car));
         assert_eq!(ring.records[0].matrix.w_axis.truncate(), Vec3::new(10.0, 1.0, 2.0));
         assert_eq!(ring.take_events(), vec![PartEvent::Detach { record: 0, slot: 3 }]);
-        ring.release(&mut slots);
+        ring.release(3, &mut slots);
         assert_eq!(slots, [None; 4]);
-        assert_eq!(ring.take_events(), vec![PartEvent::Deactivate { record: 0 }]);
+        assert_eq!(ring.take_events(), vec![PartEvent::Release { record: 0 }, PartEvent::Left { slot: 3 }]);
         // The record keeps its flag and matrix until it is taken again.
         assert!(ring.records[0].detached);
     }
