@@ -1898,8 +1898,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       - Not drawn into it: the garage props (FUN_00563C58 in game state 5: the 0x1D groups of FUN_003925D0, passes 2
         and 0x20) and the glows (FUN_005641E8 → FUN_00254130, mcGlow's flag-0x40 list). The map's depth is 32-bit
         float, the game's 16-bit.
-      - The backdrop is sampled repeating: the sprite's UVs run u0 .. u0 + width, but the `fx_static_envmap_*`
-        texture objects' CLAMP is not traced (tex.md flags).
+      - (Resolved 2026-12-21: the backdrop repeats, as the port samples it. FUN_00562F68 binds it through the texture
+        object (+0x34 → the current-texture slot, vtable +0x2C at 0x5636B4), whose CLAMP_1 FUN_0052BDD0 builds from
+        the flags word +0x8C; the six `fx_static_envmap_*` files have `flags2` 0, and none of FUN_0052C758's 16
+        callers clamps them (the HUD and fonts change the filter, 0x24E230 ors 0x60000, 0x1D6928 / 0x1DC9B4 /
+        0x5292A0 act on render targets FUN_0052C008 makes, 0x52BA6C / 0x52BCF8 are the load paths). Tex.md
+        "Sampling state".)
       - The PS2 interpolates the pass-3 colour (the Fresnel alpha) affinely in screen space; the engine's varying is
         perspective-correct, as its other vertex colours.
       - Pass 1's As is taken as 1 (the paint map's alpha is 0x80 where `paint_map` fills it; the ramp sprite's

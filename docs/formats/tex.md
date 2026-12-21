@@ -59,6 +59,10 @@ shared by name (FUN_00521ED0), so the last change counts for every user. Changes
   and the clock's, rank's and lap counter's (0). `smallspace` is 1 (text splashes, lists FUN_005864B0, keyboard heading),
   `fe_font_01_pal` 0; nothing sets the others.
 
+- No caller clamps a loaded file's texture: 0x24E230 ors 0x60000 (filter bits only) into two of its object's
+  textures, and 0x1D6928, 0x1DC9B4 and 0x5292A0 (clamp u and v, bilinear) change render targets made by FUN_0052C008.
+  So the car environment map's `fx_static_envmap_*` backdrops (`flags2` 0) repeat (vu1.md "The environment map").
+
 Port: `UiSampling::TEX` / `TEX_NEAREST`, `font::smooth`. A GS pixel samples at its whole coordinate and the port's at its centre,
 so the game's x − 0.5 is x in the port and its unshifted x is x + 0.5. Not compared with the PS2 game.
 
