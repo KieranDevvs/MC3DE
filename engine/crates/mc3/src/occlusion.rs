@@ -107,6 +107,15 @@ impl OccluderView {
         OccluderView { sets }
     }
 
+    /// FUN_0039B840(view, lo, hi, matrix, 1): the box `lo`..`hi` through `matrix` is culled when all eight corners lie
+    /// outside one frustum plane (the clip flags against the scratchpad matrices, all of 0x555 left after the AND),
+    /// or, for some set, every corner has n · x − d ≤ DAT_0065C8C4 (−0.0) for every plane.
+    pub fn box_culled(&self, view_proj: Mat4, lo: Vec3, hi: Vec3, matrix: Mat4) -> bool {
+        let corners: [Vec3; 8] = std::array::from_fn(|i| matrix.transform_point3(Vec3::new(if i & 1 != 0 { hi.x } else { lo.x }, if i & 2 != 0 { hi.y } else { lo.y }, if i & 4 != 0 { hi.z } else { lo.z })));
+        let outside = frustum_planes(view_proj).iter().any(|p| corners.iter().all(|&x| p.truncate().dot(x) + p.w < 0.0));
+        outside || self.sets.iter().any(|s| s.iter().all(|p| corners.iter().all(|&x| p.truncate().dot(x) - p.w <= 0.0)))
+    }
+
     /// FUN_0039E8E0: hidden when, for some set, the sphere is at least its radius inside every plane.
     pub fn occluded(&self, centre: Vec3, radius: f32) -> bool {
         self.sets.iter().any(|s| s.iter().all(|p| p.truncate().dot(centre) - p.w <= -radius))
@@ -157,6 +166,26 @@ mod tests {
         let far = Vec3::new(0.0, 0.0, 120.0);
         let vp = glam::Mat4::perspective_rh(1.0, 1.0, 0.5, 1000.0) * glam::Mat4::look_at_rh(far, Vec3::ZERO, Vec3::Y);
         assert!(OccluderView::build(&occ, far, vp).sets.is_empty());
+    }
+
+    /// FUN_0039B840: a box is culled behind the occluder or wholly outside one frustum plane, not when it pokes out.
+    #[test]
+    #[allow(deprecated)]
+    fn a_box_is_culled_behind_the_occluder_or_off_screen() {
+        let occ = boxy();
+        let eye = Vec3::new(0.0, 0.0, 30.0);
+        let vp = glam::Mat4::perspective_rh(1.0, 1.0, 0.5, 1000.0) * glam::Mat4::look_at_rh(eye, Vec3::ZERO, Vec3::Y);
+        let view = OccluderView::build(&occ, eye, vp);
+        let (lo, hi) = (Vec3::new(-1.0, -0.5, -2.0), Vec3::new(1.0, 0.5, 2.0));
+        let at = |p: Vec3| glam::Mat4::from_translation(p);
+        assert!(view.box_culled(vp, lo, hi, at(Vec3::new(0.0, 0.0, -20.0))));
+        assert!(!view.box_culled(vp, lo, hi, at(Vec3::new(0.0, 0.0, 15.0))));
+        // Half out from behind the box's shadow: seen.
+        assert!(!view.box_culled(vp, lo, hi, at(Vec3::new(8.0, 0.0, -10.0))));
+        // Behind the camera: culled by the near plane.
+        assert!(view.box_culled(vp, lo, hi, at(Vec3::new(0.0, 0.0, 40.0))));
+        // Without occluders, only the frustum.
+        assert!(!OccluderView::default().box_culled(vp, lo, hi, at(Vec3::new(0.0, 0.0, -20.0))));
     }
 }
 

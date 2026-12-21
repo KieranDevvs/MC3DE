@@ -335,7 +335,10 @@ props (slot 4), the traffic (slot 6), the cars (slot 10). Emitters:
   DAT_006B9D20 (1, 0.9, 0.6, 1)), each group only when the model has it (+0x570 bits 4 / 8 / 2 / 1). The colours
   are set at the traffic init 0x22DBB8..0x22DC58 (`TrafficLamps::reflections`, `CityTraffic::reflection_cars`).
 - **Cars** (the car renderer, mask 0x594; FUN_003071F8 / FUN_003072A0 only swap in its draw lists): FUN_002FD818
-  pass 4, for a car whose +0x40 + 4·view is set (FUN_0039B840 at 0x2F6328, not traced), calls FUN_00310BE8 and, with
+  pass 4, for a car whose +0x40 + 4·view is set (= !FUN_0039B840 at 0x2F6328: the bound's AABB (FUN_0025D950 +0x08 / +0x14)
+  × DAT_0061631C = 1.1 through the car's matrix is culled when all eight corners lie outside one frustum plane, or
+  for some selected occluder every corner has n · x − d ≤ DAT_0065C8C4 = −0.0 on every plane; ported as
+  `OccluderView::box_culled`), calls FUN_00310BE8 and, with
   the neon on (customisation +5000), FUN_002FFD08 modes 1 and 4. FUN_00310BE8 ("Car light flares"): the headlights
   +0x90 (lights +0xC0 with alpha × fadeA), the fog lights (white, fadeA), each when fadeA > 0.01, the brake lights
   ((1, 0.1, 0.1), (fadeA + fadeB) / 2, when that is above 0.01) and the side lights ((0.8, 0.8, 0.2), fadeA / 2, when

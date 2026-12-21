@@ -244,9 +244,7 @@ impl replay::Scene for ReplayLevel<'_> {
 /// The player car as the replay director reads it (`replay::CarView`).
 fn replay_car(w: &World, car: &Car) -> replay::CarView {
     let m = car.pose(w);
-    let (lo, hi) = car.sim.as_ref().and_then(|s| s.tune.bound.as_ref()).map_or((Vec3::ZERO, Vec3::ZERO), |b| {
-        b.vertices.iter().fold((Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)), |(lo, hi), v| (lo.min(Vec3::from(*v)), hi.max(Vec3::from(*v))))
-    });
+    let (lo, hi) = car.bound_box().unwrap_or((Vec3::ZERO, Vec3::ZERO));
     replay::CarView {
         pos: m.w_axis.truncate(),
         rows: [m.x_axis.truncate(), m.y_axis.truncate(), m.z_axis.truncate()],
@@ -11956,7 +11954,14 @@ impl Game {
                 let ground_y = |c: &Car| car_ground_hit(world, c).map_or(-10000.0, |(p, _, _)| p.y + neon::ground_lift(self.garage, c.wheel_count() == 2));
                 let mut locals: Vec<&OpponentCar> = self.opponents.iter().filter(|o| o.local.is_some()).collect();
                 locals.sort_by_key(|o| std::cmp::Reverse(o.local));
+                // Only a car the view sees: the draw's flag +0x40 + 4·view = !FUN_0039B840(view, the bound's AABB ×
+                // DAT_0061631C = 1.1, the car's matrix, frustum on) (0x2F6328..0x2F6340).
+                let view_proj = proj * view;
+                let seen = |c: &Car| c.bound_box().is_none_or(|(lo, hi)| !self.occluder_view.box_culled(view_proj, lo * 1.1, hi * 1.1, c.pose(world)));
                 let car_pass = |lights: &glow::CarLights, c: &Car, head: glam::Vec4, list: &mut Vec<particles::Sprite>| {
+                    if !seen(c) {
+                        return;
+                    }
                     for s in lights.reflections(c.pose(world), ground_y(c), head, &road_view) {
                         glow::push_reflection(list, entries_full, Some(s));
                     }
@@ -11968,6 +11973,7 @@ impl Game {
                     car_pass(l, car, self.head_color, &mut road_list);
                     let rot = glam::Mat3::from_quat(*world.physics.bodies[car.chassis].rotation());
                     if let (Some(n), Some(sim)) = (&self.neon, &car.sim)
+                        && seen(car)
                         && let Some((lo, hi)) = hull_bounds(sim)
                         && 3 <= sim.wheels.len()
                         && let Some((frame, pos, p)) = neon::ground_frame(rot, car_ground_hit(world, car), neon::ground_lift(self.garage, car.wheel_count() == 2))

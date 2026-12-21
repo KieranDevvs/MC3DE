@@ -1921,6 +1921,12 @@ impl Car {
         (b.centroid.len() == 3).then(|| Vec3::new(b.centroid[0], b.centroid[1], b.centroid[2]))
     }
 
+    /// The bound's AABB (FUN_0025D950 +0x08 / +0x14), None without an exported bound.
+    pub fn bound_box(&self) -> Option<(Vec3, Vec3)> {
+        let b = self.sim.as_ref()?.tune.bound.as_ref()?;
+        (!b.vertices.is_empty()).then(|| b.vertices.iter().fold((Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)), |(lo, hi), v| (lo.min(Vec3::from(*v)), hi.max(Vec3::from(*v)))))
+    }
+
     /// The bound's AABB max z (FUN_0025D950 +0x1C), 0 without an exported bound.
     pub fn bound_max_z(&self) -> f32 {
         self.sim.as_ref().and_then(|s| s.tune.bound.as_ref()).map_or(0.0, |b| b.max[2])

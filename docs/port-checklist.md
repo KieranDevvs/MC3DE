@@ -1823,7 +1823,9 @@ values below are interim placeholders that keep the engine runnable; each must b
         drawn into it: the props' `reflect` meshes (FUN_00396DA8; the export keeps no prop lod flags, GU-125) and the
         pack-loaded renderers with bit 4. The road reflection list (since 2026-12-13 with the props', traffic's, car
         lights' and neon's entries, glow.md "The road reflection list"): the car draw's per-view flag +0x40 + 4·view
-        (FUN_0039B840, not traced) is not modelled, so every car adds its entries; a traffic group the model lacks adds
+        (resolved 2026-12-21: = !FUN_0039B840 at 0x2F6328..0x2F6340, the bound's AABB × DAT_0061631C = 1.1 through
+        the car's matrix culled when all corners lie outside one frustum plane or inside one occluder set's planes,
+        threshold DAT_0065C8C4 = −0.0; `OccluderView::box_culled`, so a car the view does not see adds no entries); a traffic group the model lacks adds
         nothing (the game passes a null light array with count 2 to FUN_00255EE0, reading address 0); the port has no
         trailers, so the tail lights always take the car's matrix; the car lights' ground frame is the port's ray
         probe (FUN_002F7F80, as the neon's). Checked 2026-12-13:
