@@ -1909,6 +1909,13 @@ values below are interim placeholders that keep the engine runnable; each must b
         box's colour bytes (`text_color`), so the GS gives texel × colour >> 7 (about twice the colour for a white
         texel). Next: the Jetta's `HudColor` bytes (decal.pck root +0x84 entry) to see which side's 2D path is off;
         if it is the port's, the same factor may run through every layer (the display path), not the sky or glow.
+        Read the same day: vp_jetta_03.carcfg `HudColor 11` = decal.pck root +0x84 (`calipercolors`) entry 11
+        `hud_orange` (255, 179, 0, 255). Neither draws the digits' core at that colour: PCSX2 peaks at (172, 121, 9),
+        about 0.65 of it, the port at (133, 94, 5), 0.52. The port's 0.52 is its text alpha: `element_color` halves
+        the alpha to 0x80 / 255 and `text_color` halves that again to 0x40 / 0x80 = 0.5, so the digits blend at half
+        over the dark ground (255 × 0.5 + ~10). So the HUD's 1.27× is a text-alpha question (whether the box colour's
+        alpha is halved once or twice on the PS2, a HUD item, not GU-128) and not proof of a global display gain; the
+        sky's 1.3× stands on its own.
       - Frame alpha (the source weight with `m_useFbAlpha`, 19 of 39 files): the port writes each draw's own As where
         the GS writes As (blending never touches it; the clear writes 0, the sky hat and single-texture city / prop
         draws their texel × vertex alpha, `city_window` its base texture's alpha, `city_road` its grain's, the decal
