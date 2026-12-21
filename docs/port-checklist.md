@@ -2549,6 +2549,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       view and compare. `--simulate` counts physics steps; with 1500 steps (25 s) on sd_circuit_easy_balboa_race01
       the racers have left the view, so a view with them 100 m ahead is still to find (e.g. a step count between,
       or a camera placed behind them). Untried for new PCSX2 states: playing back an authored PCSX2 input recording.
+      2026-12-21: at 1000 steps the port shows the racers' icons ~100 m ahead. Same pixel test in the icon region:
+      PCSX2 median RGB (123, 139, 255), R/B 0.50, G/B 0.57; the port (122, 111, 190)-ish median (103, 111, 190), R/B
+      0.53, G/B 0.57. The hue matches (the colour slot and tint are right); the port is about 3/4 as bright, but its
+      shot is a different place on another race with tyre smoke over the icons, so brightness is not settled: it needs
+      the same place and lighting (the rig at the icon) in both.
 - [x] GU-95 The career's dynamic difficulty at the race set-up (`difficulty::career_preset`, G-04; opened
       2026-12-08): the checkpoint mediator's vt+0x34 FUN_003F6D60 sets the current race record's difficulty
       (+0x10 / +0x14 ratio through FUN_003F65B8, once, +0x07) and FUN_003F68F8 writes the throttle scale +0x3C
