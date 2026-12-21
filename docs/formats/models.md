@@ -220,17 +220,23 @@ before its draw and FUN_002AD160(1, 0, 0, 0) after it.
   column) the pixel the edge crosses is drawn with alpha = that pixel's covered fraction along the minor axis. The
   ALPHA blend runs even with ABE 0 and z is not written. The alpha test runs on the fragment's own alpha before the
   coverage replaces it.
-- Port (PC-side equivalent, `mc3_assets::Material::aa1`, `Batch::aa1`, scene.wgsl `vs_aa1_edge`): after each such
-  batch's colour, an edge draw sends the batch's triangles again. Each corner is pushed about one pixel outwards along
-  its two edges, with the triangle's other corners carried per corner (`GpuEdgeVertex`). The fragment keeps pixels
-  whose centre is outside the triangle and within half a pixel of an edge along the edge's minor axis. Its alpha is
-  the product of clamp(0.5 + distance, 0, 1) over the three edges, in 1/128 steps, blended (Cs − Cd)·α + Cd with
-  colour only, LEQUAL and no z write. Differences from the GS:
-  - The GS draws a triangle's edge pixels with that triangle, so a later triangle's interior can cover an earlier
-    triangle's edges. The port draws all of a batch's edges after its interiors.
-  - The GS also redraws the crossed pixels whose centre is inside the triangle, which leaves the same colour. The port
-    skips them.
-  - Near corners the port multiplies the edges' fractions, where the GS steps each edge separately.
+- Port (GU-126 / GU-127). `triangle_runs` visits each instance in order and draws each indexed triangle,
+  then its matching expanded edge triple before the next interior. This costs extra draw calls on the three
+  AA1 classes. Other batches retain their instanced ranges. The edge buffer uses the same triple offsets as
+  the index buffer. If invalid indices made the streams different lengths the renderer omits the edge draw.
+- `aa1_sample` evaluates the dependent-axis step at the pixel centre using the signed edge function divided
+  by the major span. Corners use 1/16 pixel precision relative to the viewport's first pixel centre.
+  A sample outside two edges is rejected. On a tie the top/left edge belongs to the interior and the
+  bottom/right edge gets full edge coverage. The bounds follow
+  [PCSX2 DrawEdgeTriangle](https://raw.githubusercontent.com/PCSX2/pcsx2/master/pcsx2/GS/Renderers/SW/GSRasterizer.cpp).
+  Coverage is truncated after scaling by 65535 and shifting right nine bits, so half coverage gives 63,
+  full gives 127. The RGB edge blend keeps LEQUAL and depth writes off.
+- Verified by `aa1_runs_keep_each_instance_in_triangle_order` and the headless GPU test
+  `aa1_corner_coverage_on_gpu`. Compared to the preceding build, the four car scenes changed by
+  907 to 1094 pixels each. The other four were unchanged. No baseline was replaced.
+- Remaining differences and verification:
+  - The expanded triangle uses a capped miter. A very sharp tip may not reach every sample.
+  - The reference is the software rasterizer. The saved Jetta frame still needs a direct comparison.
   - Triangles with a corner behind the eye get no edge draw.
   - The other corners' positions are not morphed (only carpaint morphs).
 

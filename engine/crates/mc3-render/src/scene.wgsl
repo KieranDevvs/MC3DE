@@ -89,9 +89,10 @@ struct VertexOut {
     @location(10) @interpolate(linear) fresnel: f32,
     // The instance's rig ambient (rgb) and w = 1 when that rig is set (the car rig or the object's own).
     @location(11) rig_ambient: vec4<f32>,
-    // The AA1 edge draw (vs_aa1_edge): the fragment's distance inside each of its triangle's three edges, in pixels
-    // along the edge's minor axis (negative outside), interpolated linearly in screen space. Zero elsewhere.
-    @location(12) @interpolate(linear) edge: vec3<f32>,
+    // Unexpanded corners and pixel centre local to this viewport, including split views.
+    @location(12) @interpolate(flat) edge_ab: vec4<f32>,
+    @location(13) @interpolate(flat) edge_c: vec2<f32>,
+    @location(14) @interpolate(linear) edge_pixel: vec2<f32>,
 };
 
 // The unfogged part of the colour (specular's reflection pass has fogblend 0); `fogged` adds it after the fog.
@@ -120,17 +121,10 @@ fn vs_main(v: VertexIn) -> VertexOut {
 // set PRMODE AA1 through FUN_002AD160(1, 1, 0, 0)). PCSX2, the agreed reference, rasterises the triangle's interior
 // as usual (alpha 0x80 there, so the ALPHA blend (Cs − Cd)·As + Cd leaves Cs) and then steps along each edge, drawing
 // the pixel the edge crosses on each row (column, for an x-major edge) with alpha = the pixel's covered fraction
-// along the minor axis, blended by the ALPHA register and without z write. This draws the batch's triangles again,
-// each corner pushed a pixel outwards (the triangle's edges from the corner's next and previous positions); the
-// fragment shader keeps only pixels whose centre is outside the triangle and within half a pixel of an edge.
+// along the minor axis, blended by the ALPHA register and without z write. Each triangle's expanded
+// draw follows its own interior. Coverage is evaluated at pixel centres on the original three edges.
 fn edge_cross(a: vec2<f32>, b: vec2<f32>) -> f32 {
     return a.x * b.y - a.y * b.x;
-}
-
-// The distance of q inside the edge a → b (σ: the triangle's winding) along the edge's minor axis, in pixels.
-fn edge_distance(a: vec2<f32>, b: vec2<f32>, q: vec2<f32>, sigma: f32) -> f32 {
-    let d = b - a;
-    return sigma * edge_cross(d, q - a) / max(max(abs(d.x), abs(d.y)), 1e-6);
 }
 
 @vertex
@@ -171,19 +165,44 @@ fn vs_aa1_edge(v: VertexIn, @location(14) next: vec3<f32>, @location(15) prev: v
     }
     let q = p + o;
     out.clip = vec4<f32>(out.clip.xy + o / to_px * out.clip.w, out.clip.zw);
-    out.edge = vec3<f32>(edge_distance(s[0], s[1], q, sigma), edge_distance(s[1], s[2], q, sigma), edge_distance(s[2], s[0], q, sigma));
+    // GS integer sample centres vs wgpu half-integers. Use local coordinates so a
+    // split viewport does not need its framebuffer origin in the camera uniform.
+    let origin = 0.5 * (size - vec2<f32>(1.0));
+    out.edge_ab = round((vec4<f32>(s[0], s[1]) + origin.xyxy) * 16.0) / 16.0;
+    out.edge_c = round((s[2] + origin) * 16.0) / 16.0;
+    out.edge_pixel = q + origin;
     return out;
 }
 
-// The AA1 coverage of an edge pixel (0: not an edge pixel). The pixel spans ±0.5 along each edge's minor axis, so its
-// covered fraction behind edge i is clamp(0.5 + distance_i, 0, 1); pixels whose centre is inside every edge are the
-// interior draw's. Near a corner the fractions multiply. In 1/128 steps (the GS's alpha, 0x80 = 1).
-fn aa1_coverage(in: VertexOut) -> f32 {
-    if (min(min(in.edge.x, in.edge.y), in.edge.z) >= 0.0) {
-        return 0.0;
+// GU-127: evaluate the major-axis step directly at this pixel. The signed cross product
+// divided by the major span is the distance on the dependent axis. Only one edge can
+// own a pixel: the other two half-plane tests must pass (PCSX2 DrawEdgeTriangle).
+fn aa1_sample(a: vec2<f32>, b: vec2<f32>, c: vec2<f32>, p: vec2<f32>) -> f32 {
+    let winding = sign(edge_cross(b - a, c - a));
+    if (winding == 0.0) { return 0.0; }
+    var corners = array<vec2<f32>, 3>(a, b, c);
+    var coverage = 0.0;
+    for (var i = 0u; i < 3u; i++) {
+        let u = corners[i];
+        let v = corners[(i + 1u) % 3u];
+        let d = (v - u) * winding;
+        let side = edge_cross(d, p - u);
+        let top_left = d.y < 0.0 || (d.y == 0.0 && d.x > 0.0);
+        if (side > 0.0 || (side == 0.0 && top_left)) { continue; }
+        let span = max(abs(d.x), abs(d.y));
+        if (coverage > 0.0 || side <= -span) { return 0.0; }
+        let lo = min(u, v);
+        let hi = max(u, v);
+        if (p.x < floor(lo.x) || p.x > ceil(hi.x) ||
+            p.y < ceil(lo.y - 1.0) || p.y > floor(hi.y + 1.0)) { return 0.0; }
+        coverage = (span + side) / span;
     }
-    let f = clamp(in.edge + vec3<f32>(0.5), vec3<f32>(0.0), vec3<f32>(1.0));
-    return floor(f.x * f.y * f.z * 128.0) / 128.0;
+    // The software GS keeps the upper seven bits of the unsigned 16-bit coverage.
+    return floor(coverage * (65535.0 / 512.0)) / 128.0;
+}
+
+fn aa1_coverage(in: VertexOut) -> f32 {
+    return aa1_sample(in.edge_ab.xy, in.edge_ab.zw, in.edge_c, round(in.edge_pixel));
 }
 
 // The edge pixels of an AA1 class with alpha test ALWAYS (`more_chrome_wheel_hi_lod_aa`): the colour the interior

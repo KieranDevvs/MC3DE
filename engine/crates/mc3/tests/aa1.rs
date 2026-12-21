@@ -1,0 +1,79 @@
+use wgpu::*;
+#[test]
+fn aa1_corner_coverage_on_gpu() {
+    let instance = Instance::new(InstanceDescriptor::new_without_display_handle());
+    let Ok(adapter) = pollster::block_on(instance.request_adapter(&Default::default())) else {
+        eprintln!("AA1 GPU check skipped: no adapter");
+        return;
+    };
+    let (d, q) = pollster::block_on(adapter.request_device(&Default::default())).unwrap();
+    let src = include_str!("../../mc3-render/src/scene.wgsl").replace("\r\n", "\n");
+    // Compile the actual shader functions in isolation, without a window or game assets.
+    let code = src
+        [src.find("fn edge_cross(").unwrap()..src.find("@vertex\nfn vs_aa1_edge").unwrap()]
+        .to_string()
+        + &src[src.find("fn aa1_sample(").unwrap()..src.find("fn aa1_coverage(").unwrap()]
+        + r#"
+ @group(0) @binding(0) var<storage,read_write> data: array<f32>;
+ @compute @workgroup_size(1) fn main() {
+ let a=vec2f(0.25,0.25); let b=vec2f(4.25,0.25); let c=vec2f(0.25,4.25);
+ data[0]=aa1_sample(a,b,c,vec2f(0,0));
+ data[1]=aa1_sample(a,b,c,vec2f(1,0));
+ data[2]=aa1_sample(c,b,a,vec2f(1,0));
+ data[3]=aa1_sample(a,b,c,vec2f(1,1));
+ data[4]=aa1_sample(a,b,c,vec2f(2,3));
+ data[5]=aa1_sample(vec2f(0),vec2f(4,0),vec2f(0,4),vec2f(2,2));
+ data[6]=aa1_sample(vec2f(0),vec2f(4,0),vec2f(0,4),vec2f(2,0));
+ data[7]=aa1_sample(a,a,c,vec2f(0,1));
+ }"#;
+    let module = d.create_shader_module(ShaderModuleDescriptor {
+        label: None,
+        source: ShaderSource::Wgsl(code.into()),
+    });
+    let pipe = d.create_compute_pipeline(&ComputePipelineDescriptor {
+        label: None,
+        layout: None,
+        module: &module,
+        entry_point: Some("main"),
+        compilation_options: Default::default(),
+        cache: None,
+    });
+    let buf = |usage| {
+        d.create_buffer(&BufferDescriptor {
+            label: None,
+            usage,
+            size: 32,
+            mapped_at_creation: false,
+        })
+    };
+    let out = buf(BufferUsages::COPY_SRC | BufferUsages::STORAGE);
+    let target = buf(BufferUsages::COPY_DST | BufferUsages::MAP_READ);
+    let bg = d.create_bind_group(&BindGroupDescriptor {
+        label: None,
+        layout: &pipe.get_bind_group_layout(0),
+        entries: &[BindGroupEntry {
+            binding: 0,
+            resource: out.as_entire_binding(),
+        }],
+    });
+    let mut enc = d.create_command_encoder(&Default::default());
+    {
+        let mut pass = enc.begin_compute_pass(&Default::default());
+        pass.set_pipeline(&pipe);
+        pass.set_bind_group(0, &bg, &[]);
+        pass.dispatch_workgroups(1, 1, 1);
+    }
+    enc.copy_buffer_to_buffer(&out, 0, &target, 0, 32);
+    q.submit([enc.finish()]);
+    let slice = target.slice(..);
+    slice.map_async(MapMode::Read, |r| r.unwrap());
+    d.poll(PollType::wait_indefinitely()).unwrap();
+    let bytes = slice.get_mapped_range().unwrap();
+    let values: Vec<_> = bytes
+        .chunks_exact(4)
+        .map(|x| (f32::from_le_bytes(x.try_into().unwrap()) * 128.) as u8)
+        .collect();
+    // Outside both edges, horizontal 3/4 (both windings), interior, diagonal 1/2,
+    // bottom-right tie, top-left tie and zero area. GS scales by 65535 then shifts 9.
+    assert_eq!(values, [0, 95, 95, 0, 63, 127, 0, 0]);
+}

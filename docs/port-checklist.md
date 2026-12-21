@@ -2519,15 +2519,10 @@ values below are interim placeholders that keep the engine runnable; each must b
         PRMODECONT (0x1A) = 0 (0x52F80C). So the 7 `_aa` instances (5 unflagged, 2 flagged) draw with AA1 on (alpha test
         ALWAYS, ALPHA (Cs − Cd)·As + Cd, ABE 0, z write, `colorwrite rgb`), and FUN_003BDFF0 then turns it off
         (FUN_002AD160(1, 0, 0, 0)). The port (`Material::aa1`, `Batch::aa1`, scene.wgsl `vs_aa1_edge` / `fs_aa1_edge`):
-        after the batch's colour, the same triangles are drawn again with each corner pushed about a pixel out. Pixels
-        whose centre is outside the triangle and within half a pixel of an edge (along its minor axis) blend the
-        material's colour by their covered fraction (Cs − Cd)·α + Cd, colour only, LEQUAL, without z write, as PCSX2's
-        software renderer draws AA1 edges (from its source, not checked against a running PCSX2). Verified by the
-        tests `aa1_classes_are_the_three_anti_aliased_templates` and `aa1_edge_corners_carry_their_triangle`. The four
-        car goldens differ from the earlier renders only along the trim and chrome edges (about 500 pixels each, at
-        most 44 / 255), all within tolerance. No golden shows the rims' `_aa` class. Interim: the edge draw runs after
-        the batch's interiors, where the GS draws each triangle's edges with that triangle. The coverage near a corner
-        is the product of the edges' fractions, where the GS steps each edge separately. A triangle crossing the eye
+        each AA1 triangle's expanded edge draw follows its own interior. Corner coverage uses a single
+        major-axis step with both other half-plane tests, top-left ownership and GS seven-bit quantisation
+        (models.md). Verified by the triangle order test and eight GPU cases in mc3/tests/aa1.rs. All eight
+        goldens pass. No golden shows the rims' `_aa` class. Interim: A triangle crossing the eye
         plane gets no edge draw. The image has not been compared with PCSX2. Checked 2026-12-21 against GU-126's
         carpaint leftover (bce98037): it does not reach the rim classes. The wheel parts draw before the body's first
         carpaint (the `x_off` save: the exhaust and wheel draws precede 0x10E2BC), each car starts from the defaults

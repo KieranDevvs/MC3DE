@@ -316,6 +316,19 @@ struct EdgeMesh {
     indices: Vec<u32>,
 }
 
+// Each edge triple follows its own indexed triangle before the next can cover it.
+// Non-AA1 draws retain one range for the entire instanced batch.
+fn triangle_runs(slots: std::ops::Range<u32>, count: u32, aa1: bool)
+    -> impl Iterator<Item = (std::ops::Range<u32>, std::ops::Range<u32>)>
+{
+    let instances = if aa1 { slots.clone() } else { 0..1 };
+    instances.flat_map(move |i| {
+        let range = if aa1 { i..i + 1 } else { slots.clone() };
+        let n = if aa1 { count / 3 } else { 1 };
+        (0..n).map(move |t| (range.clone(), if aa1 { t * 3..t * 3 + 3 } else { 0..count }))
+    })
+}
+
 struct GpuPrimitive {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
@@ -3693,56 +3706,60 @@ impl Renderer {
                         } else {
                             batch.frame_alpha.then(|| &p.frame_alpha[batch.cull as usize])
                         };
-                        // GU-126 / GU-127: the AA1 classes' coverage edge draw after their colour (the GS draws each
-                        // triangle's edge pixels with it; the port draws the batch's edges after its interiors).
-                        let edge = prim.edges.as_ref().filter(|_| batch.aa1).map(|e| (&p.aa1_edge[(batch.pass == Pass::TypeSource) as usize][batch.cull as usize], Some(e)));
-                        for (pipeline, edge) in resolved.chain(alpha).map(|p| (p, None)).chain(edge) {
-                            *drawn += 1;
-                            if current != Some(pipeline as *const _) {
-                                pass.set_pipeline(pipeline);
-                                current = Some(pipeline as *const _);
-                            }
-                            if let Some(e) = edge {
-                                pass.set_vertex_buffer(0, e.vertices.slice(..));
-                            }
-                            let draw = |pass: &mut wgpu::RenderPass<'_>, range: std::ops::Range<u32>| match edge {
-                                Some(e) => pass.draw(0..e.count, range),
-                                None => pass.draw_indexed(0..prim.index_count, 0, range),
-                            };
-                            if thumb.is_none() && mask.is_none() && pre_body.is_none() {
-                                pass.set_bind_group(1, &model.material_groups[prim.material], &[]);
-                                draw(pass, slots.clone());
-                                continue;
-                            }
-                            // GU-111: per object, the draw level from its sphere picks each texture's thumbnail; runs
-                            // of drawn instances in the same state share a draw.
-                            // Bits 0 / 1: the base / layer thumbnail; bit 2: the pre-body window (GU-125).
-                            let state = |slot: u32| {
-                                let window = (pre_body.is_some_and(|(_, k)| k[slot as usize]) as usize) << 2;
-                                let Some(thumb) = thumb else { return window };
-                                let level = model.spheres.get(slot as usize).copied().flatten().map_or(0, |s| {
-                                    draw_level((s.truncate() - frame.camera_pos).length() - s.w)
-                                });
-                                window | (thumb.levels[0] < level) as usize | ((thumb.levels[1] < level) as usize) << 1
-                            };
-                            let mut start = slots.start;
-                            while start < slots.end {
-                                if !on(start) {
-                                    start += 1;
+                        // GU-126 / GU-127: keep the edge stream aligned with the index buffer.
+                        let edge = prim.edges.as_ref().filter(|e| batch.aa1 && e.count == prim.index_count).map(|e| (&p.aa1_edge[(batch.pass == Pass::TypeSource) as usize][batch.cull as usize], Some(e)));
+                        for (slots, indices) in triangle_runs(slots.clone(), prim.index_count, edge.is_some()) {
+                            if mask.is_some() && !slots.clone().any(on) { continue; }
+                            for (pipeline, edge) in resolved.clone().chain(alpha).map(|p| (p, None)).chain(edge) {
+                                *drawn += 1;
+                                if current != Some(pipeline as *const _) {
+                                    pass.set_pipeline(pipeline);
+                                    current = Some(pipeline as *const _);
+                                }
+                                if let Some(e) = edge {
+                                    pass.set_vertex_buffer(0, e.vertices.slice(..));
+                                } else if batch.aa1 {
+                                    pass.set_vertex_buffer(0, prim.vertices.slice(..));
+                                }
+                                let draw = |pass: &mut wgpu::RenderPass<'_>, range: std::ops::Range<u32>| match edge {
+                                    Some(_) => pass.draw(indices.clone(), range),
+                                    None => pass.draw_indexed(indices.clone(), 0, range),
+                                };
+                                if thumb.is_none() && mask.is_none() && pre_body.is_none() {
+                                    pass.set_bind_group(1, &model.material_groups[prim.material], &[]);
+                                    draw(pass, slots.clone());
                                     continue;
                                 }
-                                let s = state(start);
-                                let mut end = start + 1;
-                                while end < slots.end && on(end) && state(end) == s {
-                                    end += 1;
-                                }
-                                let group = match pre_body.filter(|_| s & 4 != 0) {
-                                    Some((g, _)) => g[s & 3].as_ref().or(g[0].as_ref()),
-                                    None => thumb.filter(|_| s != 0).and_then(|t| t.groups[s - 1].as_ref()),
+                                // GU-111: per object, the draw level from its sphere picks each texture's thumbnail; runs
+                                // of drawn instances in the same state share a draw.
+                                // Bits 0 / 1: the base / layer thumbnail; bit 2: the pre-body window (GU-125).
+                                let state = |slot: u32| {
+                                    let window = (pre_body.is_some_and(|(_, k)| k[slot as usize]) as usize) << 2;
+                                    let Some(thumb) = thumb else { return window };
+                                    let level = model.spheres.get(slot as usize).copied().flatten().map_or(0, |s| {
+                                        draw_level((s.truncate() - frame.camera_pos).length() - s.w)
+                                    });
+                                    window | (thumb.levels[0] < level) as usize | ((thumb.levels[1] < level) as usize) << 1
                                 };
-                                pass.set_bind_group(1, group.unwrap_or(&model.material_groups[prim.material]), &[]);
-                                draw(pass, start..end);
-                                start = end;
+                                let mut start = slots.start;
+                                while start < slots.end {
+                                    if !on(start) {
+                                        start += 1;
+                                        continue;
+                                    }
+                                    let s = state(start);
+                                    let mut end = start + 1;
+                                    while end < slots.end && on(end) && state(end) == s {
+                                        end += 1;
+                                    }
+                                    let group = match pre_body.filter(|_| s & 4 != 0) {
+                                        Some((g, _)) => g[s & 3].as_ref().or(g[0].as_ref()),
+                                        None => thumb.filter(|_| s != 0).and_then(|t| t.groups[s - 1].as_ref()),
+                                    };
+                                    pass.set_bind_group(1, group.unwrap_or(&model.material_groups[prim.material]), &[]);
+                                    draw(pass, start..end);
+                                    start = end;
+                                }
                             }
                         }
                     }
@@ -4463,6 +4480,14 @@ mod mip_tests {
         assert!(super::frame_alpha(&paint(Some(0)), Pass::TypeBlendAlways, false));
         assert!(!super::frame_alpha(&paint(None), Pass::TypeBlendAlways, false));
         assert!(!super::frame_alpha(&paint(Some(0)), Pass::TypeBlendAlways, true));
+    }
+
+    #[test]
+    fn aa1_runs_keep_each_instance_in_triangle_order() {
+        assert_eq!(super::triangle_runs(3..5, 6, true).collect::<Vec<_>>(),
+                   [(3..4, 0..3), (3..4, 3..6), (4..5, 0..3), (4..5, 3..6)]);
+        assert_eq!(super::triangle_runs(3..5, 6, false).collect::<Vec<_>>(), [(3..5, 0..6)]);
+        assert_eq!(super::triangle_runs(0..1, 0, true).count(), 0);
     }
 
     #[test]
