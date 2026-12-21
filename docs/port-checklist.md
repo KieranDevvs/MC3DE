@@ -2097,7 +2097,13 @@ values below are interim placeholders that keep the engine runnable; each must b
           disables a logo whose bit is set (vt+0x50 FUN_00397CB8), so the game's reload FUN_001A6798 leaves it out of
           the replay too; race.md "R* logos".)
       - Audio: the determinism checks run muted. The engine sounds' draws on DAT_006D5550 while unmuted are not
-        checked for an effect on the simulation.
+        checked for an effect on the simulation. Narrowed 2026-12-21: `--replay-check` is headless (`Game` only) and
+        builds no engine sounds, so running it unmuted (done: atlanta autocross, 900 frames, in sync) proves nothing.
+        The draws are made on the main thread by `sound.rs` `EngineSound::update` (the voice sets' updates through
+        the shared `Lcg`, engine_sound.rs `VehicleEngineSound::update`), driven by the drive state and the frame's
+        `dt`; the drive state replays exactly, so the open question is whether the sound's `dt` in playback is the
+        recorded step or the real frame time (a different draw count would shift the seed the car simulation also
+        draws from). Needs a live, unmuted record-and-replay in the app.
       - Frame rate: the engine records one packet per rendered frame, so above 60 Hz the 128 KiB stream fills sooner
         than on the PS2 (the cap still drops silently).
       - (Resolved 2026-12-20: race end. FUN_003ECB40 case 6 offline (DAT_00619D5C +0x10 < 0; ≥ 0 is online) calls
