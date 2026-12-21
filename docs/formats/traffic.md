@@ -368,7 +368,16 @@ the car matrix (none while +0x150 = 0 or with a physics body +0x148); then the f
 (`whl_lK`, +0x338) and right (`whl_rK`, +0x34C) wheel lists (FUN_0021F988, K = 0..4) turn about x by the phase
 +0x14C (rows (1, 0, 0) (0, c, −s) (0, s, c)), the first of each list also about y by +0x150 (rows (c, 0, −s)
 (0, 1, 0) (s, 0, c), FUN_0023E810 multiplying it after the spin), before the bone's matrix. Ported in
-`CityTraffic::instance_transforms`. **Obstacle FUN_00225648:** keeps the previous obstacle (+0xC4) while FUN_002251B0 still accepts it
+`CityTraffic::instance_transforms`. **Node masks (traced 2026-12-21, GU-125).** The near car draws its pose +0xB0
+with the node mask +0x2B8 (0x22C454); a far one (75 m or more, no trailer) draws the car matrix alone with +0x2C8
+(0x22C484). The pool constructor FUN_0021E7D0 sets the 28 bits of +0x2B8, +0x2C0 and +0x2C8 and clears +0x2B0. The set-up
+FUN_0021F988 then clears from +0x2C8 the bone of every `whl_l%d` / `whl_r%d` tag it finds (0x6401F8 / 0x640200,
+K = 0..4). It also moves the `drop_shadow` bone out of +0x2B8 / +0x2C8 into +0x2B0, the mask of pass 0x10. FUN_002A7EF8 skips
+a sub-mesh whose bone bit (sub-mesh +6) is clear, so **a far traffic car draws no wheels**. Every packed pool of
+the four `<city>_traffic.pck` files holds the same masks, for example `va_deliverytruck_a` +0x2B0 0x4, +0x2B8 0xFFFFFFB,
++0x2C8 0xFFFFF0B, and `va_civic_sh` 0x80 / 0xFFFFF7F / 0xFFFFF07. Every other mesh of the 39 road models is on
+bone 0, so the single matrix covers it. The 18-wheelers' trailers are on their own bone but always draw near. Ported
+2026-12-21: `far_hidden_nodes` and `posed_node` (unit tested); before this change the far wheels drew at rest. **Obstacle FUN_00225648:** keeps the previous obstacle (+0xC4) while FUN_002251B0 still accepts it
 (and it is not type 4), else scans the 3 × 3 grid cells for the first object FUN_002251B0 accepts.
 
 **Limits.** DAT_00619B10 is the session: +0x50 the local player count, +0x108 the network-game flag

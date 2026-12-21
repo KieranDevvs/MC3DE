@@ -105,7 +105,20 @@ and leaves nothing behind (carpaint's FUN_003B6DC8 is the exception: it only mar
   basecolor 0x00FFFFFF, blend set 0x10001 (raw ALPHA 0x01: (Cd − Cs)·As + Cs), ATST 1 (ALWAYS), AREF 0 and ABE 1 over
   the defaults (pass 4: blend set 0, ATST 6, AREF 0x2D, for the lamp glows). `ambient_body`'s draw FUN_003B8D00 leaves
   basecolor 0x80FFFFFF behind it (it is not in the class's restored mask), so every material drawn after the first car's
-  body sees base alpha 0x80.
+  body sees base alpha 0x80. **The first car's materials before that** (traced 2026-12-21, GU-125) see mem 42 alpha 0
+  (basecolor 0x00FFFFFF × the begin's neutral instance colour 0x80FFFFFF, vu1.md "Lighting"). The window covers the
+  first car whose view byte is clear, in the renderer list's order (FUN_0024A668). It ends at its first `ambient_body`, at an
+  `emissive_headlight`, whose class draw FUN_003C2838 ends in FUN_003C28F8, which also writes 0x80FFFFFF, or at a loose part's draw, which sets
+  0x80FFFFFF at 0x22C568 even for a culled car. The drop shadow is drawn in pass 0x10, whose
+  begin leaves 0x80FFFFFF. `ambient_wheel` and `lit_textured_damage_noHDR` set a basecolor of their own, which their draws restore. So of
+  the 39 road models' materials, only `ambient_emissive_brakelight` (a plain template: the class factory has no
+  name for it) is drawn in the window. Each of its models has that shader as the shell's first `.mesh` material, before
+  `ambient_body`: `va_civic_sh`, `va_cop_a`, `va_cop_s`, `va_explorer_sh`, `va_lifeguard_s` and `va_taxi_a` / `_d` / `_s`
+  (`va_civic_sh`'s second brake block, after the body, is not in the window). A mesh's materials draw in their
+  `.mesh` order (FUN_002A8F50 builds the shader list in that order; FUN_002A98C8 walks it), and the sub-meshes in
+  the `lodgroup` order (FUN_002A7EF8). Over the begin's ALWAYS test with z write, that block blends with As = 0. It
+  writes depth and no colour, so the body drawn after it fails the z test there. Not ported: the engine has no
+  per-instance, per-primitive state for it (GU-125).
 - **Trains** (slot 6, FUN_0022FF80, mask 0x20): the defaults; the begin FUN_0022FFD8 and the car draw FUN_00213DD0 set
   only the lighting.
 

@@ -2701,6 +2701,31 @@ values below are interim placeholders that keep the engine runnable; each must b
         0x80FFFFFF behind, so on the PS2 the materials the first traffic car draws before its body (wheels set their
         own; `ambient_shadow` does not) have As = 0 that frame. The port draws every car with base alpha 0x80, as all
         later cars see it.
+        (Traced 2026-12-21, models.md "Material render states". The window is the first car in the renderer list
+        (FUN_0024A668) whose view byte is clear. It ends at its first `ambient_body` (FUN_003B8D00), at an
+        `emissive_headlight` (the class draw FUN_003C2838 ends in FUN_003C28F8: 0x80FFFFFF), or at a loose part's draw
+        (0x22C568, even for a culled car). The shadow is not in it: it draws in pass 0x10 (+0x2B0), whose begin leaves
+        0x80FFFFFF. `ambient_wheel` (`basecolor 255 255 255 255`) and `lit_textured_damage_noHDR` (`… 0`) set their own
+        and restore it. A mesh's materials draw in `.mesh` order: FUN_002A8F50 builds the shader list that way and
+        FUN_002A98C8 walks it. Sub-meshes draw in `lodgroup` order (FUN_002A7EF8). Walking the 39 road models' `.type` /
+        `.mesh` files in that order, with the near and far node masks, leaves one material in the window:
+        `ambient_emissive_brakelight` (a plain template; the class factory has no name for it). It is the shell's first
+        material, before the body, in `va_civic_sh`, `va_cop_a`, `va_cop_s`, `va_explorer_sh`, `va_lifeguard_s` and
+        `va_taxi_a` / `_d` / `_s`; `va_civic_sh`'s second brake block comes after the body. On the PS2 that block
+        blends with As = 0 under ALWAYS with z write: it writes depth only, and the body drawn after it fails the z
+        test there. Still the interim: the port has no per-instance state for one car's primitives. A related gap
+        found the same day (from the export and shader code, not seen in a render): program 15 reads no vertex colour.
+        The port's type passes take As = texel × vertex alpha, and the shells' exported vertex alpha is 0 or 1/255.
+        So the port's brake lenses (program 15, `Pass::TypeBlendAlways`) likely blend at As ≈ 0 on every car. Fixing
+        that needs the exporter to mark the program-15 materials, as it marks `ambient_body`, and a re-export.)
+        (Resolved 2026-12-21: the far node mask. A car at view depth 75 m or more without a trailer draws with
+        +0x2C8 (0x22C484), from which FUN_0021F988 clears every `whl_l%d` / `whl_r%d` bone: on the PS2 a far car has no
+        wheels. The port drew them at rest. The masks of every packed pool in the four `<city>_traffic.pck` files agree
+        (`va_deliverytruck_a` +0x2C8 0xFFFFF0B). Ported as `far_hidden_nodes` / `posed_node`, traffic.md "Node masks".
+        Unit tests `far_mask_leaves_out_every_tagged_wheel_bone`, `far_cars_draw_without_wheels`, and
+        `a_model_without_a_packed_pool_gets_a_run_time_pool` on local data. The goldens pass. Against renders of the
+        same build with the change reverted, only `atlanta_drive_4s` differs: 46 px in rows 366..371, where the three far
+        cars ahead lose their wheels. That difference repeats exactly on a second run. Not compared with a running PS2 game.)
       - Multi-pass templates (`train.shadert` aside, which has Pass::Train) and states the engine has no pass for
         (another cutout reference, culled blends, AFAIL FB_ONLY, `add` / `sub` sets) keep the model's default pass
         (normal blend, alpha test GREATER 0x37). A scan of every exported `.glb`'s `extras.mc3.states` (2026-12-21:
@@ -2717,6 +2742,11 @@ values below are interim placeholders that keep the engine runnable; each must b
         `--cam -190,40,88,1.57,-0.7`. The far bus drew only its wheels and lamps before and draws its painted body now.
         The eight goldens are pixel-identical with and without the change, because none shows a Tokyo shell. Not
         compared with a running PS2 game.)
+        (Resolved 2026-12-21 for the traffic and the trains: of the templates their 42 `.type` files name, only
+        `train.shadert` has a `nextpass` before `#else`, and it has `Pass::Train`. So no traffic or train material
+        falls to the default pass for being multi-pass. The multi-pass templates of the other `.type` models
+        (`checkpoint_arrow`, `cp_flaretop`, `colored_glass`, `default_shiny`, `flag_icon`, `rider_helmet_shiny`,
+        `roar_shockwave`) are outside this note's traffic and train scope.)
       - Frame alpha: `colorwrite rgb` is modelled (`Batch::rgb_only`), and since 2026-12-21 the unblended passes'
         As (`train_people` / `train_inside`, `aa_trim` / `aa_chrome`, written as 1 before) and the folded car passes
         listed under GU-128; `colorwrite a` on the templates other than the water and `masked_chrome`, and AFAIL

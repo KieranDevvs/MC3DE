@@ -215,6 +215,9 @@ pub struct TrafficModel {
     template: Vec<mc3_assets::Instance>,
     /// Per template instance: a wheel the render poses (FUN_0022AEC8), Some(true) for the steered front one.
     wheels: Vec<Option<bool>>,
+    /// Per template instance: on a `whl_lK` / `whl_rK` bone (K = 0..4), which the far node mask +0x2C8 leaves out
+    /// (`far_hidden_nodes`).
+    far_hidden: Vec<bool>,
     /// Pool +0x278: wheel phase steps per metre.
     wheel_phase: f32,
     /// Per template instance: on the `drop_shadow` bonetag's bone (FUN_0021F98C keeps its index at +0x360), the
@@ -792,6 +795,7 @@ impl TrafficModel {
         let base: Vec<Mat4> = scene.instances.iter().map(|i| i.transform).collect();
         let template = std::mem::take(&mut scene.instances);
         let wheels = wheel_roles(&type_text, template.iter().map(|i| i.name.as_str()));
+        let far_hidden = far_hidden_nodes(&type_text, template.iter().map(|i| i.name.as_str()));
         let shadows = drop_shadow_nodes(&type_text, template.iter().map(|i| i.name.as_str()));
         let trailer_nodes = trailer_nodes(&type_text, &skel_text, template.iter().map(|i| i.name.as_str()));
         // +0x278 from the pack, else as FUN_0021F988 computes it: 128 / (2π · the first wheel's height) when non-zero.
@@ -831,7 +835,7 @@ impl TrafficModel {
             std::array::from_fn(|i| if p.force_chunk_colour { Vec4::from_array(p.chunk_colour) } else { p.body_colours[i].extend(1.0) })
         });
         let (paint, draw_distance) = packed_pool.map_or((None, 0.0), |p| (Some(p.body_colours), p.draw_distance));
-        Ok(Some(TrafficModel { category, windows, chunks, chunk_forced: packed_pool.is_some_and(|p| p.force_chunk_colour), bit_colours, paint, draw_distance, name: name.to_owned(), scene, base, template, wheels, wheel_phase, shadows, trailer_nodes, id: None, front: -lo.z, radius, axle, half_width, half_length, speed_coeff, size: 0, first_slot: 0, scripted: Vec::new(), physics, sounds: packed_pool.map(|p| p.sounds.clone()) }))
+        Ok(Some(TrafficModel { category, windows, chunks, chunk_forced: packed_pool.is_some_and(|p| p.force_chunk_colour), bit_colours, paint, draw_distance, name: name.to_owned(), scene, base, template, wheels, far_hidden, wheel_phase, shadows, trailer_nodes, id: None, front: -lo.z, radius, axle, half_width, half_length, speed_coeff, size: 0, first_slot: 0, scripted: Vec::new(), physics, sounds: packed_pool.map(|p| p.sounds.clone()) }))
     }
 }
 
@@ -2523,7 +2527,9 @@ impl CityTraffic {
     /// and C = 1 − 0.4 (1 − cos i), before the car matrix; each wheel of the first half of the left (`whl_lK`, +0x338)
     /// and right (`whl_rK`, +0x34C) lists turns about x by the phase +0x14C (rows (1, 0, 0), (0, c, −s), (0, s, c)),
     /// the first of each list also about y by +0x150 (rows (c, 0, −s), (0, 1, 0), (s, 0, c); FUN_0023E810 multiplies
-    /// it after the spin), before its bone. Farther cars keep the rest pose.
+    /// it after the spin), before its bone. Farther cars keep the rest pose and draw with the node mask +0x2C8
+    /// (0x22C484: the car matrix alone as the pose), which FUN_0021F988 builds without the `whl_lK` / `whl_rK` bones
+    /// and the shadow, so their wheel nodes collapse to zero (`far_hidden_nodes`; every packed pool's +0x2C8 agrees).
     pub fn instance_transforms(&self, model: usize, view: &Mat4) -> Vec<Mat4> {
         let m = &self.models[model];
         let rows = |r0: Vec3, r1: Vec3, r2: Vec3| Mat4::from_cols(r0.extend(0.0), r1.extend(0.0), r2.extend(0.0), Vec4::W);
@@ -2551,17 +2557,12 @@ impl CityTraffic {
                     let (sn, cs) = sin_cos(c.steer);
                     steer = rows(Vec3::new(cs, 0.0, -sn), Vec3::Y, Vec3::new(sn, 0.0, cs));
                 }
-                m.base.iter().zip(&m.wheels).zip(&m.trailer_nodes).map(move |((b, w), &on_trailer)| {
+                m.base.iter().zip(&m.wheels).zip(&m.trailer_nodes).zip(&m.far_hidden).map(move |(((b, w), &on_trailer), &far_hidden)| {
                     let world = match towing {
                         Some(t) if on_trailer => world * t,
                         _ => world,
                     };
-                    match (c.active, near, w) {
-                        (false, ..) => Mat4::ZERO,
-                        (true, true, Some(true)) => world * *b * steer * spin,
-                        (true, true, Some(false)) => world * *b * spin,
-                        _ => world * *b,
-                    }
+                    posed_node(c.active, near, *w, far_hidden, world * *b, steer * spin, spin)
                 })
             })
             .collect()
@@ -3472,6 +3473,36 @@ pub fn drop_shadow_matrix(car: Mat4, normal: Vec3, ground_y: f32) -> Mat4 {
     Mat4::from_cols(x.extend(0.0), normal.extend(0.0), z.extend(0.0), Vec4::new(car.w_axis.x, ground_y + 0.05, car.w_axis.z, 1.0))
 }
 
+/// One node's instance transform in `CityTraffic::instance_transforms`: `rest` = the car's world × the node's base,
+/// `steered` / `spun` the wheel turns after it. An inactive slot, or a far car's wheel node (the mask +0x2C8), is zero.
+fn posed_node(active: bool, near: bool, wheel: Option<bool>, far_hidden: bool, rest: Mat4, steered: Mat4, spun: Mat4) -> Mat4 {
+    match (active, near, wheel) {
+        (false, ..) => Mat4::ZERO,
+        (true, false, _) if far_hidden => Mat4::ZERO,
+        (true, true, Some(true)) => rest * steered,
+        (true, true, Some(false)) => rest * spun,
+        _ => rest,
+    }
+}
+
+/// The instances the far node mask leaves out. The pool constructor FUN_0021E7D0 sets the 28 bits of the masks +0x2B8
+/// (near), +0x2C0 and +0x2C8 (far) and clears +0x2B0; the set-up FUN_0021F988 clears in +0x2C8 the bone of every
+/// `whl_l%d` / `whl_r%d` tag (0x6401F8 / 0x640200, K = 0..4) it finds and moves the `drop_shadow` bone out of +0x2B8 /
+/// +0x2C8 into +0x2B0. FUN_002A7EF8 skips a sub-mesh whose bone bit (sub-mesh +6) is clear. The draw FUN_0022AEC8 passes
+/// +0x2C8 for a car at view depth 75 m or more without a trailer, so it draws no wheels. The packed pools of all four
+/// `<city>_traffic.pck` files hold the same masks (`va_deliverytruck_a`: +0x2B0 0x4, +0x2B8 0xFFFFFFB, +0x2C8
+/// 0xFFFFF0B). The shadow node is not listed here: pass 0x10 places it (`drop_shadows`).
+fn far_hidden_nodes<'a>(type_text: &str, names: impl Iterator<Item = &'a str>) -> Vec<bool> {
+    let (mesh_bone, tags) = type_bindings(type_text);
+    let wheel_bones: Vec<i64> = ["l", "r"].iter().flat_map(|s| (0..5).map(move |k| format!("whl_{s}{k}"))).filter_map(|t| tags.iter().find(|(n, _)| *n == t).map(|&(_, b)| b)).collect();
+    names
+        .map(|n| {
+            let file = n.rsplit('/').next().unwrap_or(n).to_ascii_lowercase();
+            mesh_bone.iter().find(|(m, _)| *m == file).is_some_and(|(_, b)| wheel_bones.contains(b))
+        })
+        .collect()
+}
+
 /// The instances on the `drop_shadow` bonetag's bone (the traffic model set-up FUN_0021F98C stores its index at model
 /// +0x360; the `.type` file's `lodgroup` lines bind each mesh to a bone, e.g. `shadow_L.mesh 2` and `drop_shadow 2`).
 fn drop_shadow_nodes<'a>(type_text: &str, names: impl Iterator<Item = &'a str>) -> Vec<bool> {
@@ -3677,6 +3708,34 @@ va_odessey_sh	5	1").unwrap();
     }
 
     #[test]
+    fn far_mask_leaves_out_every_tagged_wheel_bone() {
+        // As va_cementtruck_sh: the tags run whl_l0..whl_r2, the meshes are named after other wheels; all six bones
+        // and only they are cleared from +0x2C8 (the shadow is pass 0x10's, the body on bone 0 stays).
+        let ty = "lodgroup {\n\tmesh {\n\t\thigh 8 whl_l0_H.mesh 2 whl_r0_H.mesh 3 whl_l3_H.mesh 4 whl_r3_H.mesh 5 whl_l4_H.mesh 6 whl_r4_H.mesh 7 shadow_L.mesh 8 body.mesh 0 10.0\n\t}\n}\nbonetag {\n\twhl_l0\t2\n\twhl_r0\t3\n\twhl_l1\t4\n\twhl_r1\t5\n\twhl_l2\t6\n\twhl_r2\t7\n\tdrop_shadow\t8\n\tglow_headlight0\t10\n}\n";
+        let names = ["x/whl_l0_H.mesh", "x/whl_r0_H.mesh", "x/whl_l3_H.mesh", "x/whl_r3_H.mesh", "x/whl_l4_H.mesh", "x/whl_r4_H.mesh", "x/shadow_L.mesh", "x/body.mesh"];
+        assert_eq!(far_hidden_nodes(ty, names.into_iter()), vec![true, true, true, true, true, true, false, false]);
+        // Only the first half is posed near (+0x334 / 2 per list), but the mask takes every tag found.
+        assert_eq!(wheel_roles(ty, names.into_iter()).iter().filter(|w| w.is_some()).count(), 6);
+    }
+
+    #[test]
+    fn far_cars_draw_without_wheels() {
+        let rest = Mat4::from_translation(Vec3::new(-0.8, 0.3, -81.4));
+        let spin = Mat4::from_rotation_x(0.5);
+        let steer = Mat4::from_rotation_y(0.2) * spin;
+        // Near: the steered and the spun wheel turn after the rest pose.
+        assert_eq!(posed_node(true, true, Some(true), true, rest, steer, spin), rest * steer);
+        assert_eq!(posed_node(true, true, Some(false), true, rest, steer, spin), rest * spin);
+        // Far: a wheel node (posed or not) is left out by +0x2C8; the body keeps the rest pose.
+        assert_eq!(posed_node(true, false, Some(true), true, rest, steer, spin), Mat4::ZERO);
+        assert_eq!(posed_node(true, false, None, true, rest, steer, spin), Mat4::ZERO);
+        assert_eq!(posed_node(true, false, None, false, rest, steer, spin), rest);
+        // A near unposed wheel (the second half of a list) keeps its rest pose; an inactive slot is zero.
+        assert_eq!(posed_node(true, true, None, true, rest, steer, spin), rest);
+        assert_eq!(posed_node(false, true, None, false, rest, steer, spin), Mat4::ZERO);
+    }
+
+    #[test]
     fn drop_shadow_lies_on_the_ground_frame() {
         // A car facing −z (z row +z) leaned 0.1 rad about z, over a slope: x = n × z row, z = x × n, at (x, y + 0.05, z).
         let car = Mat4::from_rotation_translation(Quat::from_rotation_z(0.1), Vec3::new(3.0, 7.0, -2.0));
@@ -3761,6 +3820,10 @@ va_odessey_sh	5	1").unwrap();
         let (p, _) = cop.physics.as_ref().unwrap();
         assert_eq!((cop.category, p.wheels.len(), p.gravity, p.mass.round()), (0, 4, 2.0, 2004.0));
         assert_eq!(p.wheels[0], [-0.751142, 0.356518, -1.57331]);
+        // The far node mask +0x2C8 leaves out the four wheel instances (bones 3..6), not the shell, light bar or shadow.
+        let hidden: Vec<&str> = cop.template.iter().zip(&cop.far_hidden).filter(|(_, h)| **h).map(|(i, _)| i.name.rsplit('/').next().unwrap()).collect();
+        assert_eq!(hidden.len(), 4, "{hidden:?}");
+        assert!(hidden.iter().all(|n| n.to_ascii_lowercase().starts_with("whl")), "{hidden:?}");
         assert!((cop.axle - 1.57331).abs() < 1e-5 && (p.weight - 2004.053833 * 2.0 * 9.8).abs() < 0.1);
         // A density row never builds one (the manager's set-up does not run).
         assert!(TrafficModel::load(&assets, &data, "va_cop_a", &[], false).unwrap().unwrap().physics.is_none());
