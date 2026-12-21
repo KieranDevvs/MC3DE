@@ -343,6 +343,9 @@ GU-122.
     ContinueReplay). That menu restarts the replay after 20 s without input.
   - ContinueReplay and RestartReplay are wired. The front end discards the recording.
   - A replay adds no statistics and no play time, and the career root is not reset by its reload.
+  - PC-only: the port's R-key reset is recorded in the action flags' top bit (0x80000000, `replay::flags::RESET_PC`)
+    and replays with the controls (GU-122, 2026-12-21). The game has no reset input; camera, music and the AI driver
+    stay live and unrecorded.
 - Director (§4), ported (`replay::Director`, `replay::ShotCamera`; `Game::replay_camera_update` /
   `replay_record_finish` / `camera_matrices`):
   - The deck, the orbit chance and reset FUN_0051E888, the frame FUN_0051D608 with its road search, timers,

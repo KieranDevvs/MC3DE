@@ -305,6 +305,7 @@ car+0x15C == 0, so the brake-to-reverse rule above holds in manual too.
 | 0x8000 | HYDRAULICS (26) press toggles it (FUN_0050CDB0), only if car+0x18C == 0 or FUN_002D8C50() ≠ 0; calls FUN_0050CD28(C, on) | FUN_0050E3F8 enables/disables hydraulics car+0x18C (+0x10) |
 | 0x10000..0x80000 | Press(36..39) WHEEL_FRONT_LEFT/FRONT_RIGHT/BACK_LEFT/BACK_RIGHT (only when car+0x18C ≠ 0) | FUN_0050E3F8: hyd+0x18..+0x24 = 1 |
 | 0x100000..0x800000 | Rel(36..39) | hyd+0x18..+0x24 = 2 (else 0) |
+| 0x80000000 | **PC-only** (not in the game): the port's R-key reset, recorded so a replay reproduces it (`replay::flags::RESET_PC`, GU-122). The game has no reset input; its resets are automatic. | `Car::update` → `Car::reset` |
 
 **NITRO (A(9), not disabled).** Let o4 = car+0x184 and o0 = car+0x180:
 - if o4 ≠ 0 and FUN_002E14D0(o4) == 1 → set 0x4, clear 0x8;

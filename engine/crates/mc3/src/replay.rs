@@ -368,6 +368,10 @@ pub mod flags {
     pub const SHIFT_UP: u32 = 0x100;
     pub const SHIFT_DOWN: u32 = 0x200;
     pub const HYDRAULICS: u32 = 0x8000;
+    /// PC-only (GU-122, the user's call 2026-12-21): the R-key reset (`Controls::reset`). The game has no reset input
+    /// (its car resets are all automatic and replay with the simulation); the port records its PC reset here so a
+    /// replay reproduces it. The top bit: the game's C+0x28 uses 0x1..0x800000 (a remote player's packet flags & 0xFFFFFF).
+    pub const RESET_PC: u32 = 0x8000_0000;
     /// C+0x54 bit 0x4: manual transmission (FUN_0050B260).
     pub const MANUAL: u8 = 0x4;
 }
@@ -421,6 +425,7 @@ fn action_flags(c: &Controls) -> u32 {
         (c.shift_up, flags::SHIFT_UP),
         (c.shift_down, flags::SHIFT_DOWN),
         (c.hydraulics, flags::HYDRAULICS),
+        (c.reset, flags::RESET_PC),
     ] {
         if on {
             f |= bit;
@@ -448,6 +453,7 @@ fn from_parts(throttle: f32, brake: f32, handbrake: bool, steer: f32, gear: u8, 
         shift_up: f & flags::SHIFT_UP != 0,
         shift_down: f & flags::SHIFT_DOWN != 0,
         hydraulics: f & flags::HYDRAULICS != 0,
+        reset: f & flags::RESET_PC != 0,
         ..Default::default()
     }
 }
@@ -2134,7 +2140,7 @@ mod tests {
         c.frame_start();
         c.write_u16(0xFFFF);
         c.write_u16(1092);
-        let live = write_controls(&mut c, &Controls { throttle: 0.7, steer: -0.3, handbrake: true, nitro: true, manual: true, stick_y: 0.5, ..Default::default() });
+        let live = write_controls(&mut c, &Controls { throttle: 0.7, steer: -0.3, handbrake: true, nitro: true, manual: true, stick_y: 0.5, reset: true, ..Default::default() });
         c.frame_end();
         assert!(c.open_read());
         c.frame_start();
@@ -2142,6 +2148,8 @@ mod tests {
         let back = read_controls(&mut c, 0.0);
         assert_eq!((back.throttle, back.steer, back.stick_y), (live.throttle, live.steer, live.stick_y));
         assert!(back.handbrake && back.nitro && back.manual && !back.horn);
+        // The PC-only reset rides in the action flags' top bit, outside every bit the game sets.
+        assert!(live.reset && back.reset);
         assert_eq!(quantise_warp(2.0), 0xFFFF);
         assert_eq!(quantise_step(1.0 / 60.0), 1092);
     }

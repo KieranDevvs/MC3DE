@@ -7574,8 +7574,9 @@ impl Game {
             r.coder.write_u16(s);
             (w, s)
         };
-        // The engine-only inputs (camera, music, the debug reset) are not recorded; live they pass through.
-        let keep = |q: Controls, c: &Controls| Controls { cam_up: c.cam_up, cam_up_held: c.cam_up_held, cam_pan: c.cam_pan, cam_pans: c.cam_pans, skip: c.skip, music_up: c.music_up, music_down: c.music_down, reset: c.reset, ai: c.ai, ..q };
+        // The engine-only inputs (camera, music, the AI driver) are not recorded; live they pass through. The PC-only
+        // R reset is recorded (`replay::flags::RESET_PC`, GU-122), so it replays.
+        let keep = |q: Controls, c: &Controls| Controls { cam_up: c.cam_up, cam_up_held: c.cam_up_held, cam_pan: c.cam_pan, cam_pans: c.cam_pans, skip: c.skip, music_up: c.music_up, music_down: c.music_down, ai: c.ai, ..q };
         let controls = if playing { replay::read_controls(&mut r.coder, controls.sensitivity) } else { keep(replay::write_controls(&mut r.coder, &controls), &controls) };
         for c in &mut self.local_controls {
             *c = if playing { replay::read_controls(&mut r.coder, c.sensitivity) } else { keep(replay::write_controls(&mut r.coder, c), c) };
@@ -13196,9 +13197,10 @@ fn replay_check(args: &Args, frames: u32) -> Result<ReplayCheck> {
     let mut trace = Vec::new();
     for i in 0..frames {
         let t = i as f32;
-        // Frame times between about 1/90 and 1/30 s; full throttle with a weave, a handbrake tap and nitro.
+        // Frame times between about 1/90 and 1/30 s; full throttle with a weave, a handbrake tap, nitro and one PC-only
+        // R reset (recorded since GU-122's call; before it, a reset while recording desynced the replay).
         let dt = (1.0 / 60.0) * (1.0 + 0.5 * (t * 0.37).sin());
-        let controls = Controls { throttle: 1.0, steer: 0.6 * (t * 0.013).sin(), handbrake: i % 400 > 380, nitro: i % 500 > 450, ..Default::default() };
+        let controls = Controls { throttle: 1.0, steer: 0.6 * (t * 0.013).sin(), handbrake: i % 400 > 380, nitro: i % 500 > 450, reset: i == 700, ..Default::default() };
         game.run_frame(controls, dt);
         if tracing {
             trace.push(snapshot(&game));
