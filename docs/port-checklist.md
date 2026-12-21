@@ -2813,6 +2813,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       bridge view, and the negated heading faces the hotel, so the racers take atan2 of their z rows as well (0: −95.4,
       1: −107.0, 2: −85.7, 3: −89.4, 4: −86.8). Placed just after GO the racers' icons were not yet in view; next take
       the shot once the camera has settled with the racers ahead, then compare the icon pixels.
+      Compared 2026-12-21 (placed 3 s after GO, shot 60 frames later, 1066 × 705 both): one icon in view in each, at
+      (547, 320) in PCSX2 and (557, 293) in the port. Pixels with B > 150 and B > G + 40 in a 44-pixel box: PCSX2 median
+      (116, 131, 255), R/B 0.45, G/B 0.51 (148 px); the port (63, 66, 166), R/B 0.38, G/B 0.40 (115 px). So in the same
+      place and light the port's icon is about 0.65 as bright and less washed toward white: the interim (rig sum ×
+      mem 42, `Layer::Rig { tinted }`) is too dark. Candidates, not yet settled: `texcombine decal` / shader byte +18
+      (GU-42) leaving the colour unlit, and the frame-buffer glow over the icon. Port shot: scratch-only.
 - [x] GU-95 The career's dynamic difficulty at the race set-up (`difficulty::career_preset`, G-04; opened
       2026-12-08): the checkpoint mediator's vt+0x34 FUN_003F6D60 sets the current race record's difficulty
       (+0x10 / +0x14 ratio through FUN_003F65B8, once, +0x07) and FUN_003F68F8 writes the throttle scale +0x3C
