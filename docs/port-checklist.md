@@ -2852,6 +2852,16 @@ values below are interim placeholders that keep the engine runnable; each must b
       not 131, so something paler than `m_iconColor1` is added to the icon in PCSX2 too. Next: a still placement (racers
       held, or the shot right after `tp-racer`), the port's icon colour read in the shader against the bound, and
       the source of the pale component (the glow's `m_minLevels` subtraction and `m_addSmooth`, or fog).
+      Corrected the same day: the pale component is the background. FUN_002FF480 draws the icon additively (blend
+      0x10048, (Cs − 0)·As + Cd, race.md), as the port does, so PCSX2's (116, 131, 255) over its dark brown background
+      (about (50, 35, 30)) is about the full icon colour (48, 73, 246) at S ≈ 1, and PCSX2's cone is one flat colour;
+      the port's (63, 66, 166) over a similar background is S ≈ 0.3..0.5 with visible shading. The "(24, 37, 123)"
+      bound above holds only if the GS draws the icon with texturing off; with a texture bound under MODULATE it
+      doubles, so it is not settled. Nothing between the city draw and the icon uploads a rig: FUN_002FF480 (calls:
+      FUN_002AD1D8, FUN_002ADC28, the renderer vt+0x20), FUN_003DB3E8, FUN_003DB608, the body chunks FUN_001BF960,
+      FUN_0052EE80 and the windows FUN_001C2FC0 call neither FUN_002AE2F8 nor FUN_002AE1D0, and the chrome classes
+      restore the ambient after their passes (vu1.md). Still open: the last rig the city draw leaves (pedestrians,
+      FUN_00460350's hook, come after the cars?) and whether the icon's GS draw has TME set (texture %0 empty).
 - [x] GU-95 The career's dynamic difficulty at the race set-up (`difficulty::career_preset`, G-04; opened
       2026-12-08): the checkpoint mediator's vt+0x34 FUN_003F6D60 sets the current race record's difficulty
       (+0x10 / +0x14 ratio through FUN_003F65B8, once, +0x07) and FUN_003F68F8 writes the throttle scale +0x3C
