@@ -1916,6 +1916,14 @@ values below are interim placeholders that keep the engine runnable; each must b
         over the dark ground (255 × 0.5 + ~10). So the HUD's 1.27× is a text-alpha question (whether the box colour's
         alpha is halved once or twice on the PS2, a HUD item, not GU-128) and not proof of a global display gain; the
         sky's 1.3× stands on its own.
+        Contrast-stretched, PCSX2's sky in that frame is smooth grey-green with the clouds almost gone, the port's
+        a purple-tinted cloud texture: PCSX2's is lifted and flattened, as by a mix toward a grey. San Diego midnight's
+        fog (`fog_color` (0.162, 0.138, 0.130) = (41, 35, 33), `fog_clamp` 0.52, end 767.8 m) at its clamp would give
+        (32, 28, 26) from the port's (22, 20, 19), near PCSX2's (29, 27, 24), and the near road (fog ≈ 0) would stay
+        equal, as measured; the hotel facade lifts likewise. But the sky renderer's begin FUN_0025BDD8 sets fog +0x68 =
+        0 and the dome is ~100 m away (fog 0.13 if it were on), so the trace does not give this: a lead, not a fix.
+        Next: whether anything after the scene (or the sky's VU program with fog off) mixes toward the fog colour,
+        e.g. the GS FOGCOL with FGE left on from the city draw.
       - Frame alpha (the source weight with `m_useFbAlpha`, 19 of 39 files): the port writes each draw's own As where
         the GS writes As (blending never touches it; the clear writes 0, the sky hat and single-texture city / prop
         draws their texel × vertex alpha, `city_window` its base texture's alpha, `city_road` its grain's, the decal
