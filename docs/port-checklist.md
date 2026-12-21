@@ -2503,12 +2503,27 @@ values below are interim placeholders that keep the engine runnable; each must b
         models.md "Car draw sweeps") after them. The flare cards draw by their prop type's lod flags
         (2026-12-20: the export writes `card` / `cardalpha` / `cardreflect`): none with the flagless props in pass
         0x20, `alpha` with the `alpha` props after the city blend slot, `reflect` / `ground` before the additive slot
-        (pass 2 and 4 are not told apart there); every card type in the data is `alpha`. Interim: the non-city
-        models other than the cars, traffic and trains (pickups' fx, peds, riders, chunks, …) draw after the opaque
-        slot; the cars' passes 4 / 0x80 draws (lights, FUN_001D7888) and the other renderers' slots in passes 0x100 /
-        0x400 are not placed. Within a step a model's materials draw in its primitive order (mesh, then material;
-        a car by sweep first), with instances of one mesh batched together rather than in the city draw lists'
-        object order, and every car's glass after every car's body.
+        (pass 2 and 4 are not told apart there); every card type in the data is `alpha`.
+        (Resolved 2026-12-21: the non-city models' sites, models.md "Frame draw sites". The registry was read from the
+        constructors and every shipped pack (slots 0..14 and their masks). Ported as `mc3_render::Site`: the studs in
+        pass 8 slot 1 before the city's decal slots, the pedestrians in pass 8 slot 8 after them, each rider and its
+        head after its bike's body in the pass-0x100 step (FUN_002E97A8 from 0x2FF1BC; `rider_order`, unit tested),
+        the body chunks after the scene loop (0x511BB8), and the traffic parts in pass 0x20 at slot 5. The eight
+        golden scenes are pixel-identical before and after, because none shows these models in an order-sensitive
+        overlap. Not compared with a running PS2 game.)
+        (Resolved 2026-12-21: the cars' pass 4 and 0x80 draws and the 0x100 / 0x400 slots. Pass 4 only queues
+        reflection sprites, already in the game's order. Pass 0x80's FUN_001D7888 queues car +0x308 (FUN_001D6810)
+        for slot 13's FUN_001D7690 / FUN_001D8698, after the colour filter (12) and before the sense of speed (14).
+        That effect is not traced and not drawn (R-17 lead, shadows.md). As registered, no renderer but slot 10 has
+        bit 0x100 or 0x400.)
+        Interim: the cutscene actors still draw after the opaque slot. They are pedestrian-system instances drawn by
+        the pedestrians' instance draw, but their joining slot 8's list is not traced. The Shield's bubble and Ice's
+        cube still draw in the cloak path after the car body step; the game draws them after the pickups
+        (FUN_002DBD90 at 0x511DC0, per session player). The traffic parts draw after every traffic model, not after
+        each car's body. Within a step a model's materials draw in its primitive order (mesh, then material; a car by
+        sweep first). Instances of one mesh draw together, not in the object order (the traffic list's, latest
+        started first, each car whole), and every car's glass draws after every car's body. Fixing that needs a draw
+        list across models.
       - Cars: the wheel models (tyre, rim, caliper: no sweep) draw unculled and batched by mesh before the body,
         not wheel by wheel through the sweeps with FUN_00304278's cull 2 (traced 2026-12-21: its eleventh argument is the
         constant 1 from FUN_002FD818 at 0x2FE700, so cull 2 always; the same flag skips a wheel's rim and caliper when
@@ -2523,8 +2538,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       - Cars: a material key whose shader instances disagree, or that mixes single- and multi-pass templates, keeps
         the default pass; carpaint (and its states' effect on the materials after it, none on any resolved pass) is
         R-11's.
-      - Order: the markers' passes draw after the city blend slot with the race's other draws, the studs with the
-        pickups (`Pass::Unfogged`); their slots in the frame are not modelled.
+      - Order: the markers' passes draw after the scene loop as the race's vt+0x118 does (0x511BF4), after the body
+        chunks. The studs' slot is resolved above (pass 8 slot 1, no longer with the pickups). Still open: the port
+        draws the markers and icons before its stage-0 dynamic layers (the tyre tracks, the debris, the breakable
+        windows at 0x511BCC). The game draws those layers first, and the debris in pass 8.
 - [x] GU-124 City visibility interims (`cityvis.rs`, `PropGlows::meshes`, R-06; opened 2026-12-13): the PVS, its
       fallback and the props' mesh collection are ported (city.md "Visibility", glow.md "Prop light glows"), with
       these choices, closed 2026-12-20 with the last two traced (the changed images not compared with the PS2 game):

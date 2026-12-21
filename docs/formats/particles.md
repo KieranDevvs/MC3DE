@@ -386,6 +386,10 @@ The traffic hit's position is the contacts' mean point FUN_004A3168, the mean of
 strike burst's is the car's matrix position + up × 0.75. The
 other callers' remaining arguments are not traced.
 
+The draw runs from the view draw, not the scene loop: FUN_001BF960 (0x511BB8, right after the city draw FUN_00257A78)
+sets fog and lighting off, depth test 2, z write 1, blend preset 14 and the constant colour 0x80404040, then calls each
+buffer's vt+0xC (traced 2026-12-21; the port draws the chunks there, `Site::AfterScene`, models.md "Frame draw sites").
+
 Ported (`chunks.rs`): emit, update (one 1/60 step per 1/60 s of real time, which is the game's step at 60 Hz),
 reset, the traffic hit, the strike burst, and the draw. The draw shows `chunk0..2.glb` instances posed by `chunks::transform` at
 colour 0.5 with the vertex colours replaced by 1, untextured (white), as the game's (GU-81).

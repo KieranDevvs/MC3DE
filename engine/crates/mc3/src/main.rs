@@ -164,7 +164,7 @@ use anyhow::{Context, Result, bail};
 use camera::{ChaseCamera, ChaseTune, FlyCamera, PovTune};
 use glam::Vec3;
 use mc3_assets::{Scene, tune::Tune};
-use mc3_render::{ModelId, Renderer};
+use mc3_render::{ModelId, Renderer, Site};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Instant;
@@ -1161,9 +1161,13 @@ struct HeadDraw<'a> {
 }
 
 /// Poses and places a rider's model (FUN_00458C88's fast path from the rider's channels, skinned on the CPU), lit by
-/// `rig` through the skinned entry when there is one, then its novelty head (`draw_head`).
-fn draw_rider(renderer: &mut Renderer, device: &wgpu::Device, queue: &wgpu::Queue, actor: &mut CutsceneActor, rider: &rider::Rider, m: glam::Mat4, rig: Option<lightrig::Rig>, visible: bool, head: HeadDraw) {
+/// `rig` through the skinned entry when there is one, then its novelty head (`draw_head`). Both draw after the body of
+/// `bike` (its model): the bike's pass-0x100 draw calls the rider's (FUN_002FD818 → vt+0x14 FUN_002E97A8 at 0x2FF1BC).
+#[allow(clippy::too_many_arguments)]
+fn draw_rider(renderer: &mut Renderer, device: &wgpu::Device, queue: &wgpu::Queue, actor: &mut CutsceneActor, rider: &rider::Rider, m: glam::Mat4, rig: Option<lightrig::Rig>, visible: bool, head: HeadDraw, bike: Option<ModelId>) {
     let id = *actor.model.get_or_insert_with(|| renderer.add_model(device, queue, &actor.scene));
+    let site = bike.map_or(Site::Main, Site::Rider);
+    renderer.set_site(id, site);
     renderer.set_visible(id, visible);
     let head_index = head.index.filter(|&i| i < rider::HEADS);
     if actor.head.as_ref().is_some_and(|h| Some(h.index) != head_index) {
@@ -1213,6 +1217,9 @@ fn draw_rider(renderer: &mut Renderer, device: &wgpu::Device, queue: &wgpu::Queu
     renderer.set_instances(queue, id, &vec![m; actor.scene.instances.len()]);
     if let (Some(index), Some(local)) = (head_index, head_matrix) {
         draw_head(renderer, device, queue, actor, rider, index, m * local, &head);
+        if let Some(id) = actor.head.as_ref().and_then(|h| h.model) {
+            renderer.set_site(id, site);
+        }
     }
 }
 
@@ -5348,11 +5355,18 @@ impl Game {
         for (scene, id) in &mut self.marker_models {
             *id = Some(renderer.add_model(device, queue, scene));
         }
+        // The body chunks draw after the scene loop (FUN_005116C0 → FUN_001BF960 at 0x511BB8).
         for (scene, id) in &mut self.chunk_models {
-            *id = Some(renderer.add_model(device, queue, scene));
+            let m = renderer.add_model(device, queue, scene);
+            renderer.set_site(m, Site::AfterScene);
+            *id = Some(m);
         }
+        // The traffic's loose parts: drawn by the traffic renderer (slot 5) in pass 0x20, after each car's body
+        // (FUN_0022AEC8 at 0x22C4B0); here after every traffic model.
         for (scene, id) in &mut self.part_models {
-            *id = Some(renderer.add_model(device, queue, scene));
+            let m = renderer.add_model(device, queue, scene);
+            renderer.set_pass_0x20(m, Some(5));
+            *id = Some(m);
         }
         if let Some((scene, ids)) = &mut self.ice_models {
             *ids = (0..=self.opponents.len()).map(|_| renderer.add_model(device, queue, scene)).collect();
@@ -5631,8 +5645,11 @@ impl Game {
     }
 
     fn upload_reflectors(&mut self, renderer: &mut Renderer, device: &wgpu::Device, queue: &wgpu::Queue) {
+        // The studs' manager is renderer slot 1 with mask 8 (FUN_001DA940): scene pass 8, before the city's decal slots.
         if let Some((_, scene, id)) = &mut self.reflectors {
-            *id = Some(renderer.add_model(device, queue, scene));
+            let m = renderer.add_model(device, queue, scene);
+            renderer.set_site(m, Site::Pass8(1));
+            *id = Some(m);
         }
     }
 
@@ -10820,7 +10837,11 @@ impl Game {
                 let n = used[ped.kind][look];
                 used[ped.kind][look] += 1;
                 if body.models.len() <= n {
-                    body.models.push(renderer.add_model(device, queue, &body.scene));
+                    let id = renderer.add_model(device, queue, &body.scene);
+                    // The peds pack's renderer (root +0xE0, FUN_00466798): slot 8, mask 8, so scene pass 8 after the
+                    // city's decal slots (every city's pack).
+                    renderer.set_site(id, Site::Pass8(8));
+                    body.models.push(id);
                 }
                 let id = body.models[n];
                 renderer.set_visible(id, true);
@@ -12434,7 +12455,7 @@ impl Game {
                     _ => 0,
                 };
                 let head = HeadDraw { index: self.cheats.head, dir: &self.scene_dir, rig: rig_index, dent: Some(0), dt: self.frame_dt };
-                draw_rider(renderer, device, queue, actor, r, m, rider_rig, shown && rider::lod(eye.distance(pos), self.replaying) < 3, head);
+                draw_rider(renderer, device, queue, actor, r, m, rider_rig, shown && rider::lod(eye.distance(pos), self.replaying) < 3, head, self.car_model);
             }
         }
         if let Some(world) = &self.world {
@@ -12453,7 +12474,7 @@ impl Game {
                 };
                 // FUN_004BD970 hands every rider the one value, the opponents' included.
                 let head = HeadDraw { index: self.cheats.head, dir: &self.scene_dir, rig: rig_index, dent: dent_slot(o.id), dt: self.frame_dt };
-                draw_rider(renderer, device, queue, actor, r, m, rider_rig, rider::lod(eye.distance(body.translation()), self.replaying) < 3, head);
+                draw_rider(renderer, device, queue, actor, r, m, rider_rig, rider::lod(eye.distance(body.translation()), self.replaying) < 3, head, o.model);
             }
         }
         // The heads' rigs, past the objects' (uploaded with the frame).

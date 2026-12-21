@@ -293,6 +293,19 @@ fn object_order(batches: &[(usize, std::ops::Range<u32>)], key: impl Fn(u32) -> 
     out
 }
 
+/// The draw order of the pass-0x100 step: each car (indices in draw order) followed by its riders (rider index, owner
+/// car) in their order, then the riders whose car is not drawn there (cloaked or hidden: the bike draw's tail still
+/// draws its rider, FUN_002FD818 at 0x2FF1BC). `true` marks a rider.
+fn rider_order(cars: &[usize], riders: &[(usize, ModelId)]) -> Vec<(usize, bool)> {
+    let mut out = Vec::with_capacity(cars.len() + riders.len());
+    for &car in cars {
+        out.push((car, false));
+        out.extend(riders.iter().filter(|r| r.1 .0 == car).map(|r| (r.0, true)));
+    }
+    out.extend(riders.iter().filter(|r| !cars.contains(&r.1 .0)).map(|r| (r.0, true)));
+    out
+}
+
 /// The glass sweeps (5, 6) draw in pass 0x400 (FUN_002FD818 → FUN_002FD4A8 → FUN_003033E8), the rest in pass 0x100.
 fn glass_sweep(sweep: Option<u8>) -> bool {
     sweep.is_some_and(|s| 5 <= s)
@@ -412,6 +425,8 @@ struct GpuModel {
     /// A car (its materials carry draw sweeps): drawn by the car renderer (slot 10) in the game's passes 0x100 (the
     /// body sweeps 0..4, FUN_00304278) and 0x400 (the glass sweeps 5 / 6, FUN_003033E8), after the city's blend slot.
     car: bool,
+    /// Where the model draws when the city's passes do not place it (`Renderer::set_site`, GU-125).
+    site: Site,
     /// Per view (the index in `render_views`): which buffer slots are drawn (R-06: the city's visibility lists); None
     /// or a missing view = every slot.
     masks: Vec<Option<Vec<bool>>>,
@@ -747,6 +762,7 @@ impl ModelBuilder {
             pass_0x20: None,
             pass_0x10: Vec::new(),
             car,
+            site: Site::Main,
             masks: Vec::new(),
             orders: Vec::new(),
             fades: Vec::new(),
@@ -853,6 +869,25 @@ impl GpuModel {
 /// Handle to a model added to the renderer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ModelId(usize);
+
+/// Where a non-city model draws in the frame, as the PS2's renderer registry (FUN_0024A770 into DAT_00615B08, run by
+/// the scene loop FUN_0024A810 pass by pass, slot by slot) and the view draw FUN_005116C0 draw it (GU-125, models.md
+/// "Frame draw sites").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Site {
+    /// With the other unplaced non-city models, after the city's opaque slot (and the cars and the pass-0x20 models,
+    /// which their own flags place).
+    #[default]
+    Main,
+    /// Scene pass 8 at renderer slot `n`: slot 1 the road reflector studs (FUN_001DA940, mask 8) before the city's
+    /// decal slots 2 and 3, slot 8 the pedestrians (the peds pack's renderer, mask 8) after them.
+    Pass8(u8),
+    /// A rider (and its novelty head), drawn by its bike's pass-0x100 draw right after the bike's body (FUN_002FD818
+    /// → the rider's vt+0x14 FUN_002E97A8 at 0x2FF1BC), every sweep in that one draw.
+    Rider(ModelId),
+    /// After the scene loop, before the race's markers (the view draw's body chunks, FUN_001BF960 at 0x511BB8).
+    AfterScene,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WheelPart { Rim, Insert, Caliper, Chrome, Exhaust }
@@ -2551,6 +2586,11 @@ impl Renderer {
         self.models[model.0].overlay = on;
     }
 
+    /// Where `model` draws when neither the city's passes, the car renderer nor pass 0x20 place it (`Site`).
+    pub fn set_site(&mut self, model: ModelId, site: Site) {
+        self.models[model.0].site = site;
+    }
+
     /// Draws `model` in the game's pass 0x20 at renderer slot `slot` (`GpuModel::pass_0x20`): lower slots first.
     pub fn set_pass_0x20(&mut self, model: ModelId, slot: Option<u8>) {
         self.models[model.0].pass_0x20 = slot;
@@ -2839,8 +2879,13 @@ impl Renderer {
                 (Pass::TypeBlendGequal, vec![&p.type_gequal_pass, &p.type_gequal_fail]),
             ]
         };
+        // A placed non-city model's batches (`Site`): the models' passes, the opaque nodes' and the unfogged studs'.
+        let site_group = || -> Vec<(Pass, Vec<&wgpu::RenderPipeline>)> {
+            [models_group(), one(Pass::Opaque, &[&p.opaque]), one(Pass::BaseColor, &[&p.base_color]), one(Pass::Unfogged, &[&p.unfogged])].concat()
+        };
         // Which models a step draws: the main models (city, props, the non-city models drawn after the opaque slot),
-        // the pass-0x20 models (traffic, trains), or the cars' batches of pass 0x100 / 0x400.
+        // the pass-0x20 models (traffic, trains), the cars' batches of pass 0x100 / 0x400 (with their riders after each
+        // body), or the models of a `Site`.
         #[derive(Clone, Copy, PartialEq)]
         enum Draws {
             Main,
@@ -2848,6 +2893,9 @@ impl Renderer {
             Pass0x20,
             CarBody,
             CarGlass,
+            /// `Site::Pass8(slot)`.
+            Pass8(u8),
+            AfterScene,
         }
         type Group<'p> = Vec<(Pass, Vec<&'p wgpu::RenderPipeline>)>;
         fn main(groups: Group<'_>) -> (Draws, Group<'_>) {
@@ -2879,6 +2927,8 @@ impl Renderer {
                 // Pass 4's prop slot (slot 4): the `reflect` props (the garages' mirrored rooms).
                 (Pass::PropReflect, vec![&p.prop_pass]),
             ]),
+            // Pass 0x8, slot 1: the road reflector studs (FUN_001DA940, mask 8; draw FUN_001DBD08), before the city's.
+            (Draws::Pass8(1), site_group()),
             // Pass 0x8 (mesh slots +0x14, then +0x20, per object: FUN_00256FB8 / FUN_0024C330).
             main(vec![
                 (Pass::Decal, vec![&p.decal]),
@@ -2887,6 +2937,8 @@ impl Renderer {
                 (Pass::TemplateDecalBlend, vec![&p.template_blend_z]),
                 (Pass::TemplateCutoutDecal, vec![&p.cutout_decal_pass, &p.cutout_decal_fail]),
             ]),
+            // Pass 0x8, slot 8: the pedestrians (the peds pack's renderer, mask 8), after the city's slots 2 and 3.
+            (Draws::Pass8(8), site_group()),
             // Pass 0x10: the traffic's drop shadows (FUN_0022AEC8), before every body of pass 0x20.
             (Draws::Pass0x10, models_group()),
             // Pass 0x20 (FUN_0024A810's slot order): slot 4 the props without lod flags, slot 5 the traffic, slot 6
@@ -2906,6 +2958,8 @@ impl Renderer {
             // glass sweeps 5 / 6 (FUN_003033E8), car by car in each.
             (Draws::CarBody, models_group()),
             (Draws::CarGlass, models_group()),
+            // After the scene loop (FUN_005116C0): the body chunks (FUN_001BF960, 0x511BB8).
+            (Draws::AfterScene, site_group()),
             // The race's marker draw (FUN_003CB6E8), after the scene loop.
             main(vec![
                 (Pass::MarkerFlare, vec![&p.marker_flare]),
@@ -2942,18 +2996,33 @@ impl Renderer {
         let draw_steps = |pass: &mut wgpu::RenderPass<'_>, steps: &[(Draws, Vec<(Pass, Vec<&wgpu::RenderPipeline>)>)], drawn: &mut usize| {
             let mut current: Option<*const wgpu::RenderPipeline> = None;
             for (draws, group) in steps {
-                let mut models: Vec<&GpuModel> = self
+                let shown = |m: &&GpuModel| m.visible && !m.overlay && m.cloak.is_none();
+                let mut models: Vec<(usize, &GpuModel)> = self
                     .models
                     .iter()
-                    .filter(|m| m.visible && !m.overlay && m.cloak.is_none())
-                    .filter(|m| match draws {
-                        Draws::Main => m.pass_0x20.is_none() && !m.car,
+                    .enumerate()
+                    .filter(|(_, m)| shown(m))
+                    .filter(|(_, m)| match draws {
+                        Draws::Main => m.pass_0x20.is_none() && !m.car && m.site == Site::Main,
                         Draws::Pass0x10 | Draws::Pass0x20 => m.pass_0x20.is_some(),
-                        Draws::CarBody | Draws::CarGlass => m.car,
+                        Draws::CarBody | Draws::CarGlass => m.car && m.site == Site::Main,
+                        Draws::Pass8(slot) => m.site == Site::Pass8(*slot),
+                        Draws::AfterScene => m.site == Site::AfterScene,
                     })
                     .collect();
-                models.sort_by_key(|m| m.pass_0x20);
-                for model in models {
+                models.sort_by_key(|(_, m)| m.pass_0x20);
+                // The pass-0x100 step: each car's riders right after it (`rider_order`).
+                let riders: Vec<(usize, ModelId)> = if *draws == Draws::CarBody {
+                    self.models.iter().enumerate().filter(|(_, m)| shown(m)).filter_map(|(i, m)| match m.site {
+                        Site::Rider(owner) => Some((i, owner)),
+                        _ => None,
+                    }).collect()
+                } else {
+                    Vec::new()
+                };
+                let cars: Vec<usize> = models.iter().map(|&(i, _)| i).collect();
+                let models: Vec<(&GpuModel, bool)> = rider_order(&cars, &riders).into_iter().map(|(i, rider)| (&self.models[i], rider)).collect();
+                for (model, rider) in models {
                     // R-06: the view's draw mask (the city's visibility lists).
                     let mask = model.masks.get(view).and_then(|m| m.as_deref());
                     let on = |slot: u32| mask.is_none_or(|m| m[slot as usize]);
@@ -2968,7 +3037,7 @@ impl Renderer {
                     };
                     for (bi, slots) in items {
                         let batch = &model.batches[*bi];
-                        if matches!(draws, Draws::CarBody | Draws::CarGlass) && glass_sweep(batch.sweep) != (*draws == Draws::CarGlass) {
+                        if !rider && matches!(draws, Draws::CarBody | Draws::CarGlass) && glass_sweep(batch.sweep) != (*draws == Draws::CarGlass) {
                             continue;
                         }
                         if matches!(draws, Draws::Pass0x10 | Draws::Pass0x20) && model.pass_0x10.get(batch.instances.start as usize).copied().unwrap_or(false) != (*draws == Draws::Pass0x10) {
@@ -3984,5 +4053,14 @@ mod draw_level_tests {
         // Unranked: by batch, as without an order. Undrawn slots are left out.
         assert_eq!(order([sky; 6]), batches);
         assert_eq!(super::object_order(&batches, |s| (s != 4 && s != 0).then_some((sky, 0))), [(7, 1..2), (8, 2..4), (9, 5..6)]);
+    }
+
+    #[test]
+    fn riders_draw_after_their_bike() {
+        use super::ModelId;
+        // Cars 2 and 5 drawn in that order; riders 7 (car 5), 8 (car 2), 9 (car 4, not drawn in the step).
+        let riders = [(7, ModelId(5)), (8, ModelId(2)), (9, ModelId(4))];
+        assert_eq!(super::rider_order(&[2, 5], &riders), [(2, false), (8, true), (5, false), (7, true), (9, true)]);
+        assert_eq!(super::rider_order(&[2, 5], &[]), [(2, false), (5, false)]);
     }
 }

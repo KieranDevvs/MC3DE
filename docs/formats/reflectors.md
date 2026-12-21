@@ -63,6 +63,10 @@ Render state (R-08): FUN_001DBD08 copies the defaults (FUN_002A4EF0), flushes th
 stays 0, so the studs (`road_reflector.shadert`: normal blend over alphafunc notequal 0, depth write) draw unfogged
 (`Pass::Unfogged`).
 
+Order (traced 2026-12-21, GU-125): the constructor registers the manager as renderer slot 1 with pass mask 8
+(0x1DA970..0x1DA980), so the scene loop draws the studs in pass 8 before the city's decal slots 2 and 3 (models.md
+"Frame draw sites"). Ported as `Site::Pass8(1)`. Until then the port drew them with the pickups after the frame glow.
+
 Skipped when the game mode (DAT_00619B10 + 0x50) is 2. Per rail:
 
 - minimum brightness = clamp(mean(mAmbientLight.rgb) × 1.5, 0, 1): the city variant's parFileIO `mAmbientLight`

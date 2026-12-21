@@ -181,6 +181,62 @@ argument is always 1) resolves to its unculled pass drawn through the renderer's
 mesh programs keep (vu1.md "Back-face cull"): the strip triangles are wound by the batch's vertex parity, not the
 strip's (`PckMesh.StripTriangles`, mesh-pck.md).
 
+### Frame draw sites (traced 2026-12-21, GU-125)
+
+The renderer registry DAT_00615B08 (18 slots, filled by FUN_0024A770; the object's +0 pass mask, +0xC enable byte,
++0x18 vtable, +0x20 slot) as registered, the data-loaded objects read from every shipped pack:
+
+| Slot | Mask | Renderer | Source |
+|---|---|---|---|
+| 0 | 0x2 | sky hat | city pack +0x190 (FUN_0025C948) |
+| 1 | 0x8 | road reflector studs | FUN_001DA940 (0x1DA970..0x1DA980) |
+| 2 / 3 | 0x4E | city placements / instances | city pack +0x198 / +0x194 |
+| 4 | 0x66 | props | FUN_0038BD68, or the props pack root +8 (FUN_0038F3A8) |
+| 5 | 0x34 | traffic | traffic pack root +0x120 (FUN_00222BF0) |
+| 6 | 0x20 | trains | FUN_0022FF80; the trains pack's (FUN_00230170) |
+| 8 | 0x8 | pedestrians | peds pack root +0xE0 (FUN_00466798), all four cities |
+| 10 | 0x594 | cars | FUN_003071A0 |
+| 11 | 0x8 | roadside debris | FUN_001CE108 |
+| 12 / 13 / 14 | 0x80 | colour filter / car +0x308 list / sense of speed | FUN_001DD868 / FUN_001C7CE8 / FUN_001DBEC0 |
+
+Slots 7, 9 and 15..17 have no registration. As registered, only the car renderer has the 0x100 and 0x400 bits, so
+nothing else draws in those passes. Outside the scene loop the view draw FUN_005116C0 draws, among others, the body
+chunks (0x511BB8), the breakable windows (0x511BCC), the race's markers and icons (0x511BF4), the frame glow
+(0x511C18) and, after the race's vt+0xA8 pickups (0x511D68), each session player's powerup effect FUN_002DBD90
+(0x511DC0: the holder's active type vt+0x2C / +0x30, the Shield's bubble FUN_002F4788, Ice's cube FUN_002F2E80).
+
+Where the non-city models draw:
+- **Studs**: slot 1, pass 8, before the city's decal slots. Draw FUN_001DBD08.
+- **Pedestrians**: slot 8, pass 8, after the city's decal slots 2 / 3 and before the debris (11). The begin
+  FUN_00466598 sets cull 2, the lighting, blend set 0x10000, basecolor 0x00FFFFFF, AREF 0 and ATST 1. The draw
+  FUN_00466768 → FUN_0024A668 walks the renderer's object list (+8, links +0x14), each object's vt+0x10.
+- **Riders**: the rider object (FUN_002E4AE0, vtable 0x627A58; car +0x20 on the bike classes) draws through vt+0x14 =
+  FUN_002E97A8. The bike's pass-0x100 draw calls it at 0x2FF1BC, after the body and the occluder test. It draws sweeps
+  0..6 in that one call, so the rider's glass-bucket materials are drawn there too. Its novelty head follows.
+- **Traffic loose parts** (`agro_chunk0..2`): drawn by the traffic draw in pass 0x20, after each car's body
+  (traffic.md).
+- **Body chunks**: FUN_001BF960 at 0x511BB8, after the whole scene loop and before the markers.
+- **Car +0x308** (FUN_001D6810, 0x150 bytes, built at 0x2F6DEC): the car's pass 0x80 queues it with FUN_001D7888,
+  a list sorted by its priority argument. Slot 13's draw FUN_001D6478 → FUN_001D7690 (one local player only) then
+  draws the list through FUN_001D8698. That is after the colour filter (12) and before the sense of speed (14).
+  Priority 0 / 1 / 2 scale its layer count DAT_006146F4 by 1 / 0.5 / 0.25, and 3 skips it. What it draws is not
+  traced (shadows.md), and the port does not draw it.
+- **Car pass 4**: FUN_00310BE8 and the neon's mode 4 only queue reflection sprites into the target's list (glow.md
+  "Cars"). The port builds that list in the game's order, so no mesh draw of the cars needs placing in pass 4.
+
+Ported (`mc3_render::Site`, `Renderer::set_site`): the studs as `Site::Pass8(1)`, the pedestrians as
+`Site::Pass8(8)`, a rider and its head as `Site::Rider(bike)` (drawn after their bike in the pass-0x100 step,
+`rider_order`, unit tested), and the chunks as `Site::AfterScene`. The traffic parts draw in pass 0x20 at slot 5,
+after every traffic model rather than after their own car. The eight golden scenes are pixel-identical before and
+after this change.
+
+Not placed:
+- The cutscene actors. They are pedestrian-system instances (FUN_0045E968) drawn by FUN_00460350, as the
+  pedestrians are, but no trace yet shows that they join slot 8's list. They still draw after the opaque slot.
+- The Shield's bubble and Ice's cube. They draw in the cloak's copy after the car body step, not after the pickups.
+- Within a pass-0x20 model, instances of one mesh draw together, not car by car in the traffic list's order. The
+  traffic parts likewise draw after every car, not after their own.
+
 ## Tools
 
 - `mc3de models game/ASSETS.DAT out/models [--lod high|med|low|vlow]` exports OBJ + MTL + PNG.

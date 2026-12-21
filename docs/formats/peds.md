@@ -22,7 +22,10 @@ FUN_0045EDD8 → FUN_005A08B0: the root (file 0x80) is the pedestrian manager (v
 and +0xE0 → FUN_00466798. It contains the pedestrian skeletons as 0x44-byte bone records (22 bones from
 `mped01_root` / `fped01…`, see anim.md) and the models `mped01`, `mped02`, `fped01`, `fped02` with their textures.
 The sub-objects' roles (model set, spawner, sidewalk data, animation set) are the pedestrian system (X-11) and are
-not traced further yet.
+not traced further yet. The +0xE0 object is the pedestrians' renderer: mask 8, slot 8 in all four packs (traced
+2026-12-21). So they draw in scene pass 8 after the city's decal slots. Its begin FUN_00466598 sets cull 2 and the
+lighting, and its draw FUN_00466768 walks its object list. The port draws them there (`Site::Pass8(8)`, models.md
+"Frame draw sites").
 
 The pedestrian bodies are skinned meshes in the riders' format (`PedModel`, decoded 2026-12-13). Each mesh
 container is { type word, 0x116, u32 batch count, → u16 batch shader table, → list of { → batch, u16, u16 } }; the
