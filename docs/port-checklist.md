@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 414 / 434 items checked (95%)**
+**Progress: 415 / 435 items checked (95%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1923,7 +1923,8 @@ values below are interim placeholders that keep the engine runnable; each must b
         (0.66), and in the replay during on-board shots only (`Game::screen_effects`).
       - PC only, no PS2 counterpart: at other sizes than 512 x 448 the source reads the mean of the scene pixels a PS2
         pixel covers and the depth at its centre; with MSAA the depth's sample 0 and the resolved frame (the cloak's
-        with a cloaked car) are read. The Depth32Float value gives the same 16-bit Z (Z = 65535 · (1 − depth)).
+        with a cloaked car) are read. Since GU-181 the depth is the frame's Depth16Unorm, and the shader takes Z = 65534 −
+        the stored value (`zbuf::stored_z`).
 - [x] GU-129 Rain interims (R-16; opened 2026-12-13, resolved 2026-12-20; weather.md "Rain" / "Snow"). Closed by static
       trace, unit tests and renders of one and two views; not compared with a running PS2 game:
       - The world probe (DAT_00619EEC +0x18 vt+0x60 with 0, −1, −1, 1) meets the static list only: the city mesh and
@@ -2549,6 +2550,58 @@ values below are interim placeholders that keep the engine runnable; each must b
         FUN_00251AA8 → FUN_002514F0, with FUN_00240E80 / FUN_002410D8 maths) and none of them touches the scratchpad
         state block (no 0x7000xxxx access in the decompiles at depth 2) or draws; the glow passes draw the records
         later, so the train's state 0x0E stays 0x80FFFFFF, as ported.)
+- [x] GU-181 The frame's 16-bit Z buffer (R-01; opened and resolved 2026-12-21, from GU-126; vu1.md "The frame's Z
+      buffer"). On the PS2 the game's main frame depth is 16-bit, like the env map's. The port drew it in
+      `Depth32Float`, so surfaces that tie on the PS2 sorted by exact depth. That affects near-coplanar signs and
+      rails at distance, silhouette rims and the GEQUAL marks of the sun and the light trails.
+      Traced (static):
+      - FUN_00527C38 allocates 16 Z bits beside the 32-bit draw buffer, and DAT_0070E5C0 = 65535.
+      - FUN_0052A8A8 builds ZBUF with ZBP DAT_0070E5EC and PSM 0x3A (PSMZ16S).
+      - FUN_002AD1D8 always sets ZTE, and ZTST takes state 0x78 (ALWAYS or GEQUAL). ZMSK is set from state 0x7C.
+      - Every FUN_0052FA68 call passes a 0.0 depth bias.
+      - FUN_005311F0's GL-style projection through FUN_00530F30's ∓65535 / 2 viewport (mem 8.z / 9.z ∓2047.97 via
+        FUN_0052E1C0) gives Z = ⌊65535 · (1 − depth)⌋.
+      Confirmed from the gu128_onoff PCSX2 saves (EE and GS memory; see vu1.md):
+      - ZBUF = 0x3A0000B0.
+      - The HUD camera's viewport is ∓32767.5.
+      - The Z at block 0xB0 × 32 decodes coherently only as PSMZ16S, as the HUD arrow's Z over its chevron.
+      - The scene's own Z is not in any save: the arrow's draw clears depth first.
+      Ported (`mc3_render::zbuf`):
+      - `DEPTH_FORMAT` = Depth16Unorm.
+      - Every main-view matrix goes through `zbuf::frame_depth`: scene, sky, overlay, phase 4, sun, sense-of-speed
+        movers. It takes half a Z step towards the near plane, so stored = 65534 − Z and LessEqual is GEQUAL with
+        ties.
+      - sos.wgsl reads Z = 65534 − stored.
+      - trails.wgsl tests ⌊65535 · depth⌋ ≤ stored (`trails::marked`).
+      - The env map keeps `envmap::gs_depth` and now shares `gs_z` / `unorm16`.
+      Checked against the same buffer, with nothing else to change:
+      - The city decal and opaque slots (ALWAYS).
+      - Shadows and particles (GEQUAL, no z write).
+      - The glow and the distort copies, which only re-attach the depth.
+      - The sky: untested in the main view, at 0.99999 · w.
+      - The overlay pass, which clears its depth as FUN_0052A3F8 does.
+      Unit tests:
+      - `zbuf`: stored values against ⌊65535 · (1 − depth)⌋ for three near / far pairs; ties in one step; the far
+        plane kept.
+      - `sos`: the shader's Z against the depth weight.
+      - `trails`: the mark against GEQUAL.
+      Verified: cargo and dotnet suites pass, and all 8 goldens pass (not re-stored). Against renders of the same tree
+      with the change reverted (pixels changed / > 24):
+      - atlanta_midnight_fly 3908 / 348
+      - atlanta_dawn_fly 3366 / 274
+      - tokyo_dusk_rainy_fly 1390 / 88
+      - tokyo_water 6996 / 1175
+      - atlanta_drive_4s 6849 / 374
+      - detroit_garage_street 1671 / 362
+      - sd_garage_street 2006 / 284
+      - tokyo_garage_street 1789 / 347
+      The changed pixels are all depth ties: the distant bridge rail in tokyo_water now z-fights with the deck, a
+      sign's edge ties with its wall in Detroit, and distant building silhouettes change by a pixel. The rims are
+      inferred to be the AA1 edge draws.
+      Remaining, below one Z step:
+      - The VU's per-vertex Z truncation before the GS interpolates.
+      - The GPU's float-to-unorm tolerance.
+      PC only: MSAA keeps depth per sample.
 - [ ] GU-126 Car environment map interims (`mc3_render::envmap`, `Renderer::draw_env_map`, R-11; opened 2026-12-13):
       the map is ported as vu1.md "The environment map" traces it (the camera from the view's car back at the eye,
       the intensity alpha, the sky hat's second mesh, the backdrop) and carpaint's pass 3 and the cloak's env pass
@@ -2599,7 +2652,7 @@ values below are interim placeholders that keep the engine runnable; each must b
         these, 1.75 before; not re-stored). Within one Z step two differences remain: the VU truncates each vertex's Z
         before the GS interpolates it (the port interpolates the exact depth), and the GPU's float-to-unorm conversion
         is exact only to its API's tolerance. Found in passing: the frame's own depth buffer is 16-bit too (the same
-        global; glow.md "Sense of speed"), while the port's main depth is `Depth32Float`, outside this entry.)
+        global; glow.md "Sense of speed"), while the port's main depth was `Depth32Float`; resolved as GU-181.)
       - (Resolved 2026-12-21: the glows are drawn into it. FUN_005641E8 → FUN_00254130 draws mcGlow's flag-0x40 list
         (+0x2CC, FUN_002514F0) through program 21 in an orthographic −1..1 frame with the projection's x and y negated:
         a glow lands at map NDC (−x, −y), half-size `size`, `fx_envmap_glow` mirrored left to right, colour RGB halved,

@@ -10,7 +10,9 @@ use glam::{Mat4, Vec3};
 use mc3_assets::{Layer, Pass, Scene};
 use wgpu::util::DeviceExt;
 
-pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+/// The frame's depth: 16-bit as the game's PSMZ16S Z buffer (GU-181, `zbuf`); every main-view matrix that draws into it
+/// goes through `zbuf::frame_depth`.
+pub use zbuf::DEPTH_FORMAT;
 /// The car environment map's format: PSMCT32 (FUN_00561540's 32-bit colour target), stored as raw bytes.
 const ENV_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
@@ -23,6 +25,7 @@ pub mod sos;
 pub mod sun;
 pub mod trails;
 pub mod ui;
+pub mod zbuf;
 
 /// Per-frame parameters: cameras, fog and the clear colour (city variant from its .parfileio / skyhat tune).
 #[derive(Clone, Copy, Debug)]
@@ -3158,8 +3161,9 @@ impl Renderer {
         };
         let depth = &targets.depth;
         let uniform = FrameUniform {
-            view_proj: frame.view_proj.to_cols_array(),
-            sky_view_proj: frame.sky_view_proj.to_cols_array(),
+            // GU-181: the frame's 16-bit Z (`zbuf::frame_depth`: LessEqual on the stored value is GEQUAL on the GS Z).
+            view_proj: zbuf::frame_depth(frame.view_proj).to_cols_array(),
+            sky_view_proj: zbuf::frame_depth(frame.sky_view_proj).to_cols_array(),
             // w: the sky hat's base colour factor (vs_sky).
             camera_pos: frame.camera_pos.extend(frame.sky_base).to_array(),
             // w: the main view's sky alpha (vs_sky).
@@ -3186,7 +3190,7 @@ impl Renderer {
         let overlay = frame.overlay_view_proj.filter(|_| self.models.iter().any(|m| m.visible && m.overlay));
         if let Some(vp) = overlay {
             // No fog; the overlay's own rig (or none): the overlay models are drawn as their materials say.
-            let u = FrameUniform { view_proj: vp.to_cols_array(), fog: [0.0, 1.0, 0.0, 0.0], car_rig: rig_rows(frame.overlay_rig), ..uniform };
+            let u = FrameUniform { view_proj: zbuf::frame_depth(vp).to_cols_array(), fog: [0.0, 1.0, 0.0, 0.0], car_rig: rig_rows(frame.overlay_rig), ..uniform };
             queue.write_buffer(&self.overlay_buffer, 0, bytemuck::bytes_of(&u));
         }
         // Split views: the game clears only each view's own rectangle with its clear colour (FUN_005116C0 →
@@ -3589,8 +3593,8 @@ impl Renderer {
             // second mesh mirrored (FUN_0025C1E8 with its mirror flag, fog off, no z write, colour mask 0xF); then the
             // phase's renderers (the additive slot) and the road reflection list (FUN_00253F48).
             let u = FrameUniform {
-                view_proj: fbglow::phase4_camera(frame.view_proj).to_cols_array(),
-                sky_view_proj: fbglow::phase4_camera(fbglow::reflection_sky(frame.sky_view_proj)).to_cols_array(),
+                view_proj: zbuf::frame_depth(fbglow::phase4_camera(frame.view_proj)).to_cols_array(),
+                sky_view_proj: zbuf::frame_depth(fbglow::phase4_camera(fbglow::reflection_sky(frame.sky_view_proj))).to_cols_array(),
                 fog_color: [uniform.fog_color[0], uniform.fog_color[1], uniform.fog_color[2], 1.0],
                 ..uniform
             };
@@ -3692,7 +3696,7 @@ impl Renderer {
                             // With MSAA the frame so far is in the part's resolve target (the cloak's when a cloaked
                             // car redirects it), else in the scene target itself.
                             let source = usize::from(targets.msaa.is_some() && cloaked && !phase4 && targets.cloak.resolve.is_some());
-                            self.sos.run(queue, &mut encoder, &targets.sos, s, source, &frame.view_proj, |pass| {
+                            self.sos.run(queue, &mut encoder, &targets.sos, s, source, &zbuf::frame_depth(frame.view_proj), |pass| {
                                 let Some(mv) = &self.sos_movers else { return };
                                 pass.set_vertex_buffer(1, mv.instances.slice(..));
                                 for &(model, primitive, instance) in &mv.draws {
@@ -3869,7 +3873,7 @@ impl Renderer {
         if let Some((s, glow_group)) = &sun {
             // FUN_0024E230's occlusion quads into the frame alpha, then the pass ends so FUN_0024DEC8's chain can read
             // the frame, and a last pass draws the disc and the billboard (sun.rs).
-            queue.write_buffer(&targets.sun.buffer, 0, bytemuck::bytes_of(&sun::SunUniform::new(s, frame.view_proj, targets.sun.size)));
+            queue.write_buffer(&targets.sun.buffer, 0, bytemuck::bytes_of(&sun::SunUniform::new(s, zbuf::frame_depth(frame.view_proj), targets.sun.size)));
             pass.set_bind_group(0, &targets.sun.groups[2], &[]);
             pass.set_bind_group(1, *glow_group, &[]);
             pass.set_pipeline(&self.sun.clear);

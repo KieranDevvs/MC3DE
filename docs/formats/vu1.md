@@ -935,6 +935,54 @@ coordinate is scale · 0.25 · (k · clip.xy + n_c.xy) + slide in an unscaled cl
 Ported: `scene_vertex` keeps the texgen inputs (`clip_xy`, `clip_n.xy`) in the PS2's space (× `GUARD_BAND` = 0.25),
 so every texgen there is its program's own formula; `vs_cloak` takes the ×4 as the program does.
 
+## The frame's Z buffer (traced 2026-12-21, GU-181)
+
+- **Allocation.** The display set-up FUN_00527C38(512, 448, 0x20, 0x10, 0) asks for a 32-bit draw buffer and 16 Z
+  bits: DAT_0070FADC = 0x10 and DAT_0070E5C0 = 65535.0 (0x477FFF00; 0x4B7FFF00 for 24 bits, 0x4F7FFF00 for 32).
+  FUN_00527E38 lays out GS memory in pages: the display buffer, the draw buffer (8 × 14 pages at 32 bits), then the Z
+  buffer at DAT_0070E5EC (8 × 7 pages at 16 bits).
+- **Register.** FUN_0052A8A8(0, 0, ..) binds the frame and builds ZBUF (DAT_006F4888) from ZBP = DAT_0070E5EC and a
+  PSM chosen by the Z depth: 0x3A (PSMZ16S) beside a 32-bit draw buffer, 0x32 (PSMZ16) beside a 16-bit one, 0x31 /
+  0x30 for 24 / 32 bits. A render target passed as the second argument uses its own format instead.
+- **Test and write.** The state flush FUN_002AD1D8 always sends TEST with ZTE = 1 (bit 16) and ZTST = state 0x78
+  << 17. The game uses 1 (ALWAYS) and 2 (GEQUAL). ZBUF goes out with ZMSK = 1 when state 0x7C (z write) is 0. No
+  draw has a depth bias: FUN_0052FA68 adds 16 × its argument to the viewport's depth offset, and all five of its
+  callers pass 0.0. FUN_001D9558 and FUN_001D9BD8 (particles) and FUN_001F5470 load it with `mtc1 zero`; `aa_trim` /
+  `aa_chrome` pass DAT_00618984, which is 0.0.
+- **Z.** FUN_005311F0 builds a GL-style projection (+0x38 = −(f + n) / (f − n), +0x48 = −2fn / (f − n), +0x3C =
+  −1). The viewport FUN_00530F30 sets +0x78 = −65535 / 2 and +0x88 = 65535 / 2 (DAT_00715C90 = 0 offset), and the
+  camera bind FUN_0052E1C0 uploads them × 1/16 as mem 8.z / 9.z. `ftoi4` then gives Z = ⌊65535 · (1 − depth)⌋ for
+  the engine's 0..1 depth: 65535 at the near plane, 0 at the far plane and for the clear. GEQUAL keeps the nearer
+  or equal Z. At distance d one Z step is about d² / (65535 · n) (0.3 m at 100 m with the chase camera's n = 0.5),
+  so near-coplanar surfaces in one step tie and the later draw wins.
+- **GS memory (PCSX2, 2026-12-21).** The gu128_onoff saves (a midnight race, one local player, software renderer)
+  give the following values. They were not taken from a PS2.
+  - EE memory: ZBUF = 0x3A0000B0 (ZBP 0xB0, PSMZ16S, ZMSK 0), DAT_0070E5C0 = 65535.0 and DAT_00715C90 = 0.0.
+  - The HUD camera's +0x78 / +0x88 = ∓32767.5 and +0x118 / +0x128 = ∓2047.97.
+  - The 512 × 448 Z at block 0xB0 × 32 decodes coherently only with the PSMZ16S block layout (summed neighbour
+    difference 9.8 against 20.0..21.4 for the other three 16-bit layouts).
+  - At the save point the Z buffer holds only the HUD's 3D arrow (Z 10792..11657 at x 54..89, y 164..216, over the
+    chevron in the frame) and 0 everywhere else. The arrow's draw clears depth first (FUN_0052A3F8, hud.md). As a
+    result, no save holds the scene's own Z values.
+- **Shared by.** The scene and everything drawn into the frame with a depth test uses this buffer. That includes the
+  AA1 edge draws, decals, drop shadows, particles, the sun's GEQUAL occlusion quad, the light trails' GEQUAL mark,
+  the sky (untested in the main view) and the HUD arrow after its clear. The sense of speed reads Z's high byte as
+  PSMT8H (glow.md "Sense of speed").
+
+Ported (`mc3_render::zbuf`):
+- The frame's depth is `Depth16Unorm` (`DEPTH_FORMAT`), for every view drawn into the frame and for phase 4's
+  target depth.
+- Every main-view matrix goes through `zbuf::frame_depth`. This covers the scene and sky, the overlay (HUD arrow),
+  phase 4, the sun's quads and the sense of speed's movers. The function takes half a Z step off clip z, so the
+  stored round(65535 · depth − ½) = ⌊65535 · depth⌋ = 65534 − Z and LessEqual compares as GEQUAL, ties included.
+- The half step goes towards the near plane, where it loses about 4e-6 m. Towards the far plane, where the car map
+  takes its step (`envmap::gs_depth`), it would clip tens of metres before the far plane with the game's
+  near / far.
+- sos.wgsl reads Z = 65534 − the stored value (`zbuf::stored_z`).
+- trails.wgsl tests the mark with ⌊65535 · depth⌋ ≤ stored (`trails::marked`).
+- Remaining below one Z step, as for the map: the VU truncates each vertex's Z before the GS interpolates, and the
+  GPU's float-to-unorm conversion is exact only to its API's tolerance. PC only: with MSAA the depth is per sample.
+
 ## Program 18: the immediate-mode overlay's mesh renderer (traced 2026-12-07)
 
 - **Upload.** FUN_00526D00(descriptor) makes a microcode resident (current at DAT_0070E5E8; the old one's +0xC hook

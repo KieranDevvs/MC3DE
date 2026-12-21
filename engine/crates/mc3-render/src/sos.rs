@@ -458,6 +458,26 @@ mod tests {
     }
 
     #[test]
+    fn the_shader_reads_the_same_z_from_the_16_bit_frame_depth() {
+        // sos.wgsl takes Z = 65534 − the stored Depth16Unorm value (GU-181, `zbuf::stored_z`): the same Z as the
+        // engine depth gives, so the same weight, from the near plane out past the blur's end.
+        let t = clut(0.006998, 0.018998);
+        let depth = |d: f64| 1600.0 * (d - 1.0) / (d * 1599.0);
+        for i in 0..20000 {
+            let d = 1.01 + i as f64 * 0.05;
+            let x = 65535.0 * depth(d);
+            if (x - x.round()).abs() < 0.05 {
+                continue;
+            }
+            let z = crate::zbuf::stored_z(crate::zbuf::stored(depth(d) as f32));
+            assert_eq!(z, crate::zbuf::gs_z(depth(d)), "{d}");
+            assert_eq!(t[(z >> 8) as usize], depth_weight(&t, depth(d) as f32), "{d}");
+        }
+        // The clear (stored 65535) is Z 0.
+        assert_eq!(crate::zbuf::stored_z(65535), 0);
+    }
+
+    #[test]
     fn fan_alpha_rises_from_the_centre_to_0x80_at_the_rim() {
         assert_eq!(fan_alpha(0, 128.0, 128.0), 0);
         assert_eq!(fan_alpha(0, 0.0, 128.0), 128);

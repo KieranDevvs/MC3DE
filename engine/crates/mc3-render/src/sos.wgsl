@@ -45,12 +45,13 @@ fn frame_pixel(i: i32, j: i32) -> vec3<f32> {
     return floor(sum / f32(n.x * n.y) * 255.0 + 0.5);
 }
 
-// +0x30 at the PS2 pixel (i, j): CLUT[Z >> 8], Z = 65535 · (1 − depth) of the scene pixel under its centre.
+// +0x30 at the PS2 pixel (i, j): CLUT[Z >> 8], Z = ⌊65535 · (1 − depth)⌋ of the scene pixel under its centre. The
+// frame's Depth16Unorm holds 65534 − Z (zbuf.rs `stored_z`; the clear 65535 is Z 0).
 fn depth_weight(i: i32, j: i32) -> f32 {
     let q = vec2<f32>(clamp(vec2<i32>(i, j), vec2<i32>(0), vec2<i32>(511, 447)));
     let s = vec2<i32>((q + 0.5) * sos.scene.xy / vec2<f32>(512.0, 448.0));
     let d = textureLoad(depth, clamp(s, vec2<i32>(0), vec2<i32>(sos.scene.xy) - 1), 0);
-    let z = u32(clamp(65535.0 * (1.0 - d), 0.0, 65535.0));
+    let z = u32(max(65534 - i32(round(d * 65535.0)), 0));
     let e = z >> 8u;
     return sos.clut[e >> 2u][e & 3u];
 }

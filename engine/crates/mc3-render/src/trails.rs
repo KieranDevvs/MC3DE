@@ -6,7 +6,8 @@
 //! strip's alpha, so a streak is only drawn over the samples where the light was visible (FUN_001D0878).
 //!
 //! The port tests the mark against the scene's depth in the copy pass (`trails.wgsl`): the quads face the camera, so
-//! their depth at the point's pixels is the moved point's own.
+//! their depth at the point's pixels is the moved point's own, compared as the GS's GEQUAL on the frame's 16-bit Z
+//! ([`marked`], GU-181).
 
 use bytemuck::{Pod, Zeroable};
 
@@ -28,6 +29,13 @@ pub struct Sample {
     pub pixel: [i32; 2],
     pub depth: f32,
     pub marked: bool,
+}
+
+/// Whether the second (ZTST GEQUAL) quad at engine depth `depth` writes over a frame pixel whose depth buffer holds
+/// `stored` (`zbuf`): its Z ⌊65535 · (1 − depth)⌋ is at least the pixel's 65534 − stored, i.e. ⌊65535 · depth⌋ ≤
+/// stored (trails.wgsl `fs_copy`).
+pub fn marked(depth: f32, stored: u32) -> bool {
+    (depth * 65535.0).floor() <= stored as f32
 }
 
 /// A strip vertex: the orthographic camera's −1..1 position and the z it clips (seen between −0.01 and −1000), the `led` UV and the vertex colour (PS2 scale, 0x80 = 1).
@@ -285,5 +293,34 @@ impl TrailPipelines {
             let first = k * 2 * POINTS as u32;
             pass.draw(first..first + 2 * POINTS as u32, 0..1);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::zbuf::{gs_z, stored};
+
+    #[test]
+    fn the_mark_passes_as_gequal_on_the_16_bit_z() {
+        // Near 0.5, far 600: the mark against scene pixels around it, ties included (same Z step: drawn).
+        let depth = |d: f64| 600.0 * (d - 0.5) / (d * 599.5);
+        let mut ties = 0;
+        for i in 0..400 {
+            let m = 20.0 + i as f64 * 0.37;
+            for k in -20..=20 {
+                let p = m + k as f64 * 0.0002 * m;
+                let (zm, zp) = (gs_z(depth(m)), gs_z(depth(p)));
+                let (xm, xp) = (65535.0 * depth(m), 65535.0 * depth(p));
+                if (xm - xm.round()).abs() < 0.05 || (xp - xp.round()).abs() < 0.05 {
+                    continue;
+                }
+                assert_eq!(marked(depth(m) as f32, stored(depth(p) as f32)), zp <= zm, "{m} {p}");
+                ties += (zm == zp && m != p) as u32;
+            }
+        }
+        assert!(ties > 0);
+        // Over the clear (stored 65535, Z 0) the mark is always drawn.
+        assert!(marked(depth(590.0) as f32, 65535));
     }
 }

@@ -44,7 +44,8 @@ fn fs_copy(in: CopyOut) -> @location(0) vec4<f32> {
         let q = clamp(in.pixel - vec2<f32>(f32(i & 1), f32(i >> 1u)), vec2<f32>(0.0), vec2<f32>(511.0, 447.0));
         let s = vec2<i32>((q + 0.5) * trails.scene.xy / vec2<f32>(512.0, 448.0));
         let d = textureLoad(depth, clamp(s, vec2<i32>(0), vec2<i32>(trails.scene.xy) - 1), 0);
-        a += select(0.0, 32.0 / 255.0, in.mark.x <= d);
+        // GEQUAL on the 16-bit Z: the quad's stored value ⌊65535 · depth⌋ (zbuf.rs) against the pixel's.
+        a += select(0.0, 32.0 / 255.0, floor(in.mark.x * 65535.0) <= round(d * 65535.0));
     }
     return vec4<f32>(0.0, 0.0, 0.0, a);
 }

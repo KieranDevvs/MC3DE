@@ -341,14 +341,9 @@ pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth16Unorm;
 
 /// The largest GS Z of the 16-bit buffer: DAT_0070E5C0 = 65535 (FUN_00527C38 for a 16-bit display), the viewport's
 /// +0x78 / +0x88 = ∓65535 / 2 (FUN_00530F30), so mem 8.z / 9.z = ∓2047.97 and `ftoi4` gives Z = ⌊65535 · (1 −
-/// depth)⌋ for the engine's 0..1 depth (read for both of the map's cameras in the rival_icons save).
-pub const GS_Z_MAX: f64 = 65535.0;
-
-/// The GS Z (PSMZ16S, ⌊65535 · (1 − depth)⌋, truncated as the VU's `ftoi4` and the GS's per-pixel conversion) of an
-/// engine depth: larger is nearer, and the map's GEQUAL keeps the nearer or equal Z.
-pub fn gs_z(depth: f64) -> u32 {
-    (GS_Z_MAX * (1.0 - depth)).clamp(0.0, GS_Z_MAX).floor() as u32
-}
+/// depth)⌋ for the engine's 0..1 depth (read for both of the map's cameras in the rival_icons save). The GS Z of an
+/// engine depth is [`gs_z`] and the stored `Depth16Unorm` value [`unorm16`], shared with the frame's buffer (`zbuf`).
+pub use crate::zbuf::{gs_z, unorm16, Z_MAX as GS_Z_MAX};
 
 /// Half a 16-bit Z step, added to every depth drawn into the map ([`gs_depth`]).
 pub const DEPTH_HALF_STEP: f32 = 0.5 / 65535.0;
@@ -357,18 +352,14 @@ pub const DEPTH_HALF_STEP: f32 = 0.5 / 65535.0;
 /// round(65535 · depth); with the step that is ⌈65535 · depth⌉ = 65535 − ⌊65535 · (1 − depth)⌋, so two surfaces compare
 /// (LessEqual on the stored value) exactly as their GS Zs do under GEQUAL. Everything drawn into the map lies within
 /// about 150 m (the city objects within 100 m, the sky hat's radius about 101 m), far from the far plane the step
-/// moves to 1000 · (1 − 2e-6) m.
+/// moves to 1000 · (1 − 2e-6) m. (The frame's buffer takes the half step the other way, `zbuf::frame_depth`, as its
+/// far plane matters there.)
 pub fn gs_depth(p: Mat4) -> Mat4 {
     let mut cols = p.to_cols_array_2d();
     for c in &mut cols {
         c[2] += DEPTH_HALF_STEP * c[3];
     }
     Mat4::from_cols_array_2d(&cols)
-}
-
-/// What `Depth16Unorm` stores for a fragment depth (round to nearest).
-pub fn unorm16(depth: f32) -> u32 {
-    (depth.clamp(0.0, 1.0) as f64 * 65535.0).round() as u32
 }
 
 #[cfg(test)]
