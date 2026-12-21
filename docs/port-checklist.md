@@ -1893,6 +1893,14 @@ values below are interim placeholders that keep the engine runnable; each must b
         PCSX2's own post-processing (portable PCSX2.ini: ShadeBoost false, TVShader 0; FXAA and CAS sharpening on,
         which move edges, not region means). The port's `ps2_look` (512 × 448) path reads a little darker still (sky
         top (24, 18, 17), hotel (21, 21, 18), lamp (77, 77, 95)), so the output path is not the cause either.
+        The sky away from every light (picture rows 30..50, x 160..960 in 40-pixel bins) is flat in both: PCSX2
+        (27..31, 25..28, 23..26), the port (19..25, 18..23, 17..22), about 1.3× and the same across the row, so it is
+        the sky hat's own level, not the glow (which falls off from the lights). This conflicts with the 2026-12-20
+        correction of the sky's vertex colour to 110 / 255 (city.md "Sky hat", from a title-screen capture where PCSX2
+        read darker than the port): with the hat at GS alpha 0x40 over `m_clearColor` (0.088, 0.082, 0.085), the port's
+        22 implies a texel of about 50, and PCSX2's 29 a scale of about 0.7 instead of 110 / 255 = 0.43 (110 / 128 =
+        0.86 would give about 33). Not changed on one capture: next, the hat's texel under this view (its UVs) and the
+        title capture's variant, to see which of the two captures the trace fits.
       - Frame alpha (the source weight with `m_useFbAlpha`, 19 of 39 files): the port writes each draw's own As where
         the GS writes As (blending never touches it; the clear writes 0, the sky hat and single-texture city / prop
         draws their texel × vertex alpha, `city_window` its base texture's alpha, `city_road` its grain's, the decal
