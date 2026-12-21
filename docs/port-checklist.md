@@ -2002,6 +2002,19 @@ values below are interim placeholders that keep the engine runnable; each must b
         GPU. A state saved under PCSX2's software renderer would carry the real buffers (and so the PS2's own pixel
         values, free of PCSX2's output path); switching the renderer is a change to the user's PCSX2 settings, so it
         waits for the user.
+        Done without touching the user's install: PCSX2's `-datapath` pointed at a scratch folder (its `PCSX2`
+        subfolder holding a copy of the inis with `Renderer = 13`, software, and the BIOS), the rival_icons state loaded,
+        5 s run, a state saved over PINE. Its GS.bin is a 425-byte header and the 4 MB local memory (offset found by the
+        image's smoothness and the tail light's channel order); the 512 × 448 PSMCT32 draw buffer at FBP 64 decodes
+        cleanly with `Gs.AddressCt32`'s tables, the 16-bit display buffer (FBP 0) too. Region means, 4:3 frame scaled to
+        the capture (PCSX2 hardware window / PS2 draw buffer / port): sky top (33, 29, 26) / (27, 23, 20) / (26, 23, 21);
+        hotel (37, 36, 32) / (28, 28, 25) / (25, 25, 22); road ahead (54, 51, 53) / (40, 38, 39) / (48, 45, 46); road
+        near (25, 18, 18) / (17, 13, 13) / (25, 21, 22); boot lid (50, 44, 43) / (45, 41, 40) / (35, 32, 32); rear
+        panel (47, 21, 21) / (39, 16, 16) / (29, 15, 15). So the mid-tone "lift" was PCSX2's hardware output, not the
+        game: the PS2's own sky and hotel match the port within 1..3 levels, and the sky question is closed. Left,
+        against the PS2's frame: the car body is about 1.3× the port's, and the road ahead / near are darker on the
+        PS2 (0.83× / 0.65×). The frames are 5 s apart in game time and the camera differs a little, so the next step
+        is a port shot timed to this state and region checks on fixed surfaces (road texture, kerb).
       - The same matched frame shows the player's Jetta from behind: PCSX2's paint reads brighter and redder (boot
         lid (50, 44, 43) vs the port's (35, 32, 32); rear panel (47, 21, 21) vs (29, 15, 15)) with its camera a little
         closer. Not a fair paint check yet: the port loaded the stock `vp_jetta_03`, while the state's car may carry
