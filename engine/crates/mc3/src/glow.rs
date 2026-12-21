@@ -290,10 +290,18 @@ pub fn env_glow(r: &Record, centre: Vec3, eye: Vec3) -> Option<mc3_render::envma
 /// The star axis angles DAT_00615B2C / DAT_00615B30 (static).
 const STAR_ANGLES: [f32; 2] = [0.1, 0.648];
 
+/// A program-21 point sprite (FUN_0052D098 / FUN_0052CD60 with tile set 1, rotation and tile 0): a view-aligned
+/// square of half-size `s` world units (vu1.md "Program 21"). Its UVs are tile 0 of FUN_0052C8E0(0x6F5AE0, 1), the
+/// inset (0.05, 0.05, 0.95, 0.95) (`envmap::GLOW_TILE`), placed as 0x4B..0x77 place them: (u0, v0) at corner A,
+/// (u1, v0) at B, (u0, v1) at −B and (u1, v1) at −A. At rotation 0 the corner table (FUN_0052C998) gives A =
+/// (−0.25 px, −0.25 py) and B = (0.25 px, −0.25 py) with px, py > 0, and the viewport's y scale is negative (mem 8.y =
+/// −896, clip y up), so A is the bottom left on screen: the texture's v0 row is at the bottom (drawn upside down
+/// against its image), u0 on the left.
 fn quad(c: Vec3, right: Vec3, up: Vec3, s: f32, color: [f32; 4], out: &mut Vec<DynTri>) {
     let (dx, dy) = (right * s, up * s);
     let p = [c - dx + dy, c + dx + dy, c - dx - dy, c + dx - dy];
-    let uv = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]];
+    let [u0, v0, u1, v1] = mc3_render::envmap::GLOW_TILE;
+    let uv = [[u0, v1], [u1, v1], [u0, v0], [u1, v0]];
     out.push(DynTri { corners: [p[0], p[1], p[2]], uv: [uv[0], uv[1], uv[2]], colors: [color; 3] });
     out.push(DynTri { corners: [p[2], p[1], p[3]], uv: [uv[2], uv[1], uv[3]], colors: [color; 3] });
 }
@@ -302,14 +310,16 @@ fn gs(c: Vec4) -> [f32; 4] {
     crate::markers::gs_half(c.truncate().extend(0.0), c.w.clamp(0.0, 1.0))
 }
 
-/// The point-sprite passes' vertex colour (passes 1, 3 and 4 at 0x2529E0 / 0x25391C / 0x253C78, and the far sprites
-/// FUN_00251AA8 queues at 0x251C80): each RGB byte is c·255 masked to 8 bits, not halved, and alpha (a·255 + 1) / 2,
-/// on the PS2 scale (0x80 = 1.0), so a white sprite modulates its texture by 255/128. Only the star fans (pass 2)
-/// halve the colour.
+/// The point-sprite passes' GS colour (passes 1, 3 and 4 at 0x2529E0 / 0x25391C / 0x253C78, and the far sprites
+/// FUN_00251AA8 queues at 0x251C80): the EE packs each RGB byte as c·255 masked to 8 bits and the alpha byte as
+/// (a·255 + 1) / 2, and VU1 program 21 then halves the RGB (0x51 `loi 0.5`, 0x52 `muli.xyz vf28, vf28`, 0x6F `ftoi0`
+/// truncating) and sends the alpha as it is, so on the PS2 scale (0x80 = 1.0) a white sprite modulates its texture by
+/// 127/128, as every other program-21 user (`particlefog::sprite_color`, `env_glow`). The star fans (pass 2) halve
+/// their RGB on the EE instead (`srl 1` at 0x253184, the immediate renderer).
 fn gs_sprite(c: Vec4) -> [f32; 4] {
-    let byte = |v: f32| ((v * 255.0) as i32 & 0xFF) as f32;
+    let byte = |v: f32| (v * 255.0) as i32 & 0xFF;
     let a = ((((c.w.clamp(0.0, 1.0) * 255.0) as i32) & 0xFF) + 1) >> 1;
-    [byte(c.x) / 128.0, byte(c.y) / 128.0, byte(c.z) / 128.0, a as f32 / 128.0]
+    [(byte(c.x) >> 1) as f32 / 128.0, (byte(c.y) >> 1) as f32 / 128.0, (byte(c.z) >> 1) as f32 / 128.0, a as f32 / 128.0]
 }
 
 /// Pass 1 (flag 2): the soft glow, `fx_hlight_glow`, at the position raised by +0x360, size +0x344 × `softGlowScale`,
@@ -358,9 +368,8 @@ pub fn glowstar(entries: &[Entry], cond: &Condition, right: Vec3, up: Vec3) -> V
     let mut out = Vec::new();
     for e in entries.iter().filter(|e| e.flags & 1 != 0 && e.fixed) {
         let c = e.colors[0] * cond.star_mul * e.intensity;
-        // Interim (GU-179): by the code every program-21 sprite has half-size w (vu1.md), as the soft glow here, but
-        // the PS2 frame's lamp flare (GU-128) fits a quarter of it; what dims or shrinks the flare is not traced.
-        quad(e.position + Vec3::Y * e.star_raise, right, up, e.star * cond.star_scale * 0.25, gs_sprite(c), &mut out);
+        // Program 21's half-size is w (its corner table's 0.25 cancels the camera's x4 guard band, vu1.md).
+        quad(e.position + Vec3::Y * e.star_raise, right, up, e.star * cond.star_scale, gs_sprite(c), &mut out);
     }
     out
 }
@@ -432,6 +441,37 @@ pub fn sun_reflection(sun: Vec3, eye: Vec3, eye_z_y: f32, color2: Vec4, road: (f
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn point_sprites_take_program_21s_halved_rgb_and_full_size() {
+        // EE bytes 255 / 127 / 0, then program 21's `muli.xyz` by 0.5 truncated (0x51..0x6F); alpha (127 + 1) >> 1.
+        assert_eq!(gs_sprite(Vec4::new(1.0, 0.5, 0.0, 0.5)), [127.0 / 128.0, 63.0 / 128.0, 0.0, 64.0 / 128.0]);
+        assert_eq!(gs_sprite(Vec4::ONE), gs(Vec4::ONE));
+        // Pass 3 (fixed flare): ± +0x340 × `starScale` world units about the raised centre, as pass 1.
+        let e = Entry {
+            colors: [Vec4::ONE; 4],
+            position: Vec3::ZERO,
+            star: 3.15,
+            star2: 0.0,
+            soft: 2.1,
+            star_raise: 0.1,
+            soft_raise: 0.0,
+            cone: 0.0,
+            cone_raise: 0.0,
+            intensity: 1.0,
+            fixed: true,
+            flags: 1,
+        };
+        let cond = Condition { star_scale: 2.0, ..Condition::default() };
+        let t = glowstar(&[e], &cond, Vec3::X, Vec3::Y);
+        assert_eq!(t.len(), 2);
+        assert_eq!(t[0].corners[0], Vec3::new(-6.3, 6.3 + 0.1, 0.0));
+        assert_eq!(t[0].colors[0], gs_sprite(Vec4::ONE));
+        // Top left (−B) takes (u0, v1) of the inset tile, bottom left (A) (u0, v0): v0 at the bottom.
+        assert_eq!(t[0].uv[0], [0.05, 0.95]);
+        assert_eq!(t[0].uv[2], [0.05, 0.05]);
+        assert_eq!(t[0].corners[2], Vec3::new(-6.3, 0.1 - 6.3, 0.0));
+    }
+
     #[test]
     fn sun_params_read_the_mcglow() {
         let t = Tune::parse("type: a\nmcGlow {\n  sm_distMod 0.399997 \n  m_sunColor1 0.160143\t0.148425\t0.144531\t0.058581 \n  m_sunColor2 1.000000\t1.000000\t1.000000\t0.468750 \n  m_sunSize1 52.000000 \n  m_sunSize2 110.000000 \n  m_sunElevation 0.308975 \n  m_sunRot 5.558937 \n  m_numDownSamples 4 \n}\n");

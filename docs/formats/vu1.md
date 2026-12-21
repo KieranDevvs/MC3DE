@@ -947,6 +947,14 @@ exporter winds the strip triangles by this batch parity (`PckMesh.StripTriangles
   rows of length 0.515 / 0.687 = a quarter of it, mem 8 = (1024, −896, −2048, 0), mem 9 = (2048, 2048, 2048, 1).
   (An earlier reading here gave half-size 0.25 × w, missing the guard band.)
 - The particle fog passes w = `m_particleSize` (weather.md), so its sprites have half-size `m_particleSize`.
+- **Colour and UVs** (0x4A..0x77, GU-179): RGBAQ = the unpacked bytes with RGB × 0.5 (0x51 `loi 0.5`, 0x52
+  `muli.xyz`) truncated by `ftoi0` (0x6F), alpha as sent; the GIF tag at 0x336 (from DAT_0061C480, uploaded by
+  FUN_0052CA90 with the second tag, an empty EOP one, at 0x335) is a 4-vertex strip with the registers ST, RGBAQ, XYZ2,
+  ST, XYZ2, ST, XYZ2, ST, XYZ2. The strip is A, −B, B, −A with ST (u0, v0), (u0, v1), (u1, v0), (u1, v1) of the tile's
+  quad (u0, v0, u1, v1) × Q (0x4B / 0x4F / 0x50 / 0x54 / 0x6D, stores 0x70..0x7B). At rotation 0 A = (−0.25 px,
+  −0.25 py) and B = (0.25 px, −0.25 py), so in a camera with px, py > 0 and the viewport's negative y scale A is the
+  bottom left on screen and the texture's v0 row is at the bottom; tile set 1 (FUN_0052D098(1, ..) / FUN_0052CD60(1,
+  ..), table 0x6F5AE0 from FUN_0052C8E0) is the inset (0.05, 0.05, 0.95, 0.95).
 
 ## City fog (programs 0 and 14)
 

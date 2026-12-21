@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 412 / 434 items checked (95%)**
+**Progress: 413 / 434 items checked (95%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1935,7 +1935,7 @@ values below are interim placeholders that keep the engine runnable; each must b
         is against the same planes, so it drops only what is off screen.
       - Fly mode is the port's own and has no collision world: nothing is emitted there.
       - Detroit's flakes are as small as the trace gives them (half-size 0.031 m, program 21; vu1.md's guard band).
-- [ ] GU-179 Point-sprite sizes of the glow passes (opened 2026-12-21, from GU-128): the port draws the soft glow
+- [x] GU-179 Point-sprite sizes of the glow passes (opened 2026-12-21, from GU-128): the port draws the soft glow
       (pass 1) as a camera-facing quad of ± the size in world units and the fixed flare (pass 3, `fx_glowstar`) at a
       quarter of that, while the code sends both through the same batcher (FUN_0052D098, VU1 program 21, w = +0x344 ×
       `softGlowScale` / +0x340 × `starScale`, 0x252904..0x2529DC / 0x253830..0x25389C) and vu1.md reads the program's
@@ -1995,6 +1995,30 @@ values below are interim placeholders that keep the engine runnable; each must b
       matches, and the port clamps texture × vertex colour to 1 before blending (`fogged`), as the GS modulate clamps
       at 255. No difference between pass 1 and pass 3 is left in the static path; a live GS read of the flare's draw
       (its RGBAQ and the sprite's XYZ2 corners) would settle it.
+      Resolved 2026-12-21, without a live read. The flare's 0.25 is not the guard band: program 21's ×4 guard band
+      (camera +0x194 / +0x198, FUN_0052E1C0) cancels the corner table's 0.25 for every pass alike (FUN_0052CA90 keys
+      the table on the bound camera +0x10 / +0x24, unchanged between passes 1 and 3 of FUN_00252520), so pass 3 is
+      ± w = +0x340 × `starScale` as traced. The brightness gap has a traced cause: program 21 halves the RGB
+      (`vudis.py dis … 21`: 0x51 `loi 0.5`, 0x52 `muli.xyz vf28, vf28`, 0x6F `ftoi0`, alpha untouched), which glow.md's
+      2026-12-21 "not halved" reading (the EE side only, 0x2529E0 / 0x25391C / 0x253C78 / 0x251C80) missed; the
+      port's `gs_sprite` therefore drew passes 1, 3, 4 and 5 at twice the GS colour, and the quarter-size flare
+      offset half of that excess. Also traced and ported: the sprite UVs. FUN_0052D098(1, ..) / FUN_0052CD60(1, ..)
+      upload tile set 1 = (0.05, 0.05, 0.95, 0.95) (0x6F5AE0, FUN_0052C8E0), every glow pass writes tile and rotation
+      0 (far sprites too, FUN_00251AA8 bytes +0x1AC0 / +0x1AC1), and 0x4B..0x77 put (u0, v0) at corner A, (u1, v0) at
+      B, (u0, v1) at −B, (u1, v1) at −A; with px, py > 0 and the viewport's y scale −896, A is the bottom left on
+      screen, so the texture's v0 row is at the bottom. `glow::gs_sprite` now halves the RGB (as `env_glow` and
+      `particlefog::sprite_color`), `glow::glowstar` draws ± w, and `glow::quad` takes the inset, flipped UVs (unit
+      test `point_sprites_take_program_21s_halved_rgb_and_full_size`). Verified against the PS2's own draw buffer
+      (software-renderer GS dump of rival_icons, lamp head at (241, 101); the port's parked-racer shot at 640 × 480
+      scaled to 512 × 448, squares of half-size r about each image's peak), PS2 / port: r 0 (225, 218, 240) / (219,
+      215, 238); r 2 (174, 167, 186) / (181, 173, 190); r 4 (136, 124, 135) / (139, 127, 137); r 6 (108, 95, 102) /
+      (111, 98, 104); r 12 (71, 58, 60) / (75, 62, 63); r 20 (50, 40, 39) / (55, 45, 44) (the previous build: r 0
+      (249, 239, 250), r 2 (184, 171, 177)). Goldens: all 8 within tolerance, not re-stored; against the same build
+      without the change every glow scene moved and only in the glow sprites (pixels changed / off by more than 24 in
+      any channel): atlanta_midnight_fly 228k / 1,762, atlanta_dawn_fly 226k / 645, tokyo_water 42k / 29,
+      atlanta_drive_4s 105k / 349, detroit_garage_street 397k / 1,614, sd_garage_street 53k / 12, tokyo_garage_street
+      249k / 1,780, tokyo_dusk_rainy_fly unchanged. The cone's flipped texture (`fx_glowcone` is brighter in its lower
+      rows) is not separately visible in a PS2 frame yet (`coneMultiply` alpha 0.04 at San Diego midnight).
 - [ ] GU-128 Frame-buffer glow interims (R-15; opened 2026-12-13): the chain FUN_001CD4E8 is drawn as glow.md "Pass
       chain" traces it (`mc3_render::fbglow`, fbglow.wgsl; one view only), with these choices, closed 2026-12-20 with the last two traced (the changed images not compared with the PS2 game):
       - A PCSX2 comparison (tried 2026-12-21 with GU-94's night state `rival_icons.p2s`, sd_midnight_clear): PCSX2's
@@ -2173,7 +2197,8 @@ values below are interim placeholders that keep the engine runnable; each must b
         head, soft glow (24, 23, 27), the fixed flare `fx_glowstar` (19, 22, 43), cone 0, the rest ~10. The PS2's
         halo excess over the sky (71, 61, 69) fits 2.15 × the port's soft glow with almost no flare (and a warm
         remainder in red, about +9). The 2 × is traced: the point-sprite passes write c · 255 without halving
-        (glow.md, now ported as `glow::gs_sprite`; atlanta_drive_4s re-stored, its lamp and car-lamp glows brighter).
+        (glow.md, then ported as `glow::gs_sprite`; atlanta_drive_4s re-stored, its lamp and car-lamp glows brighter;
+        corrected 2026-12-21 in GU-179: program 21 halves the RGB again, so the sprites draw at c · 127 / 128).
         The PS2's soft halo also fits a half-size of about 26 px = 2.2 m at 52 m, i.e. ± the size (+0x344 ×
         `softGlowScale` = 2.1 × 1.125), which supports GU-48's world-unit reading over vu1.md's 0.25 × w. Still open:
         why the PS2 shows little of this lamp's flare (the record FUN_00252300 sets flag 1 from `draw_flare`, colour 0
@@ -2210,7 +2235,8 @@ values below are interim placeholders that keep the engine runnable; each must b
         GS reads the P8 / CLUT, or the sprite's on-screen size), still to find.
         Settled the same day: the GS-resident `fx_glowstar` (CLUT at block 0x1D51, CSM1 order, alpha 0x80; texels PSMT8
         at 0x1D55 in the software-renderer GS dump) equals the export pixel for pixel, so the texture is not it; drawn
-        at a quarter of its size, the port's flare matches the PS2 halo across r 0..20 (interim GU-179). The halo now
+        at a quarter of its size, the port's flare matches the PS2 halo across r 0..20 (interim GU-179; resolved the
+        same day: program 21's RGB halving, the flare at ± w and the inset UVs, within 3..5 levels at r 0..20). The halo now
         matches; what remains of this entry is the frame-buffer glow comparison itself.
       - The same matched frame shows the player's Jetta from behind: PCSX2's paint reads brighter and redder (boot
         lid (50, 44, 43) vs the port's (35, 32, 32); rear panel (47, 21, 21) vs (29, 15, 15)) with its camera a little

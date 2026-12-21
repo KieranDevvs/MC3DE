@@ -778,10 +778,14 @@ defaults 2 and 10), +0x9C intensity, +0x98 size scale, +0xA0 distance, +0xA4 dir
   - Pass 5: the far points queued by FUN_00251AA8 (positions +0xFB80, colours +0xF380, flags +0x11AC0) in one point
     batch (FUN_0052CD60) with `fx_hlight_glow`.
   - The point-sprite colours (passes 1, 3, 4 at 0x2529E0, 0x25391C, 0x253C78, and the far points' colour FUN_00251AA8
-    packs at 0x251C80; traced 2026-12-21): each RGB byte is c · 255 masked to 8 bits (`andi 0xFF`), not halved, and
-    the alpha byte (a · 255 + 1) / 2. With the GS's modulate (0x80 = 1.0) a white sprite therefore draws its texture
-    at 255 / 128, twice what a halved colour gives; only the star fans of pass 2 halve their RGB (`srl 1` at
-    0x253184). Ported (`glow::gs_sprite`); the port had halved all of them.
+    packs at 0x251C80; traced 2026-12-21, corrected the same day, GU-179): the EE packs each RGB byte as c · 255 masked
+    to 8 bits (`andi 0xFF`) and the alpha byte as (a · 255 + 1) / 2; VU1 program 21 then halves the RGB (0x51 `loi
+    0.5`, 0x52 `muli.xyz vf28, vf28`, 0x6F `ftoi0`) and keeps the alpha, so the GS gets (c · 255 & 0xFF) >> 1, and a
+    white sprite draws its texture at 127 / 128. The star fans of pass 2 halve their RGB on the EE instead (`srl 1` at
+    0x253184; the immediate renderer does not halve). Ported (`glow::gs_sprite`).
+  - The point-sprite shape (vu1.md "Program 21"): every pass writes rotation and tile 0, so each sprite is a
+    view-aligned square of half-size w world units (pass 3 too: ± +0x340 × `starScale`), textured with tile set 1's
+    inset (0.05, 0.05, 0.95, 0.95) and its v0 row at the bottom of the screen. Ported (`glow::quad`).
   Then the frame's counters reset and the blend state is restored. No pass binds `fxltglow_dry_weather` (+0x140) or
   the stripe values here.
 The lights object's groups and fades are traced above (Car light flares, the lamp glows); the size scale +0x368
