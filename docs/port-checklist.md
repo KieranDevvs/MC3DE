@@ -2837,6 +2837,15 @@ values below are interim placeholders that keep the engine runnable; each must b
       from 0.01 to 0.23 grey, ambient about 0.03; which one is current at 0x511BF4 cannot be told from sampling. Still
       to do: the last FUN_002AE2F8 / FUN_002AE1D0 before 0x511BF4 (the three draws above when they have something to
       draw, else the end of the city draw), or PCSX2's VU1 mem 28..31 read at the icon draw.
+      Bound from the data (2026-12-21): the racers' colour slot 1 is `m_iconColor1` (0.188, 0.287, 0.966)
+      (globaliconparams.mciconglobal), so mem 42 = (48, 73, 246) × 128 / 255 = (24, 37, 123) and the untextured draw
+      (`texcombine decal`, no texture bound) can write at most that with S ≤ 1. PCSX2's (116, 131, 255) and the port's
+      (63, 66, 166) are both above it, so most of both comes from the frame glow FUN_001CD4B0 at 0x511C18, right after
+      the race draw: sd_midnight_clear_hdrparam0 has `m_useFbAlpha 1`, `m_minLevels` 0.212, and the icon's
+      `blendset normal` writes As = 0x80 (colour alpha 1.0) into frame alpha, so the glow takes the icon at full
+      weight. The glow adds about 1.9× more in PCSX2, consistent with a brighter icon before the glow (a larger S,
+      the rig question above) rather than a different glow; to separate the two, read the port's icon pixel before
+      the glow pass, and PCSX2's with the glow off if its GS dump or a frame before 0x511C18 can be had.
 - [x] GU-95 The career's dynamic difficulty at the race set-up (`difficulty::career_preset`, G-04; opened
       2026-12-08): the checkpoint mediator's vt+0x34 FUN_003F6D60 sets the current race record's difficulty
       (+0x10 / +0x14 ratio through FUN_003F65B8, once, +0x07) and FUN_003F68F8 writes the throttle scale +0x3C
