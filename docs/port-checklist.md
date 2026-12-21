@@ -1040,6 +1040,24 @@ values below are interim placeholders that keep the engine runnable; each must b
       FUN_003BB378). The engine draws the car classes' texgen passes at their templates' constant scales, which match
       the game only at a 65° view. The riders' classes are ported (`mc3_render::rider::fov_factor`). To resolve: read
       each car class's lod (its call's first argument) and scale those passes by the view's factor.
+      Traced 2026-12-21: FUN_003B5F50 writes its result into the record's `scales` / `scalet` waveforms (+4 / +0xC → a = 0,
+      e = lod · factor, type 0) only where the template defines them, then rebuilds the matrix (FUN_002AF178). fov is the
+      viewport's +0x19C, the camera's vertical FOV that FUN_005311F0 stores, so 40..60 in the chase tunes (SSFovMin /
+      SSFovMax: 399 tunes 40 / 60): a factor of 0.59..0.92. The compiled records hold 0.5 (1 on `carpaint`, `car_window`,
+      `aa_trim`'s +0x1C), so the port's 0.5 equals the game only at about 34°. Lod and layer per class draw (template factory
+      FUN_003B3800 → vtable +0x28; DAT_00618988 = 1.0, no writer): lod 1 on instance +0x1C (the first layer's matrix) for
+      `carpaint` (FUN_003B6DC8), `chrome` (FUN_003BC570), `exhaust_chrome` (FUN_003BCAE8), `aa_chrome` (FUN_003BBB88),
+      `more_chrome_wheel_hi_lod` / `_aa` / `tex_overlay_` / `subtract_` (FUN_003BDC50), the emissive and player lights
+      (FUN_003C0DE8, FUN_003C1440, FUN_003C1AB0, FUN_003C2838); lod 1 on the second layer's matrix ((+0x24) +0x14) for
+      `masked_chrome` (FUN_003BD0C8), `default_shiny` / `default_shiny_rim(_no_alpha)` (FUN_003BB378), `more_chrome_wheel`
+      (FUN_003BE4D0), `brake_rotor` (FUN_003B9C08), `bike_brake_rotor(_no_glow)` (FUN_003BA1C8 / FUN_003BA408), `sprocket`
+      (FUN_003BA780), the third brake lights (FUN_003C2060) and the cop lights (FUN_003C2D48, FUN_003C3520); `tire`
+      (FUN_003BF000) lod 0.5 on +0x1C. No call: `car_decal`, `drop_shadow`, `brake_caliper`, the base renderer's
+      templates, `lit_textured*`, `ambient_body`, `licenseplate`, `hood`, `train`, `distort`; `colored_glass`
+      (FUN_003B7690), `rubber` (FUN_003B81B0), `carpaint_novinyl` (FUN_003B6FF0), `aa_trim` (FUN_003BB620) and `car_window`
+      call it from helpers (FUN_003B7604, FUN_003B81BC, …) not yet mapped. Not yet ported: the engine's car texgen
+      passes (scene.wgsl `texgen.y`, the 0.5 literals of the masked / chrome / rubber / glass paths, carpaint's 1) keep
+      the compiled scale.
 - [x] GU-172 Car shaders' undrawn second passes (R-11; opened 2026-12-20, found while closing GU-12). The engine
       draws only the first pass of these templates' two (shaderlib, PS2 section), so the layer the second lays over the
       car is missing:
