@@ -1118,8 +1118,8 @@ struct RiderInputs {
 
 /// A skinned `rider.ppf` model for the engine's draw: drawn opaque when every template's first pass is an opaque
 /// overwrite (`cutscene::first_pass_opaque`), with each material's first-pass colour scale. With `inputs` (a bike's
-/// rider) its materials draw their shader classes' both passes (`mc3_render::rider`); without (a cutscene actor, drawn
-/// by the pedestrian draw FUN_00460350, whose class draws are not traced) the first pass alone.
+/// rider, or a cutscene race starter with its own record) its materials draw their shader classes' both passes
+/// (`mc3_render::rider`); without (no record found) the first pass alone.
 fn skinned_actor(name: &str, glb: &std::path::Path, tune_root: &std::path::Path, inputs: Option<&RiderInputs>) -> Result<CutsceneActor> {
     let mut scene = Scene::load(glb)?;
     let lib = tune_root.parent().unwrap_or(tune_root).join("shaderlib");
@@ -5410,17 +5410,31 @@ impl Game {
     /// The playing cutscene's actors (F-51, cutscenes.md "Actors"): the game makes each a pedestrian-system instance
     /// (FUN_0045E968); a race starter's body is its `rider.ppf` slot (`customriders.txt`, `cutscene::rider_slot`),
     /// exported as `riders/rider_NN.glb`. An actor without a model is not drawn.
+    /// The starter's type (FUN_0046AA18's rider branch) holds the slot's model at +0x2C and its `decal.pck` record
+    /// (+0x10) at +0x30, looked up by name + `_0` (FUN_002CAB68: the slot's place in the formatted rider names, so
+    /// `rider_slot`'s index); the instance draw FUN_0046ACE0 copies that record to the class globals exactly as the
+    /// bike's FUN_002E97A8 does and calls the same class draws, without the bike's car chrome (FUN_002C6628), so
+    /// `rider_chrome` reads the record's own +0x80..+0x8C (DAT_006D4CC0, read at 0x3C05E0).
     fn load_cutscene_actors(&mut self, tune_root: &std::path::Path) {
         self.cutscene_actors.clear();
         let Some(cs) = &self.cutscene else { return };
         let riders = mc3_assets::overlay::read_to_string(tune_root.join("vehicle").join("customdata").join("customriders.txt")).unwrap_or_default();
+        let assets = tune_root.parent().unwrap_or(tune_root);
+        let decal = mc3_assets::overlay::read(assets.join("resources").join("vehicle").join("decal.pck")).ok();
         for a in cs.actors() {
             let Some(slot) = cutscene::rider_slot(&riders, a.name) else {
                 log::info!("cutscene actor {}: no rider slot, not drawn", a.name);
                 continue;
             };
             let glb = self.scene_dir.join("riders").join(format!("rider_{slot:02}.glb"));
-            match skinned_actor(a.name, &glb, tune_root, None) {
+            let inputs = decal.as_ref().and_then(|d| mc3_assets::packclip::read_rider_record(d, slot).ok()).map(|record| RiderInputs {
+                record,
+                chrome: Some([record[28], record[29], record[30], record[31]]),
+            });
+            if inputs.is_none() {
+                log::info!("cutscene actor {}: no decal.pck record {slot}, first passes only", a.name);
+            }
+            match skinned_actor(a.name, &glb, tune_root, inputs.as_ref()) {
                 Ok(actor) if a.values.len() >= 3 + 3 * actor.skin.joints.len() => {
                     log::info!("cutscene actor {} = rider {slot}", a.name);
                     self.cutscene_actors.push(actor);
@@ -10731,9 +10745,12 @@ impl Game {
                             let verts = match &rig {
                                 Some(r) => {
                                     let scale = actor.lit_scales.get(prim.material).copied().unwrap_or(Vec3::ONE);
+                                    // `rider_chrome` raises the rig's ambient for its batch (FUN_003C0578), as on a bike.
+                                    let lift = actor.lifts.get(prim.material).copied().unwrap_or(0.0);
+                                    let ambient = Vec3::from(mc3_render::rider::lifted_ambient(r.ambient.into(), lift));
                                     actor.skin.skin_lit(mi, pi, &prim.vertices, &pose, |n| {
                                         let n = (rows[0] * n.x + rows[1] * n.y + rows[2] * n.z).normalize_or_zero();
-                                        mc3_render::lighting::skinned_lit(mc3_render::lighting::rig_sum(r.directions, r.colors, r.ambient, n), scale)
+                                        mc3_render::lighting::skinned_lit(mc3_render::lighting::rig_sum(r.directions, r.colors, ambient, n), scale)
                                     })
                                 }
                                 None => actor.skin.skin(mi, pi, &prim.vertices, &pose),

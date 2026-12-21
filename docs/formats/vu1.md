@@ -727,7 +727,8 @@ shared `fx_rider_*` texture embedded from `texture/<name>.tex`, or a slot textur
 (flags bit 27, `rider_fold`): the CPU skinning writes min(S, 1) (`rider_chrome`'s ambient lifted), the material holds
 pass 1's mem 42, mem 53, pass 2's mem 42 and the scale (× the view's field-of-view factor, `Frame::fov`). Each material
 draws in the opaque pass when its first pass overwrites, `visor_normal` in the translucent pass with both blends
-composited. Cutscene actors (the pedestrian draw FUN_00460350) still draw the first pass alone (GU-174).
+composited. Cutscene race starters draw the same way with their own `decal.pck` record (FUN_0046ACE0's rider branch; the record's
++0x80 is `rider_chrome`'s colour in place of a car's; cutscenes.md, GU-174).
 
 ## `distort_dc` (program 16, `distort.shadert`: Stealth's cloaked car body; traced 2026-12-08)
 

@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 408 / 431 items checked (95%)**
+**Progress: 409 / 431 items checked (95%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1028,7 +1028,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       DAT_006F2CF2 + 2p; showroom 0 after the profile reset FUN_00577980) and copies it into the set-up's +0x120 +
       0x2C·p. Remaining: the arcade's per-player car row, the load path's initial value and FUN_004B6BD8's copy
       (multiplayer.md "Gaps" 2).
-- [ ] GU-174 Cutscene actors' shader passes (F-51; opened 2026-12-21 with F-19's rider passes). A cutscene actor is a
+- [x] GU-174 Cutscene actors' shader passes (F-51; opened 2026-12-21 with F-19's rider passes). A cutscene actor is a
       pedestrian instance (FUN_0045E968) drawn by FUN_00460350 through program 1's skinned entry; whether that draw
       runs the rider shader classes' draws (vt+0x28: the record colours, mem 53, the reflection scale) and the
       templates' program-9 second passes is not traced. Interim: the engine draws a cutscene actor's first pass alone,
@@ -1041,7 +1041,23 @@ values below are interim placeholders that keep the engine runnable; each must b
       its target and whether it dispatches the shader classes are next. Per peds.md the instance draw is
       FUN_0046ACE0 → the LOD group's slot +0x28 FUN_002A64D8 → FUN_002A7EF8 (material set min(look, count − 1)),
       which calls each set entry's (+4) +0x18 by `jalr` (0x2A7F6C, 0x2A7F84, 0x2A7FAC, 0x2A7FF8) and FUN_002ADAF8;
-      whether (+4) +0x18 is a shader class's draw (vt+0x28) is the open point.
+      whether (+4) +0x18 is a shader class's draw (vt+0x28) is the open point. Resolved 2026-12-21: (+4) +0x18 only
+      fetches entry i; each entry is drawn by FUN_002A98C8, which calls every batch's shader class draw (vt+0x28, or the
+      override DAT_00615D80's). But a race starter's type takes the other branch of FUN_0046ACE0: FUN_0046B228 builds
+      it (`racestarter_mped01` / `_fped01`) through vtable 0x632D68 slot +0x20 FUN_0046A990 → FUN_0046AA18, whose
+      rider branch sets type +0x2C = the record's model and +0x30 = record +0x10, the record being FUN_002CAB68(name +
+      `_0`): the 0xC0-byte `decal.pck` record at the name's place in the formatted rider names (DAT_00619AD0 +0x50), so
+      `cutscene::rider_slot`'s slot. FUN_0046ACE0 then copies it to DAT_006D4C70.. / DAT_00618990.. field for field
+      as the bike's FUN_002E97A8 does and calls the same three class draws ((+0x2C) +4 +0x20, vt+0x28). The one
+      difference: the bike overwrites DAT_006D4CC0..CC with the car's chrome (FUN_002C6628), the starter keeps its
+      record's +0x80..+0x8C, which `rider_chrome` reads (0x3C05E0); the starters' records hold (1, 1, 1, 0.25)
+      (slots 56..69). DAT_00615FEC = 2 around the draw is the texture-streaming bind mode (city.md), not a shading
+      input. Ported: `load_cutscene_actors` gives each actor its slot's record (`read_rider_record`) and that chrome,
+      so its materials draw both class passes (`skinned_actor` with `RiderInputs`), and the actor draw lifts
+      `rider_chrome`'s ambient as the bike's does. Verified by eye (`--cutscene racestart_13l_puffy_2c_1 --cutscene-at
+      271.694,0,-720.654,-5,0,0` in detroit_dawn_clear, before / after at 60 and 150 frames): the starter's trousers
+      lose the pale first-pass-only band and show the dark cloth with its detail map; the jacket gains its sheen. The
+      goldens have no cutscene (8/8 unchanged).
 - [x] GU-173 The car shader classes' reflection scale (R-11; opened 2026-12-21, found with F-19). FUN_003B5F50(lod,
       texture-matrix record), which sets a layer's `scales` / `scalet` to lod · (0.35 + 0.65 · (fov − 25) / 40), is
       called by 36 class draws (0x3B6DC8 … 0x3C3520), the car classes' included (e.g. `default_shiny_rim`'s
@@ -3651,7 +3667,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       classes"; checked by unit tests and riders 0, 9 and 24 rendered on the 999R, not compared with the PS2 game);
       the head swap is in (2026-12-21: `heads/head_N.glb`, `draw_head`, `rider::hide_head` / `melt`, cheats.md
       "DAT_00619D68"; the four heads rendered on the 999R front and back, the snowman melted at 70 s). Closed
-      2026-12-21; the cutscene actors' passes (GU-174) and the car classes' fov scale (GU-173) stay open on their own.
+      2026-12-21; the cutscene actors' passes (GU-174) and the car classes' fov scale (GU-173) followed on their own (both closed
+      2026-12-21).
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:
       all 42 `va_*` `.type` models export (setup: `out/engine/<va>.glb` with bounds), and `mc3_assets::traffic` reads
       the 41 `.vehicle` tunes, 16 `.mcambientwindow` files and 12 city `.density` files (constructor defaults for the
@@ -3906,7 +3923,7 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       events, as the game places before starting), `cutscene::rider_slot`, and the engine loads `riders/rider_NN.glb`
       and poses / skins / places it each frame (`CutsceneActor`; checked by eye: `--cutscene racestart_13l_puffy_2c_1
       --cutscene-at 271.694,0,-720.654,-5,0,0` in Detroit shows the starter walking at the race spot). Its
-      second shader passes are not drawn (F-19)); the camera's clip planes and FOV
+      second shader passes are drawn since GU-174); the camera's clip planes and FOV
       scale, GU-43)
 - [x] F-52 Camera tracks (`.camtrackcs` 496: chase cams per car), POV cams (`.campovcs` 94), `tune/camera`:
       chase (ported), POV and `camfx` field registrations traced (camera.md); POV / shake behaviour is X-17
