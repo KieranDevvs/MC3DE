@@ -2062,6 +2062,13 @@ values below are interim placeholders that keep the engine runnable; each must b
         `fx_hlight_glow` texture, not the soft glow's colour. Its size is GU-48's interim (`glow::soft` draws ± size where
         vu1.md's program 21 reads a half-size of 0.25 × w), which would make the PS2's sprite smaller, against the wider
         PS2 halo here; the w scale of FUN_0052D098 is unresolved. Next: which prop type this lamp is, and the flare pass.
+        The lamp is prop #6874 `s_prop_stltfwy_dbl_01x` (a double freeway light; the ray through pixel (241, 101) passes
+        0.27 m from its light 1 at (−636.41, 11.82, −264.15), 52 m out; nothing else within 6 m). Light 1: colour (0.84,
+        0.70, 1.0), glow_color white, cone_color (1, 0.8, 1), flare_color (0.64, 0.70, 1.0), glow / cone / flare all
+        drawn, flare_size 2.1, flare_offset 0.1. Its flare (glow.md pass 3, `fx_glowstar`, colour 0 = flare_color ×
+        `starMultiply` × intensity) is blue-white, and the port draws it that way (`propglow::record`, `glow::glowstar`).
+        So neither the soft glow nor the flare tints this halo warm; left: the textures' own colours (`fx_hlight_glow`,
+        `fx_glowstar`) and the cone (cone_color (1, 0.8, 1)), and the frame-buffer glow's spread around it.
       - The same matched frame shows the player's Jetta from behind: PCSX2's paint reads brighter and redder (boot
         lid (50, 44, 43) vs the port's (35, 32, 32); rear panel (47, 21, 21) vs (29, 15, 15)) with its camera a little
         closer. Not a fair paint check yet: the port loaded the stock `vp_jetta_03`, while the state's car may carry
