@@ -5614,7 +5614,14 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (2026-12-18: San Diego rival challenges, race.md "Native rival checks". Follow made and
       lost, cancellation, new challenge and both arrival orders checked with control positioning
       and a separate test pairing for rival-first. Open: Carlos can stop before the Freeway Haul
-      beacon near XZ (−270, −837). Trace the approach and route window, opponent-ai.md "Recovery".)
+      beacon near XZ (−270, −837). Trace the approach and route window, opponent-ai.md "Recovery".
+      Traced offline 2026-12-21 with San Diego's road graph (opponent-ai.md "A race to the start that stops"): from
+      both spots the behaviour-5 replan finds its roads (start 155 or 144, end 155, the start's nearest road) but plans
+      the one road 144, so FUN_004191B0's first-plan test empties the one-waypoint window and the route is done at
+      once; with the end road unchanged no replan follows, and FUN_0040BD20's road fallback (FUN_005051A0's edge,
+      FUN_00506458's two roads) picks the vertex (−270.3, −837.4) or (−302.4, −855.1) whichever side the car comes
+      from, so it settles there. Every step is the traced code, so the port's stop follows the game's logic; whether
+      the PS2 stops there too needs a live run with pad input (blocked).)
       (2026-12-17: career cruise map destinations and HUD guidance, GU-166, frontend.md)
 - [x] G-02 Race types: ordered, unordered, circuit, autocross, frenzy, tournaments, club races, track races,
       side quests, capture the flag (the race splashes each type queues, hud.md "Splashes": cop race 5..7 with the

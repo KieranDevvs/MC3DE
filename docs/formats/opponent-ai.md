@@ -1241,3 +1241,19 @@ The block has tag 0x7A2540 and ten floats at +0x04..+0x28. Its keywords are not 
 The global AI tune `tune/ai/global` is not shipped in ASSETS.DAT. Its keywords are `PassingMargin`, `ObstructionMargin`, `MaxRecursion`, `MinTurnSpeed`, `MaxTurnSpeed` and `MaxLinearSpeed`.
 
 Engine: `engine/crates/mc3/src/ai_driver.rs`. The racer's goal is still an interim (GU-54).
+
+## A race to the start that stops (traced offline 2026-12-21, G-01)
+
+Carlos (San Diego, UID 12, race to the Freeway Haul start at (−2.3, −901.3)) was seen standing in state 4 near
+(−270, −837) or (−303, −855) in x-z, about 275 m out. Replaying behaviour 5's drive on `sd_city.aib` from both spots
+(a throwaway test, y = 0):
+- The replan (FUN_0040F040 / FUN_0040ED98) finds a start road (155 at (−270, −837), 144 at (−303, −855); radius 8) and
+  the target's road 155, and plans the single road 144. FUN_004191B0's first-plan test drops a one-waypoint window, so
+  the route is done at once, and since the end road does not change no new plan is made.
+- FUN_0040BA58 then gives nothing and FUN_0040BD20 takes the road fallback: FUN_005051A0's edge under the car and
+  FUN_00506458's plan (144 → 36 or 155 → 36 → 144). Coming from either side, the chosen edge's chosen vertex is
+  the one the car is beside, (−270.3, −837.4) or (−302.4, −855.1). The goal is cleared within 4 m and recomputed
+  to the same vertex, so the car settles there with throttle near zero and no recovery mode.
+Every step is the port's traced code (the strict-less edge choice, the first-plan test, the 4 m clear). So the
+stop is what the traced logic does, not a port slip. Whether the PS2 stops at the same spot needs a live run, which
+needs pad input.
