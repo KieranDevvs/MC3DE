@@ -1904,7 +1904,9 @@ values below are interim placeholders that keep the engine runnable; each must b
         to it in the executable's data), so nothing in the executable sets it by name) and its alpha is the texel × the
         vertex byte / 255 without `ftoi0`'s dropped step (127 of 128 for a white vertex), as the base renderer's other car
         templates; when the view has not drawn the map, the three fall back to their pass-1 texture. `more_chrome_wheel` pass 1's vertex
-        alpha is taken as 0x80, as masked_chrome's.
+        alpha is taken as 0x80, as masked_chrome's (checked 2026-12-21: pass 1 runs the base renderer, whose alpha is
+        the +128 alpha byte / 255, and every `more_chrome_wheel`, `default_shiny_rim` and `_no_alpha` vertex in
+        `rim.ppf`'s level-0 meshes holds 255, so the factor is 1 as taken, less `ftoi0`'s step listed below).
       - `more_chrome_wheel_hi_lod_aa`'s anti-aliasing toggle (FUN_002AD160(1, 1, 0, 0)) is not modelled. Traced
         2026-12-21: FUN_002AD160 stores TME << 4 | AA1 << 7 | FST << 8 | CTXT << 9 in DAT_00615E20 (here 0x90) and
         marks state 0x800 dirty; the state flush FUN_002AD1D8 writes GS register 0x1B (PRMODE) = that | IIP << 3 |
