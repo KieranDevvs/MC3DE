@@ -11089,9 +11089,10 @@ impl Game {
             for (add, list) in particlefog::sprites(pack, eye, &view, visible, |c, r| self.occluder_view.occluded(c, r)) {
                 for s in list {
                     // VU1 program 21 (MSCAL 0x0C) offsets the clip-space centre by the corner table FUN_0052C998
-                    // builds: (±0.25·P00, ±0.25·P11) × the sprite's w (here m_particleSize) at rotation 0, i.e. a
-                    // view-aligned square of half-size 0.25 × m_particleSize at the centre's depth (vu1.md).
-                    let half = 0.25 * s.radius;
+                    // builds: (±0.25·P00, ±0.25·P11) × the sprite's w (here m_particleSize) at rotation 0; the
+                    // sprite matrix carries the ×4 guard band (vu1.md), so a view-aligned square of half-size
+                    // m_particleSize at the centre's depth.
+                    let half = s.radius;
                     let (r, u) = (right * half, up * half);
                     let c = s.rgba;
                     by_kind[add as usize].push(mc3_render::DynQuad {
@@ -11840,7 +11841,7 @@ impl Game {
             renderer.set_dynamic_triangles(device, layer, &tris);
         }
         // The explosion objects (FUN_001C2D10 at 0x511CE0, after the snow and before the sparks): the fireballs'
-        // sprites (VU1 program 21: a view-aligned square of half-size 0.25 · w, the RGB halved) and the flares.
+        // sprites (VU1 program 21: a view-aligned square of half-size w, the RGB halved) and the flares.
         for (k, &[fire, flare, ring]) in self.explosion_layers.iter().enumerate() {
             let inv = view.inverse();
             let (right, up) = (inv.x_axis.truncate(), inv.y_axis.truncate());
@@ -11849,7 +11850,7 @@ impl Game {
             let quads: Vec<mc3_render::DynQuad> = sprites
                 .into_iter()
                 .map(|(p, w, c)| {
-                    let (r, u) = (right * (0.25 * w), up * (0.25 * w));
+                    let (r, u) = (right * w, up * w);
                     mc3_render::DynQuad {
                         corners: [p - r + u, p + r + u, p - r - u, p + r - u],
                         uv: [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]],

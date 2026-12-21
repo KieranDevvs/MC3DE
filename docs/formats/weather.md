@@ -134,7 +134,8 @@ FUN_00521ED0 → +0x110). The S / C / T fields are not read by the update or the
     (1, 0), c = p − R + U + s (0, 1), d = p + R + U + s (1, 1): a streak whose top trails along the velocity.
   - byte +0 set (Detroit): texture +0x110 bound as a sprite texture, FUN_0052D098(1, …) in batches of 110 with
     position p, radius `Size`, rotation / tile 0 and colour +0xF0: program 21 (vu1.md) halves the RGB, and the
-    square has half-size 0.25 · `Size` (7.7 mm for Detroit's 0.031) along the view's right / up.
+    square has half-size `Size` (31 mm for Detroit's 0.031; the 0.25 of the corner table is undone by the sprite
+    matrix's ×4 guard band, vu1.md) along the view's right / up.
 
 Ported: `mc3::snow` (GU-129).
 

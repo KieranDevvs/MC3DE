@@ -431,7 +431,7 @@ impl Explosion {
     }
 
     /// Flag 1's fireball (FUN_001C1F58's update, FUN_001C2278's draw), one sprite per puff: the world centre, the
-    /// sprite size w (+0x30C = +0x9CC · scale; VU1 program 21 draws a view-aligned square of half-size 0.25 · w) and
+    /// sprite size w (+0x30C = +0x9CC · scale; VU1 program 21 draws a view-aligned square of half-size w) and
     /// the packed colour (ramp RGB, alpha (a + 1) >> 1). Each puff's disc point (x, y, 0) is turned about z by
     /// −0.75 · t, moved 1 along x and turned about y by its angle; the colour index is (y + 1) / 2 + 1 − (2t + its
     /// offset) / +0x40 clamped to 0..1, with y the previous puff's turned y (the first takes DAT_006BBC20's 0: the

@@ -354,7 +354,7 @@ impl Snow {
     /// passes `visible`, each particle at (entry x, 0, entry z) + its position. Quad path (byte +0 clear): corners
     /// p ∓ R ∓ U (R, U = the camera's right / up × `Size`) with the top two shifted by −(vx, vy, 0) · `SkewScaler`,
     /// UVs (0, 0) / (1, 0) / (0, 1) / (1, 1), the packed colour as it is. Sprite path: FUN_0052D098 with radius
-    /// `Size` (program 21: a view-aligned square of half-size 0.25 · `Size`), RGB halved by the program.
+    /// `Size` (program 21: a view-aligned square of half-size `Size`), RGB halved by the program.
     /// Returns corners in strip order (bottom-left, bottom-right, top-left, top-right), UVs and the GS colour.
     pub fn quads(&self, centre_y: f32, right: Vec3, up: Vec3, visible: impl Fn(Vec3, f32) -> bool) -> Vec<([Vec3; 4], [[f32; 2]; 4], [u8; 4])> {
         let c = self.tune.packed_color();
@@ -366,7 +366,7 @@ impl Snow {
             for p in &self.cube.particles {
                 let at = p.position + Vec3::new(gx, 0.0, gz);
                 if self.sprites {
-                    let (r, u) = (right * (0.25 * self.tune.size), up * (0.25 * self.tune.size));
+                    let (r, u) = (right * self.tune.size, up * self.tune.size);
                     let rgb = |v: u8| (v as f32 * 0.5) as u8;
                     out.push(([at - r + u, at + r + u, at - r - u, at + r - u], [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]], [rgb(c[0]), rgb(c[1]), rgb(c[2]), c[3]]));
                 } else {
@@ -471,7 +471,7 @@ mod tests {
         assert!(s.quads(0.0, Vec3::X, Vec3::Y, |_, r| r != 9.0).is_empty(), "the sphere is XVarence + 5");
         s.sprites = true;
         let (corners, _, c) = s.quads(0.0, Vec3::X, Vec3::Y, |_, _| true)[0];
-        assert!((corners[1] - (p + Vec3::new(0.25 * k, 0.25 * k, 0.0))).length() < 1e-6);
+        assert!((corners[1] - (p + Vec3::new(k, k, 0.0))).length() < 1e-6);
         assert_eq!(c, [42, 40, 40, 46]);
     }
 }

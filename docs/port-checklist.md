@@ -315,7 +315,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       offset p − 0x6800000 + 0x80), none of which calls FUN_0052EE00 (nor do the other data-slot classes' code
       ranges), so the debris draws with fog off; the engine's debris layers use `vs_unfogged`
 - [x] GU-27 Particle fog in the engine (`mc3::particlefog`): sprites are view-aligned squares of half-size
-      0.25 × `m_particleSize` at the centre's depth, now traced (VU1 program 21, the sprite microprogram started by
+      `m_particleSize` at the centre's depth (corrected 2026-12-21 from 0.25 ×, the guard band, vu1.md), now traced (VU1 program 21, the sprite microprogram started by
       MSCAL 0x0C: clip-space corner offsets from the table FUN_0052C998 builds, ±0.25 × the projection scales × w;
       vu1.md); the blend mode (0 / 2) and the UVs (tile-grid table DAT_0061C450[n], 1 × 1 here) are traced. The volume box
       test uses the chase camera's view-projection, whose near / far / FOV are the game camera's (CameraNear 1.0,
@@ -1908,7 +1908,7 @@ values below are interim placeholders that keep the engine runnable; each must b
         whose clipper (0xA1, 0x24F) cuts each triangle to the frustum, as the engine does. The sphere test FUN_00531710
         is against the same planes, so it drops only what is off screen.
       - Fly mode is the port's own and has no collision world: nothing is emitted there.
-      - Detroit's flakes are as small as the trace gives them (half-size 0.25 · 0.031 m, program 21).
+      - Detroit's flakes are as small as the trace gives them (half-size 0.031 m, program 21; vu1.md's guard band).
 - [ ] GU-179 Point-sprite sizes of the glow passes (opened 2026-12-21, from GU-128): the port draws the soft glow
       (pass 1) as a camera-facing quad of ± the size in world units and the fixed flare (pass 3, `fx_glowstar`) at a
       quarter of that, while the code sends both through the same batcher (FUN_0052D098, VU1 program 21, w = +0x344 ×
@@ -1941,6 +1941,20 @@ values below are interim placeholders that keep the engine runnable; each must b
       The port's `fbglow` follows the same chain. So the halo is the soft point sprite after all, and the 0.25 × w
       reading of program 21 is the likelier thing that is off for pass 1 (or for all passes, with the flare's
       measured quarter then needing another cause).
+      Settled the same day from the save state's VU1 and EE memory: the corner table's px, py are the camera's
+      unscaled projection (camera +0x10 / +0x24, the pair cache at 0x6F5AD0 holds (2.0606, 2.7475), 1 / tan 20° for the
+      40° view), while the matrix program 21 transforms the centre with (mem 4..7) is a quarter of it (rows 0.515 /
+      0.687) and the viewport (mem 8 = 1024, −896) four times the screen: a ×4 guard band. So every program-21 sprite
+      has half-size 1.0 × w (vu1.md corrected), and the soft glow at ± its size is right. The port's other users of
+      the 0.25 reading were corrected with it: the particle fog (GU-27), the snow sprites (Detroit) and the explosion
+      fireballs. What remains open here is pass 3 alone: at its traced size (± w) the flare makes the lamp about 1.6×
+      too bright (r 4 (147, 126, 136) against (98, 84, 89)), so it stays drawn at a quarter (glow.rs) until the cause is
+      found; its texture (GS-resident, identical), its colour inputs (read live) and the sprite size are all ruled out.
+      Pass 4 and 5 use ± w; the tile UV inset (0.05..0.95 for FUN_0052D098(1, ..)) is not applied, unchecked.
+      Goldens: tokyo_water, atlanta_drive_4s and detroit_garage_street changed, all in the particle fog (the haze
+      sprites four times wider), re-stored; in the matched San Diego view the larger haze brings the sky from
+      (34, 30, 21) to (38, 33, 24) against the PS2's (37, 32, 23) and the far street from (36, 31, 27) to (42, 37, 32)
+      against (41, 35, 31).
 - [ ] GU-128 Frame-buffer glow interims (R-15; opened 2026-12-13): the chain FUN_001CD4E8 is drawn as glow.md "Pass
       chain" traces it (`mc3_render::fbglow`, fbglow.wgsl; one view only), with these choices, closed 2026-12-20 with the last two traced (the changed images not compared with the PS2 game):
       - A PCSX2 comparison (tried 2026-12-21 with GU-94's night state `rival_icons.p2s`, sd_midnight_clear): PCSX2's
@@ -5068,7 +5082,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       update FUN_005688E0 (gusts FUN_00568A18, particle step FUN_00568118, spawn FUN_00567DC8), the draw's grid
       (first-draw recentre FUN_005695A8 with 500 pre-warm steps of 0.1 s, the row / column rotations FUN_00569690 /
       0x7A0 / 0x898 / 0x9A8, birth / death from the rain centre), the per-cube sphere test and both paths (quads with the
-      top corners skewed by −v · `SkewScaler`; program-21 sprites of half-size 0.25 · `Size` with RGB halved); drawn
+      top corners skewed by −v · `SkewScaler`; program-21 sprites of half-size `Size` (0.25 · `Size` before 2026-12-21, vu1.md) with RGB halved); drawn
       right after the splashes, not while the rain object is under cover. Goldens: only tokyo_dusk_rainy_fly changed
       (its streaks; fly mode has no cover probes), re-stored. **Rain loop sound ported 2026-12-13**
       (`Rain::loop_level`, `GameAudio::rain_loop`): +0x1428 eased by the frame time to 1 in the open and 0 under cover,

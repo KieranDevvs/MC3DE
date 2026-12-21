@@ -859,8 +859,14 @@ exporter winds the strip triangles by this batch parity (`PckMesh.StripTriangles
 - **Corner table** (FUN_0052C998(px, py, table) at 0x52CBF0, from the camera projection's [0][0] / [1][1]; uploaded
   as 128 quads by `UNPACK` 0x6C800380 at 0x52CC5C): for i = 0..127, a = i·π/128, v = 0.25·(sin a − cos a),
   u = −0.25·(sin a + cos a): entry = (v·px, u·py, −u·px, v·py). At rotation 0 the corners are (±0.25·px, ±0.25·py) × w
-  in clip space: a view-aligned square of **half-size 0.25 × w** at the sprite centre's depth.
-- The particle fog passes w = `m_particleSize` (weather.md), so its sprites have half-size 0.25 × `m_particleSize`.
+  in clip space. px, py are the camera's unscaled projection (camera +0x10 / +0x24, cached in pairs at 0x6F5AD0),
+  while the matrix the program uses (mem 4..7) carries a ×4 guard band: its projection rows are a quarter of it and
+  the viewport mem 8 / 9 is four times the screen (1024, −896 about 2048 for 512 × 448). So the 0.25 cancels: a
+  view-aligned square of **half-size 1.0 × w** world units at the sprite centre's depth. Read from the rival_icons
+  save state (software renderer): the cache (2.0606, 2.7475) = 1 / tan 20° for the 40° view, mem 4..7's projection
+  rows of length 0.515 / 0.687 = a quarter of it, mem 8 = (1024, −896, −2048, 0), mem 9 = (2048, 2048, 2048, 1).
+  (An earlier reading here gave half-size 0.25 × w, missing the guard band.)
+- The particle fog passes w = `m_particleSize` (weather.md), so its sprites have half-size `m_particleSize`.
 
 ## City fog (programs 0 and 14)
 

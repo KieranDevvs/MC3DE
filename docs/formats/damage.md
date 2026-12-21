@@ -233,7 +233,7 @@ FUN_001C0698.
   z by −0.75 · +0x44 (FUN_00244F90), x + 1, turned about y by the angle (FUN_00244F20) into +0x300; +0x30C = +0x9CC ·
   the scale. Draw FUN_001C2278: the matrix's 3 × 3 × +0x9CC, its y offset 3 · +0x44 · +0x9C4, all 12 × the scale, then
   under the object's matrix (FUN_0023E2B8); the sprite drawer FUN_0052CD60(1, +0x300, +0x700, +0x780, 64) (VU1 program
-  21, vu1.md: half-size 0.25 · w, RGB halved).
+  21, vu1.md: half-size w, RGB halved).
 - **Flare** (+0x54, 0x1C bytes: +0 intensity, +4 texture `fx_hlight_glow`, +8.. the point, +0x14 half-size, +0x18 the
   object): FUN_001C1830 sets the point's y to 6 · +0x44, × the scale (x and z stay 0), and the intensity ramp above,
   +0x14 = 50 · intensity · scale. FUN_001C1190 puts the point under the object's matrix and draws a strip along the
