@@ -2054,6 +2054,14 @@ values below are interim placeholders that keep the engine runnable; each must b
         i.e. after the frame's passes: around the lamp head r 2 / 6 / 12 / 20 / 30 average 7.3 / 4.9 / 16.8 / 21.7 /
         24.1; sky 0.8, hotel 8.2, road 48.2, car 7.8. So by the time of the save the lamp head carries almost no alpha
         (the glow chain's later phases may have rewritten it, glow.md); it does not by itself show the halo's source.
+        The lamp halo's own sprite (glow.md "soft glow", FUN_00259FA0 → FUN_00252300 → FUN_00252520 pass 1, texture
+        `fx_hlight_glow`): the port follows the colour steps (`propglow::record`, `glow::queue`); in
+        sd_midnight_clear_props.pck nearly every street-light type has `glow_color` (1, 1, 1, 1), the tune's
+        `softGlowMultiply` is white, and the warm colours are the flare colours (s_prop_light_01x (1, 0.86, 0.44), 03x
+        (1, 0.62, 0.18); 02x is blue (0.58, 0.62, 1.0)). So the halo's warmth points at the flare / star passes or the
+        `fx_hlight_glow` texture, not the soft glow's colour. Its size is GU-48's interim (`glow::soft` draws ± size where
+        vu1.md's program 21 reads a half-size of 0.25 × w), which would make the PS2's sprite smaller, against the wider
+        PS2 halo here; the w scale of FUN_0052D098 is unresolved. Next: which prop type this lamp is, and the flare pass.
       - The same matched frame shows the player's Jetta from behind: PCSX2's paint reads brighter and redder (boot
         lid (50, 44, 43) vs the port's (35, 32, 32); rear panel (47, 21, 21) vs (29, 15, 15)) with its camera a little
         closer. Not a fair paint check yet: the port loaded the stock `vp_jetta_03`, while the state's car may carry
