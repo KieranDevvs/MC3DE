@@ -1919,6 +1919,19 @@ values below are interim placeholders that keep the engine runnable; each must b
       (98, 85, 83) against (98, 84, 89)). Not traced: what makes pass 1 four times larger than pass 3 on screen
       (its packet's rotation / tile words at mem 112, its UV quad, or another scale); the cone (pass 4) and the far
       sprites (pass 5) keep ± the size, unchecked.
+      Traced 2026-12-21 (delegated): the passes send identical sprite data. Passes 1 and 3 copy xyz from +0x334..
+      (y + +0x360 / +0x35C) and store w = +0x344 × softGlowScale (0x2529DC) / +0x340 × starScale (0x253910) with no
+      other factor; both write rotation 0 and tile 0 at mem 112 (`sb zero`, 0x252A64 / 0x252A70, 0x253998 /
+      0x2539A4); both call FUN_0052D098(1, ..), which uploads tile 1's UV quad DAT_0061C450[1] = 0x6F5AE0 =
+      (0.05, 0.05, 0.95, 0.95) and runs MSCAL 2 then 0x0C; FUN_0052CA90 before every pass reloads program 21 and
+      re-uploads the corner table only when the camera changes (the −0.25 constant at 0x52C9E8). So by the code every
+      point-sprite pass (1, 3, 4 and 5) has half-size 0.25 × w. Tried in the port the same day: all four at 0.25 × w
+      with the inset UVs leaves the lamp halo far too small (r 4 (51, 42, 40) against the PS2's (98, 84, 89); nearly
+      the sky by r 8) and fails atlanta_midnight_fly, so it was not kept. The contradiction stands: either the PS2's
+      wide halo is another draw (the frame-buffer glow, GU-128, is the likeliest; the soft sprite would then be
+      ± 0.53 m) and the port's soft glow is too large while its frame glow is too weak, or the program-21 reading is
+      off by 4 for some passes. Next: compare the PS2 frame with its frame-buffer glow phases (glow.md "Pass
+      chain"), e.g. the alpha the lamp writes and the blurred layers, against the port's `fbglow` around the lamp.
 - [ ] GU-128 Frame-buffer glow interims (R-15; opened 2026-12-13): the chain FUN_001CD4E8 is drawn as glow.md "Pass
       chain" traces it (`mc3_render::fbglow`, fbglow.wgsl; one view only), with these choices, closed 2026-12-20 with the last two traced (the changed images not compared with the PS2 game):
       - A PCSX2 comparison (tried 2026-12-21 with GU-94's night state `rival_icons.p2s`, sd_midnight_clear): PCSX2's
