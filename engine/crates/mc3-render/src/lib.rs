@@ -160,6 +160,29 @@ struct MaterialParams {
     texgen: [f32; 4],
 }
 
+/// A rider material's parameters (flags bit 27; `rider::shade`, scene.wgsl `rider_fold`): base_color = pass 1's mem 42,
+/// tint = mem 53, scale = the detail map's UV scale, slide / glow.x = pass 2's mem 42 rgb, glow.y its alpha byte (pass
+/// 1's for a single pass), texgen = (texture-matrix scale, mode, fov-scaled, 0).
+fn rider_params(sh: &rider::RiderShade, flags: u32) -> MaterialParams {
+    let byte = if sh.blend == rider::Blend::None { (sh.first[3] * 128.0).round() } else { sh.second_alpha_byte };
+    MaterialParams {
+        base_color: sh.first,
+        tint: sh.mem53,
+        scale: sh.detail_scale,
+        kind: 0,
+        flags,
+        alpha_ref: CITY_ALPHA_REF,
+        _pad0: 0.0,
+        uv_scroll: [0.0; 2],
+        _pad: [sh.second[0], sh.second[1], sh.second[2], byte],
+        texgen: [sh.scale, sh.blend.mode() as f32, sh.fov_scaled as u32 as f32, 0.0],
+    }
+}
+
+/// The cloaked rider's material (`rider::stealth`, GU-103): textured (bit 0), a rider class (27), one program-9 pass
+/// at its texgen (28) whose texture is `__envmap__` (29), under the cloak's mem 53.
+const STEALTH_FLAGS: u32 = 1 | 1 << 27 | 1 << 28 | 1 << 29;
+
 /// `distort.shadert`'s draw (VU1 `distort_dc`, vu1.md): Stealth's cloak and the Shield's bubble.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Distort {
@@ -189,6 +212,15 @@ pub struct Distort {
 impl Distort {
     /// The cloak (FUN_002FD818): mem 51 = (−0.045, DAT_00616320), mem 53 = (0.4, 0, 0.2, 1), base colour 0x80FFFFFF.
     pub const CLOAK: Distort = Distort { normal_scale: -0.045, second: [0.4, 0.0, 0.2, 1.0], color: [1.0; 4], own_texture: false, depth_write: true, model_uv_pass: false, light_dir: [0.0, -1.0, 0.0], light_color: 0.0, ambient: 0.5, site: DistortSite::Cloak };
+}
+
+/// `distort_dc`'s copy coordinates (vu1.md, GU-103) from the port's clip space: the vertex's clip.xy / w (`ndc`) pushed
+/// by mem 51.x along its normal's clip xy (`n`). The PS2's clip matrix carries the ×4 guard band (mem 4..7's x and y
+/// × camera +0x198 = 0.25, FUN_0052E1C0), so its (4u, −4v) through the 0.5 / 0.5 texture matrix is 0.5 · the port's
+/// u + 0.5: the screen spans the 256 × 256 copy once. scene.wgsl `vs_cloak` does the same.
+pub fn distort_copy_st(ndc: [f32; 2], n: [f32; 2], mem51: f32) -> [f32; 2] {
+    let (u, v) = (ndc[0] + mem51 * n[0], ndc[1] + mem51 * n[1]);
+    [0.5 * u + 0.5, -0.5 * v + 0.5]
 }
 
 /// Where a `distort.shadert` model's view copy is taken (abilities.md "Shield's draw", "The Disruptor's overlay").
@@ -522,6 +554,9 @@ struct GpuModel {
     /// `distort.shadert` (Stealth's cloak, car +0x281; the Shield's bubble): every batch is drawn through
     /// `Pipelines::cloak` over a copy of the view with these parameters.
     cloak: Option<Distort>,
+    /// A cloaked bike's rider or its head (`Renderer::set_rider_stealth`): every batch drawn once through
+    /// `rider_stealth.shadert` (`Renderer::stealth_group`) in its place in the pass-0x100 step.
+    stealth: bool,
     /// Drawn in the game's pass 0x20 at this renderer slot (the traffic 5, the trains 6), after the city's additive
     /// and decal slots, instead of with the other non-city models.
     pass_0x20: Option<u8>,
@@ -702,19 +737,7 @@ impl ModelBuilder {
                             | (single && m.slot.as_deref() == Some("__envmap__")) as u32 * (1 << 29)
                             | (!single && r.second_slot.as_deref() == Some("__envmap__")) as u32 * (1 << 30)
                             | (!single && r.second_slot.as_deref() == Some("__specular__")) as u32 * (1 << 31);
-                        let byte = if single { (sh.first[3] * 128.0).round() } else { sh.second_alpha_byte };
-                        (MaterialParams {
-                            base_color: sh.first,
-                            tint: sh.mem53,
-                            scale: sh.detail_scale,
-                            kind: 0,
-                            flags,
-                            alpha_ref: CITY_ALPHA_REF,
-                            _pad0: 0.0,
-                            uv_scroll: [0.0; 2],
-                            _pad: [sh.second[0], sh.second[1], sh.second[2], byte],
-                            texgen: [sh.scale, sh.blend.mode() as f32, sh.fov_scaled as u32 as f32, 0.0],
-                        }, if single { None } else { r.second })
+                        (rider_params(&sh, flags), if single { None } else { r.second })
                     }
                     None => (params, layer),
                 };
@@ -890,6 +913,7 @@ impl ModelBuilder {
             dent: None,
             overlay: false,
             cloak: None,
+            stealth: false,
             pass_0x20: None,
             pass_0x10: Vec::new(),
             car,
@@ -1318,6 +1342,9 @@ pub struct Renderer {
     /// A split view's clear colour, drawn through the colour-filter pipeline into its rectangle.
     clear_buffer: wgpu::Buffer,
     clear_group: wgpu::BindGroup,
+    /// `rider_stealth.shadert`'s material (`rider::stealth`): its texture slot holds a clear texel, so where the view
+    /// drew no environment map the pass adds nothing.
+    stealth_group: wgpu::BindGroup,
     material_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     /// The PS2 look's textures use the PS2's own stored mip levels where a texture has them (F-05, R-23).
@@ -2140,6 +2167,21 @@ impl Renderer {
             anisotropy_clamp: 16,
             ..Default::default()
         });
+        let stealth_group = {
+            let clear = texture(device, queue, 1, 1, &[0, 0, 0, 0]).1;
+            let params = rider_params(&rider::stealth(Distort::CLOAK.second), STEALTH_FLAGS);
+            let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("rider-stealth"), contents: bytemuck::bytes_of(&params), usage: wgpu::BufferUsages::UNIFORM });
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("rider-stealth"),
+                layout: &material_layout,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&clear) },
+                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&white) },
+                    wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&sampler) },
+                ],
+            })
+        };
         // `__envmap__` (FUN_00561540): 256 × 256, 32-bit; sampled through TEX0 TCC 1 / TFX modulate, TEX1 0x121
         // (bilinear, level 0 only) and CLAMP 0 (repeat) (FUN_002B9070).
         let env_texture = device.create_texture(&wgpu::TextureDescriptor {
@@ -2396,7 +2438,7 @@ impl Renderer {
             trails,
             trail_draw: None,
             sos_movers: None,
-            pipelines, camera_buffer, camera_group, overlay_buffer, overlay_group, clear_buffer, clear_group, material_layout, sampler, ps2_mips: false, object_rigs: [[[0.0; 4]; 8]; OBJECT_RIGS], white, models: Vec::new(), color_format, samples,
+            pipelines, camera_buffer, camera_group, overlay_buffer, overlay_group, clear_buffer, clear_group, stealth_group, material_layout, sampler, ps2_mips: false, object_rigs: [[[0.0; 4]; 8]; OBJECT_RIGS], white, models: Vec::new(), color_format, samples,
             render_scale: 1.0, fixed_size: None, gpu_timer: None, drawn: std::cell::Cell::new(0), fxaa: false, post_pipeline, post_layout, post_sampler, grab_pipeline, grab_layout, dynamic: Vec::new(), effects: Vec::new(), env,
             reflect,
         }
@@ -2881,6 +2923,12 @@ impl Renderer {
         self.models[model.0].cloak = on.then_some(Distort::CLOAK);
     }
 
+    /// Draws a rider (or its head) model as a cloaked bike's (`rider_stealth.shadert`, `rider::stealth`): every batch
+    /// once, normal-blended with depth written, in the rider's place after its bike.
+    pub fn set_rider_stealth(&mut self, model: ModelId, on: bool) {
+        self.models[model.0].stealth = on;
+    }
+
     /// Draws `model` through `distort.shadert` with `d` (the Shield's bubble), as the cloak; None draws it normally.
     pub fn set_distort(&mut self, model: ModelId, d: Option<Distort>) {
         self.models[model.0].cloak = d;
@@ -3328,6 +3376,27 @@ impl Renderer {
                     };
                     for (bi, slots) in items {
                         let batch = &model.batches[*bi];
+                        // A cloaked bike's rider: the override draws each batch once, whatever its own pass.
+                        if rider && model.stealth {
+                            if *draws != Draws::CarBody || !box_in_frustum(&planes, batch.bounds.get()) {
+                                continue;
+                            }
+                            if !bound {
+                                pass.set_vertex_buffer(1, model.instance_buffer.slice(..));
+                                bound = true;
+                            }
+                            let prim = &model.primitives[batch.primitive];
+                            pass.set_vertex_buffer(0, prim.vertices.slice(..));
+                            pass.set_index_buffer(prim.indices.slice(..), wgpu::IndexFormat::Uint32);
+                            *drawn += 1;
+                            if current != Some(&p.translucent as *const _) {
+                                pass.set_pipeline(&p.translucent);
+                                current = Some(&p.translucent as *const _);
+                            }
+                            pass.set_bind_group(1, &self.stealth_group, &[]);
+                            pass.draw_indexed(0..prim.index_count, 0, slots.clone());
+                            continue;
+                        }
                         if !rider && matches!(draws, Draws::CarBody | Draws::CarGlass) && glass_sweep(batch.sweep) != (*draws == Draws::CarGlass) {
                             continue;
                         }
@@ -4491,5 +4560,23 @@ mod draw_level_tests {
         let riders = [(7, ModelId(5)), (8, ModelId(2)), (9, ModelId(4))];
         assert_eq!(super::rider_order(&[2, 5], &riders), [(2, false), (8, true), (5, false), (7, true), (9, true)]);
         assert_eq!(super::rider_order(&[2, 5], &[]), [(2, false), (5, false)]);
+    }
+
+    #[test]
+    fn the_distort_copy_spans_the_screen_once() {
+        // The screen's corners land on the copy's (clip y up, t down), its centre on the copy's centre.
+        assert_eq!(super::distort_copy_st([-1.0, 1.0], [0.0; 2], -0.045), [0.0, 0.0]);
+        assert_eq!(super::distort_copy_st([1.0, -1.0], [0.0; 2], -0.045), [1.0, 1.0]);
+        assert_eq!(super::distort_copy_st([0.0, 0.0], [0.0; 2], -0.045), [0.5, 0.5]);
+        // A normal facing right moves the sample left by 0.5 · 0.045.
+        let st = super::distort_copy_st([0.0, 0.0], [1.0, 0.0], -0.045);
+        assert!((st[0] - (0.5 - 0.0225)).abs() < 1e-6 && st[1] == 0.5);
+    }
+
+    #[test]
+    fn the_stealth_rider_material_is_a_single_envmap_pass() {
+        let p = super::rider_params(&crate::rider::stealth(super::Distort::CLOAK.second), super::STEALTH_FLAGS);
+        assert_eq!((p.tint, p.texgen, p._pad[3]), ([0.4, 0.0, 0.2, 1.0], [0.5, 0.0, 0.0, 0.0], 128.0));
+        assert_eq!(p.flags & (1 << 28 | 1 << 29 | 1 << 30 | 1 << 31), 1 << 28 | 1 << 29);
     }
 }

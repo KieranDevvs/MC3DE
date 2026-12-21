@@ -1159,6 +1159,9 @@ struct HeadDraw<'a> {
     rig: u32,
     dent: Option<u8>,
     dt: f32,
+    /// The bike is cloaked (car +0x281): the rider and its head draw through `rider_stealth.shadert` (the override
+    /// DAT_00615D80 = vehicle +0x3870 around the rider's vt+0x14, 0x2FF098..0x2FF1C8; GU-103).
+    stealth: bool,
 }
 
 /// Poses and places a rider's model (FUN_00458C88's fast path from the rider's channels, skinned on the CPU), lit by
@@ -1170,6 +1173,7 @@ fn draw_rider(renderer: &mut Renderer, device: &wgpu::Device, queue: &wgpu::Queu
     let site = bike.map_or(Site::Main, Site::Rider);
     renderer.set_site(id, site);
     renderer.set_visible(id, visible);
+    renderer.set_rider_stealth(id, head.stealth);
     let head_index = head.index.filter(|&i| i < rider::HEADS);
     if actor.head.as_ref().is_some_and(|h| Some(h.index) != head_index) {
         if let Some(id) = actor.head.take().and_then(|h| h.model) {
@@ -1201,9 +1205,12 @@ fn draw_rider(renderer: &mut Renderer, device: &wgpu::Device, queue: &wgpu::Queu
             }
             let verts = match &rig {
                 Some(r) => {
-                    let scale = actor.lit_scales.get(prim.material).copied().unwrap_or(Vec3::ONE);
-                    // `rider_chrome` raises the rig's ambient for its batch (FUN_003C0578).
-                    let lift = actor.lifts.get(prim.material).copied().unwrap_or(0.0);
+                    // `rider_chrome` raises the rig's ambient for its batch (FUN_003C0578); under the cloak's override
+                    // no class draw runs, so the rig is the plain min(S, 1).
+                    let (scale, lift) = match head.stealth {
+                        true => (Vec3::ONE, 0.0),
+                        false => (actor.lit_scales.get(prim.material).copied().unwrap_or(Vec3::ONE), actor.lifts.get(prim.material).copied().unwrap_or(0.0)),
+                    };
                     let ambient = Vec3::from(mc3_render::rider::lifted_ambient(r.ambient.into(), lift));
                     actor.skin.skin_lit(mi, pi, &prim.vertices, &pose, |n| {
                         let n = (rows[0] * n.x + rows[1] * n.y + rows[2] * n.z).normalize_or_zero();
@@ -1220,6 +1227,7 @@ fn draw_rider(renderer: &mut Renderer, device: &wgpu::Device, queue: &wgpu::Queu
         draw_head(renderer, device, queue, actor, rider, index, m * local, &head);
         if let Some(id) = actor.head.as_ref().and_then(|h| h.model) {
             renderer.set_site(id, site);
+            renderer.set_rider_stealth(id, head.stealth);
         }
     }
 }
@@ -11810,13 +11818,15 @@ impl Game {
             };
             let mut locals: Vec<&OpponentCar> = self.opponents.iter().filter(|o| o.local.is_some()).collect();
             locals.sort_by_key(|o| std::cmp::Reverse(o.local));
-            for o in locals {
+            // A cloaked car not the viewer's skips FUN_0030FE30 with the rest of its draw (`powerups::cloak_draw`).
+            let shown = |o: &&OpponentCar| powerups::cloak_draw(false, o.car.cloaked) != powerups::CloakDraw::Hidden;
+            for o in locals.into_iter().filter(shown) {
                 queue_car(o.lights.lamps(o.car.pose(world), o.head_color, &lamp, false));
             }
             if let (Some(l), Some(car)) = (&self.car_lights, &self.car) {
                 queue_car(l.lamps(car.pose(world), self.head_color, &lamp, true));
             }
-            for o in self.opponents.iter().rev().filter(|o| o.local.is_none()) {
+            for o in self.opponents.iter().rev().filter(|o| o.local.is_none()).filter(shown) {
                 queue_car(o.lights.lamps(o.car.pose(world), o.head_color, &lamp, false));
             }
         }
@@ -12129,7 +12139,13 @@ impl Game {
             renderer.set_dynamic_triangles(device, glow, &[]);
             renderer.set_dynamic_triangles(device, centre, &[]);
         }
-        if let (Some(n), Some((glow_layer, centre_layer)), Some(world), Some(car)) = (&active_neon, self.neon_layers, &self.world, &self.car) {
+        // The cloaked car's pass 0x400 skips the glow strips (`+0x281 == 0` at 0x2FDB2C); pass 4's reflections stay.
+        let cloaked = self.car.as_ref().is_some_and(|c| c.cloaked);
+        if let (true, Some((glow, centre))) = (cloaked && active_neon.is_some(), self.neon_layers) {
+            renderer.set_dynamic_triangles(device, glow, &[]);
+            renderer.set_dynamic_triangles(device, centre, &[]);
+        }
+        if let (false, Some(n), Some((glow_layer, centre_layer)), Some(world), Some(car)) = (cloaked, &active_neon, self.neon_layers, &self.world, &self.car) {
             if let Some(sim) = &car.sim
                 && let Some((lo, hi)) = hull_bounds(sim)
                 && 3 <= sim.wheels.len()
@@ -12305,11 +12321,15 @@ impl Game {
         if let Some(model) = self.car_model {
             let pov = self.car_body_hidden();
             renderer.set_visible(model, !pov);
-            renderer.set_cloak(model, self.car.as_ref().is_some_and(|c| c.cloaked));
+            let draw = powerups::cloak_draw(true, self.car.as_ref().is_some_and(|c| c.cloaked));
+            renderer.set_cloak(model, draw == powerups::CloakDraw::Distort);
         }
+        // Another racer's cloaked car is not drawn at all (`powerups::cloak_draw`): no body, rider, lamps or neon.
         for o in &self.opponents {
             if let Some(model) = o.model {
-                renderer.set_cloak(model, o.car.cloaked);
+                let draw = powerups::cloak_draw(false, o.car.cloaked);
+                renderer.set_visible(model, draw != powerups::CloakDraw::Hidden);
+                renderer.set_cloak(model, draw == powerups::CloakDraw::Distort);
             }
         }
         // The holders' draws FUN_002DBD90 in the view draw's order (the session players at 0x511DC0, then the AI racers at
@@ -12554,7 +12574,7 @@ impl Game {
                     }
                     _ => 0,
                 };
-                let head = HeadDraw { index: self.cheats.head, dir: &self.scene_dir, rig: rig_index, dent: Some(0), dt: self.frame_dt };
+                let head = HeadDraw { index: self.cheats.head, dir: &self.scene_dir, rig: rig_index, dent: Some(0), dt: self.frame_dt, stealth: car.cloaked };
                 draw_rider(renderer, device, queue, actor, r, m, rider_rig, shown && rider::lod(eye.distance(pos), self.replaying) < 3, head, self.car_model);
             }
         }
@@ -12573,8 +12593,10 @@ impl Game {
                     _ => 0,
                 };
                 // FUN_004BD970 hands every rider the one value, the opponents' included.
-                let head = HeadDraw { index: self.cheats.head, dir: &self.scene_dir, rig: rig_index, dent: dent_slot(o.id), dt: self.frame_dt };
-                draw_rider(renderer, device, queue, actor, r, m, rider_rig, rider::lod(eye.distance(body.translation()), self.replaying) < 3, head, o.model);
+                // Not the viewer's car: cloaked, its rider is not drawn either (`powerups::cloak_draw`).
+                let head = HeadDraw { index: self.cheats.head, dir: &self.scene_dir, rig: rig_index, dent: dent_slot(o.id), dt: self.frame_dt, stealth: false };
+                let drawn = powerups::cloak_draw(false, o.car.cloaked) != powerups::CloakDraw::Hidden;
+                draw_rider(renderer, device, queue, actor, r, m, rider_rig, drawn && rider::lod(eye.distance(body.translation()), self.replaying) < 3, head, o.model);
             }
         }
         // The heads' rigs, past the objects' (uploaded with the frame).

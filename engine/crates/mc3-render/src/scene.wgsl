@@ -1174,9 +1174,12 @@ fn fs_env_glow_alpha(in: VertexOut) -> @location(0) vec4<f32> {
 // Stealth's cloaked car body (abilities.md "Powerup holder", vu1.md `distort_dc`): the car draw copies the view into
 // the 256 × 256 render texture `__metalflake__` and draws the body through `distort.shadert` (VU1 program 16). Its
 // STQ: (u, v) = clip.xy / w + mem 51.x · n_c.xy (mem 51.x = DAT_00616320 = −0.045, n_c the normal through the clip
-// matrix), then (4u, −4v, 1) through the template's texture matrix (scales / slides 0.5: s = 0.5 x + 0.5) and × Q,
-// so s = 2u + 0.5, t = −2v + 0.5 interpolated perspective-correct; the render texture repeats (CLAMP 0) and filters
-// bilinearly (TEX1 0x121). The colour: the rig with the cloak's lights (colours zeroed, ambient 0.5) × mem 42
+// matrix), then (4u, −4v, 1) through the template's texture matrix (scales / slides 0.5: s = 0.5 x + 0.5) and × Q.
+// The clip matrix (mem 20..23 = mem 4..7 × the model) carries the camera's ×4 guard band: FUN_0052E1C0 uploads mem
+// 4..7 as the view-projection with its x and y columns × camera +0x198 = 0.25 (the constructor's, 0x530E74), so the
+// PS2's clip.xy / w and n_c.xy are a quarter of the port's and the ×4 undoes it: s = 0.5 (u + mem 51.x · n.xy) + 0.5,
+// t = −0.5 (v + mem 51.x · n.y) + 0.5 in the port's clip space, the screen onto the copy once (GU-103), interpolated
+// perspective-correct; the render texture repeats (CLAMP 0) and filters bilinearly (TEX1 0x121). The colour: the rig with the cloak's lights (colours zeroed, ambient 0.5) × mem 42
 // (basecolor 0x80FFFFFF → 1), modulate2x: the texel itself.
 // Per model (`Distort`): mem 51.x in material.texgen.x (the cloak's −0.045, the Shield's −0.033 · glow), mem 53 in
 // material.tint, mem 42 in material.base_color (rgb byte / 255, alpha byte / 128), flags bit 1: the third pass
@@ -1185,7 +1188,7 @@ fn fs_env_glow_alpha(in: VertexOut) -> @location(0) vec4<f32> {
 fn vs_cloak(v: VertexIn) -> VertexOut {
     var out = scene_vertex(v);
     let uv = out.clip.xy / out.clip.w + material.texgen.x * out.clip_n.xy;
-    out.reflect_uv = vec2<f32>(2.0 * uv.x + 0.5, -2.0 * uv.y + 0.5);
+    out.reflect_uv = vec2<f32>(0.5 * uv.x + 0.5, -0.5 * uv.y + 0.5);
     out.fog = 0.0;
     return out;
 }
@@ -1216,9 +1219,10 @@ fn fs_cloak(in: VertexOut) -> @location(0) vec4<f32> {
     }
     // The 776..779 pass: the second set mem 53.x · clip.xy + n_c.xy through the template's texture matrix (scales /
     // slides 0.5), colour mem 42 × (1, 1, 1, Fresnel), Fresnel = clamp((n_c.w + 1) · mem 53.w, mem 53.y, mem 53.z) ×
-    // the mem 792 `.z` (1), normal blend; the model's texture (flags bit 1) or `__envmap__` when the view drew it.
+    // the mem 792 `.z` (1), normal blend; the model's texture (flags bit 1) or `__envmap__` when the view drew it. Its
+    // clip.xy and n_c.xy carry the guard band's quarter too (vs_cloak): 0.5 · 0.25 in the port's clip space.
     let m53 = material.tint;
-    let uv = 0.5 * (m53.x * in.clip_xy + in.clip_n.xy) + 0.5;
+    let uv = 0.125 * (m53.x * in.clip_xy + in.clip_n.xy) + 0.5;
     var e = vec4<f32>(0.0);
     let eo = textureSample(layer_tex, tex_sampler, uv);
     let ee = textureSample(env_tex, env_sampler, uv);

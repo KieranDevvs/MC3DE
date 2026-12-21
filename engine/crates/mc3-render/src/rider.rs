@@ -179,6 +179,29 @@ pub fn shade(p: &RiderPasses, modulate2x: [bool; 2]) -> RiderShade {
     RiderShade { first, second, second_alpha_byte, mem53, scale, fov_scaled, blend, detail_scale, ambient_lift }
 }
 
+/// `rider_stealth.shadert` as a cloaked bike's rider draws it (GU-103): the car draw FUN_002FD818 sets the shader
+/// override DAT_00615D80 to the vehicle pack's instance +0x3870 before the rider's vt+0x14 (0x2FF098), so the model
+/// draw FUN_002A98C8 draws every batch of the rider and its head through it. The instance is the base class (1) with
+/// one program-9 pass (`skinned_fresnel`, `texgen reflect`, scales / slides 0.5, `texcombine modulate2x`, `ps2blend
+/// Cs Cd As Cd`, `depthwrite 1`, no basecolor) and texture %0 `__envmap__` (the binding in all 94 vehicle packs). The
+/// base class uploads no mem 53, so the rider draws with the cloak's (0.4, 0, 0.2, 1) the body draw uploaded at
+/// 0x2FE758 (`cloak_mem53`): the environment map at program 9's texgen with alpha ⌊F · 128⌋ / 128, F = clamp(n_c.w +
+/// 1, 0, 0.2), normal-blended.
+pub fn stealth(cloak_mem53: [f32; 4]) -> RiderShade {
+    let neutral = mem42_stored(None, NEUTRAL, true);
+    RiderShade {
+        first: neutral,
+        second: neutral,
+        second_alpha_byte: (neutral[3] * 128.0).round(),
+        mem53: cloak_mem53,
+        scale: TEMPLATE_SCALE,
+        fov_scaled: false,
+        blend: Blend::None,
+        detail_scale: [1.0; 2],
+        ambient_lift: 0.0,
+    }
+}
+
 /// The rig ambient `rider_chrome` draws with (FUN_003C0578): amb + (1 − amb) · lift per channel.
 pub fn lifted_ambient(ambient: [f32; 3], lift: f32) -> [f32; 3] {
     ambient.map(|a| a + (1.0 - a) * lift)
@@ -249,6 +272,15 @@ mod tests {
         assert_eq!((s.second[3], s.detail_scale, s.blend), (1.0, [28.4, 5.0], Blend::Detail));
         r[40] = 0.0;
         assert_eq!(shade(&RiderPasses { record: Some(r), base2: Some([255, 255, 255, 0]), blend2: Some(0x10049), ..passes(0x3B) }, [false, true]).second[3], 0.0);
+    }
+
+    #[test]
+    fn stealth_is_one_neutral_pass_under_the_cloaks_mem53() {
+        let s = stealth([0.4, 0.0, 0.2, 1.0]);
+        // 0x80FFFFFF under modulate2x: rgb 255 / 128, alpha 0x80.
+        assert_eq!(s.first, [255.0 / 128.0, 255.0 / 128.0, 255.0 / 128.0, 1.0]);
+        assert_eq!((s.blend, s.scale, s.fov_scaled, s.ambient_lift), (Blend::None, TEMPLATE_SCALE, false, 0.0));
+        assert_eq!((s.mem53, s.second_alpha_byte), ([0.4, 0.0, 0.2, 1.0], 128.0));
     }
 
     #[test]

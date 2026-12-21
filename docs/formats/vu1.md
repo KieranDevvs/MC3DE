@@ -771,7 +771,13 @@ composited. Cutscene race starters draw the same way with their own `decal.pck` 
   xy / w rows of mem 20..22 gives n.xy.
 - The GIF packet's STQ: (u, v) = clip.xy / clip.w + mem 51.x · n.xy, then (4 u, −4 v, 1) through the texture
   matrix mem 16..18 and × Q. So the texture is sampled at the vertex's own screen position pushed along its normal:
-  the refraction look over the frame-buffer copy the car draw makes (abilities.md, Stealth).
+  the refraction look over the frame-buffer copy the car draw makes (abilities.md, Stealth). The ×4 undoes the
+  clip matrix's guard band (traced 2026-12-21, GU-103): the camera bind FUN_0052E1C0 uploads mem 4..7 (one UNPACK of 8
+  quads to mem 0) as the view-projection with its x and y columns × camera +0x198 = 0.25 (FUN_00242B08 with
+  diag(+0x198, +0x198, 1, 1); the constructor sets +0x194 = 4, +0x198 = 0.25 at 0x530E6C..0x530E74), and mem 20..23 =
+  mem 4..7 × the model, so clip.xy / w is −0.25..0.25 over the screen and (4u, −4v) through the 0.5 / 0.5 template
+  matrix is 0..1: the screen lands on the 256 × 256 copy once (`mc3_render::distort_copy_st`, in the port's clip
+  space without the guard band: 0.5 · (u, −v) + 0.5). The same quarter is in n_c.xy and in the second set.
 - A second set, clip.xy · mem 53.x + n.xy through the same matrix and × Q, is written back to the batch's vertex
   memory (+127 / +128) for the pass section (not traced), with a fog / alpha term from mem 53.y..w as program 13.
 - Mem 51: the car draw FUN_002FD818's cloak branch uploads (DAT_00616320, 0, 0, 0) to it (`UNPACK` 0x6C014033);
@@ -810,7 +816,12 @@ composited. Cutscene race starters draw the same way with their own `decal.pck` 
   back buffer. So the cloak's sprite (FUN_0052AFB0: the viewport DAT_0070E50C +0x16C..+0x178 as texture
   coordinates of the frame bound by FUN_001C9230(DAT_0061462C), drawn over 0..256) lands in `__metalflake__`.
 - Mem 53 in the cloak: FUN_003B5FF0(sp + 144) with (0.4, 0, 0.2, 1) (0x2FE758..0x2FE794), in place of the
-  `Distort*` parameters: the second set's clip-space scale 0.4 and the Fresnel clamp [0, 0.2] with scale 1.
+  `Distort*` parameters: the second set's clip-space scale 0.4 and the Fresnel clamp [0, 0.2] with scale 1. The draw
+  setup FUN_003C3A60 with its fourth argument 0 uploads no mem 53 (only the twelve texture quads), so it stays in VU1
+  memory for the rider's `rider_stealth.shadert` (class 1, which uploads none either; abilities.md, Stealth).
+- The guard band is not specific to this program: every program whose texgen takes clip.xy or n_c.xy from mem
+  20..23 (6, 7, 9, 10, 13, 14, 17) sees the same quarter. The port's other texgens use its own clip space unscaled
+  (an open question in port-checklist.md GU-103); only `distort_dc` takes the quarter so far.
 - The pack's texture 1 is a texture reference of type 0, an image in the pack (manager 4: vtable 0x627280, name
   pointer +0x78): `noalpha`, the 8 × 8 white mask with alpha 0 (car-definition.md), in every car pack. Under
   modulate2x and the normal blend (Cs − Cd)·As + Cd its pass leaves the colour unchanged.

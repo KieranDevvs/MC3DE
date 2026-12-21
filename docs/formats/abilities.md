@@ -283,7 +283,16 @@ flag, detonate, paint and tag races.
     0.25), and the body draw FUN_002FD818 copies the viewport (DAT_0070E50C +0x16C..+0x178) into a 256 × 256 area
     (FUN_0052EF00 / FUN_0052AFB0, depth write off) and draws with the vehicle model object's shaders +0x386C
     (`distort.shadert`, VU1 program 16 `distort_dc`, vu1.md: the screen position pushed along the normal) for the
-    body and +0x3870 (`rider_stealth.shadert`) for the rider, in place of the normal ones; Disruptor FUN_002F3950 / 3988 the player's
+    body and +0x3870 (`rider_stealth.shadert`) for the rider, in place of the normal ones (traced 2026-12-21, GU-103:
+    the override DAT_00615D80 makes the model draw FUN_002A98C8 draw every batch through it, so the wheel models
+    FUN_00304278 draws through FUN_003B23C8 are cloaked with the body, and the rider's head with the rider;
+    `rider_stealth` is one `skinned_fresnel` pass of `__envmap__` under the cloak's mem 53 (0.4, 0, 0.2, 1), alpha
+    ⌊clamp(n_c.w + 1, 0, 0.2) · 128⌋ / 128, normal blend, depth written). Only the viewer's own car draws cloaked: the
+    draw flag (0x2FD8C4..0x2FD92C) is cleared by +0x281 for every car but the viewer's (owner +0x5E clear, +0x5D =
+    DAT_0061B1E0 +4), and passes 0x100 (body 0x2FDC40, rider 0x2FEF5C) and 0x400 (lamps FUN_0030FE30) test it; the drop
+    shadow FUN_003035D0 and the neon strips also need +0x281 clear (0x2FDB2C); pass 4's light and neon reflections are
+    drawn regardless. So another racer in Stealth, or a Last Man Out ghost, is invisible but for its road reflections
+    (`powerups::cloak_draw`); Disruptor FUN_002F3950 / 3988 the player's
     FUN_00514528 object +0x80 = 1 / 0; Bouncy FUN_002F5BD0 / 5C18 vehicle +0x50 → +0x54 / +0x58 → +0x5C = 0.01 (the
     old values kept); Swap Position FUN_002F34C0 (at the end) trades the rigid body's orientation and position (+0x60..+0x8C),
     velocity (+0x40, FUN_0057C108 with the momentum) and spin (+0x4C, FUN_0057C1D8 with the angular momentum) with

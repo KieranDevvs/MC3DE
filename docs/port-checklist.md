@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 411 / 433 items checked (95%)**
+**Progress: 411 / 434 items checked (95%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -3245,18 +3245,55 @@ values below are interim placeholders that keep the engine runnable; each must b
       stable points, the race-over menu. Not compared with the running PS2 game.
 - [ ] GU-103 Stealth's cloaked draw (G-10; opened 2026-12-08): ported from the trace (abilities.md, vu1.md
       `distort_dc`): `Renderer::set_cloak` ends the scene pass after the non-city models, copies the view into a
-      256 × 256 texture and draws the cloaked model's batches with s = 2u + 0.5, t = −2v + 0.5 (u, v = clip.xy / w −
-      0.045 · n_c.xy), repeating and bilinear (`vs_cloak` / `fs_cloak`). Interim: the copy's alpha (the frame
-      buffer's) is taken as opaque; no fog on the draw; the env-map pass (`__envmap__` at
-      0.5 · (0.4 · clip.xy + n_c.xy) + 0.5 perspective-correct, colour (1, 1, 1, clamp(n_c.w + 1, 0, 0.2) × 1) × mem 42,
-      the mem 792 `.z` being 1 from every writer) is drawn since 2026-12-13 over the port's environment map (R-11,
-      GU-126) in `fs_cloak`, its colour taken as the copy's (mem 42 × 1); the whole car model is cloaked (the PS2 skips the lights and
-      shadow and draws the wheels through their own path, not traced); bikes' riders (`rider_stealth.shadert`) are
-      not cloaked. Replace from PCSX2's GS state at a Stealth car's draw (FRAME alpha, FBA, the pass-3 STQ) and a
-      capture to compare the ×4 tiling. 2026-12-21 (GU-162): the copy's alpha is traced, not the frame's: the cloak's
-      copy (0x2FE7FC..0x2FE868) writes RGB only (FBMSK(1, 0)), as the Shield's / Ice's FUN_002F4550 (state 9 = 7) and
-      the Disruptor's do, and the texture's alpha is the car paint render's 0x80 (FUN_002CE830 step 2 at 0x2FE13C, before
-      the copy in the same car draw), so opaque is exact. The ×4 tiling is now plain on the Shield's opaque bubble.
+      256 × 256 texture and draws the cloaked model's batches with s = 0.5 u + 0.5, t = −0.5 v + 0.5 (u, v = clip.xy /
+      w − 0.045 · n_c.xy in the port's clip space), repeating and bilinear (`vs_cloak` / `fs_cloak`); the env-map pass
+      (`__envmap__`, colour (1, 1, 1, clamp(n_c.w + 1, 0, 0.2) × 1) × mem 42, the mem 792 `.z` being 1 from every
+      writer) over the port's environment map (R-11, GU-126) in `fs_cloak`. Interim: no fog on the draw (the distort
+      program's fog output is not traced); the env-map pass's colour is taken as the copy's (mem 42 × 1).
+      2026-12-21 (GU-162): the copy's alpha is traced, not the frame's: the cloak's copy (0x2FE7FC..0x2FE868) writes
+      RGB only (FBMSK(1, 0)), as the Shield's / Ice's FUN_002F4550 (state 9 = 7) and the Disruptor's do, and the
+      texture's alpha is the car paint render's 0x80 (FUN_002CE830 step 2 at 0x2FE13C, before the copy in the same car
+      draw), so opaque is exact.
+      Resolved 2026-12-21 (static; unit tests `the_distort_copy_spans_the_screen_once`,
+      `only_the_viewers_cloaked_car_is_drawn`, `stealth_is_one_neutral_pass_under_the_cloaks_mem53`,
+      `the_stealth_rider_material_is_a_single_envmap_pass`):
+      - The ×4 tiling. The PS2's clip matrix carries the camera's ×4 guard band: FUN_0052E1C0 (the camera bind, one
+        UNPACK of 8 quads to VU1 mem 0) uploads mem 4..7 as the view-projection with its x and y columns × camera
+        +0x198 = 0.25 (FUN_00242B08 with diag(+0x198, +0x198, 1, 1); 0.25 / 4 set by the camera constructor at
+        0x530E6C..0x530E74), which the rival_icons save state read for program 21 (vu1.md), and every car program's
+        mem 20..23 is mem 4..7 × the model. So `distort_dc`'s 4u spans −1..1 over the screen and its STQ maps the
+        screen onto the copy exactly once (it is the copy's own viewport, FUN_0052AFB0's 0..256 sprite); the port's
+        clip space has no guard band, so its STQ is 0.5 · (u, −v) + 0.5 (`mc3_render::distort_copy_st`). The second
+        set (the env-map pass) takes the same quarter: 0.125 · (0.4 · clip.xy + n_c.xy) + 0.5. The Shield's bubble,
+        Ice's cube and the Disruptor's sphere draw through the same shader.
+      - The wheels. The override DAT_00615D80 (vehicle +0x386C, set at 0x2FE7B0, cleared at 0x2FEE94) brackets
+        FUN_00304278, whose wheel models draw through FUN_003B23C8 → the model's vt+0x20 (FUN_002A63F8 / FUN_003B1D88 of vtables 0x626C60 / 0x62E4C0) →
+        FUN_002A7EF8 → FUN_002A98C8, which with the override set draws every batch with its material draw instead
+        (only in its own pass bucket, so once). So the wheels are cloaked with the body, as the port's one car model
+        (rims and tyres mounted into it) already drew them.
+      - Who is drawn. FUN_002FD818's draw flag (0x2FD8C4..0x2FD92C) is set unless the car is the viewer's (owner +0x5E
+        clear, +0x5D = DAT_0061B1E0 +4) in the POV view; +0x281 clears it for every car but the viewer's. Pass 0x100
+        (0x2FDC40: body; 0x2FEF5C: rider) and pass 0x400 (FUN_0030FE30's lamps; the drop shadow FUN_003035D0 and the
+        neon strips also need +0x281 clear, 0x2FDB2C) test it; pass 4's light and neon reflections do not. So another
+        racer in Stealth (or a Last Man Out ghost) is not drawn at all; only the viewer's own cloaked car shows the
+        distortion. Ported (`powerups::cloak_draw`): opponents' cloaked models, riders and lamps hidden, their road
+        reflections kept; the player's neon strips off while cloaked.
+      - The rider. Around the rider's vt+0x14 (0x2FF098..0x2FF1C8) the override is vehicle +0x3870,
+        `rider_stealth.shadert` (class 1): one `skinned_fresnel` pass, `texgen reflect` with scales / slides 0.5,
+        `modulate2x`, normal blend, depth written, no basecolor, texture `__envmap__` (all 94 vehicle packs). The base
+        class uploads no mem 53, so it draws under the cloak's (0.4, 0, 0.2, 1) from 0x2FE758: the environment map at
+        alpha ⌊clamp(n_c.w + 1, 0, 0.2) · 128⌋ / 128. The head (drawn inside the rider's draw) takes it too. Ported
+        (`rider::stealth`, `Renderer::set_rider_stealth`, `HeadDraw::stealth`): every batch once with the
+        `translucent` pipeline in the rider's place after its bike; nothing where the view drew no environment map.
+      Remaining: the fog interim above; the other texgens' guard band is GU-180. A PCSX2 capture of a Stealth car
+      would confirm the look; Stealth needs pad input to trigger.
+- [ ] GU-180 The ×4 guard band in the other VU1 texgens (opened 2026-12-21, from GU-103): the camera bind
+      FUN_0052E1C0 scales the clip matrix's x / y columns by camera +0x198 = 0.25 (constructor 0x530E6C..74), so
+      every texgen that reads clip.xy or n_c.xy (programs 6, 7, 9, 10, 13, 14, 17) works in that scaled space. Only
+      `distort_dc` (GU-103) is corrected. The port's other texgens (the car chrome and trim, the riders' passes
+      including the stealth rider, the city's `texgen reflect`, the train's reflection) take its unscaled clip space,
+      which would be a 4× larger spread if each program's texgen reads the scaled value with no compensating
+      constant. Each program's texgen constants must be checked against the scale before changing any of them.
 - [x] GU-94 The racers' world icons' colour (`icons`, S-04; opened 2026-12-08): `fx_opponent_icon` has no texture
       (its `.type` binds none to `default.shadert`'s %0, `texcombine decal`, `lighting dir`), so the port draws it
       untextured and lit, the rig's sum × mem 42 (`Layer::Rig { tinted }`), with the car's object rig as the rig in

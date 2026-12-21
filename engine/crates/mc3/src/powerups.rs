@@ -206,6 +206,33 @@ pub fn reset(car: usize, held: &mut u32, h: &mut Holder, tunes: &[PowerupTune], 
     *held = NONE;
 }
 
+/// How the car draw FUN_002FD818 draws a car (GU-103).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CloakDraw {
+    /// As usual.
+    Normal,
+    /// The viewer's own cloaked car: the body, wheels included, through `distort.shadert` over the view copy (the
+    /// override DAT_00615D80 = vehicle +0x386C around FUN_00304278, whose wheel models FUN_003B23C8 → vt+0x20 →
+    /// FUN_002A7EF8 → FUN_002A98C8 take it too), its rider through `rider_stealth.shadert`; no drop shadow or neon
+    /// strips (pass 0x400's +0x281 test at 0x2FDB2C); its lamps still drawn.
+    Distort,
+    /// Another car in Stealth: not drawn (no body, rider, lamps, shadow or neon); only pass 4's light and neon
+    /// reflections on the road remain.
+    Hidden,
+}
+
+/// FUN_002FD818's draw flag (0x2FD8C4..0x2FD92C): `viewer` is the car the view belongs to (owner +0x5E clear and +0x5D
+/// the player DAT_0061B1E0 +4). The flag starts set unless it is the viewer's car in the POV view (+0x13C = 0); car
+/// +0x281 (`cloaked`) then clears it for every car but the viewer's, and passes 0x100 (body and rider, 0x2FDC40 /
+/// 0x2FEF5C) and 0x400 (shadow, neon, FUN_0030FE30's lamps) test it. The POV case is the caller's.
+pub fn cloak_draw(viewer: bool, cloaked: bool) -> CloakDraw {
+    match (cloaked, viewer) {
+        (false, _) => CloakDraw::Normal,
+        (true, true) => CloakDraw::Distort,
+        (true, false) => CloakDraw::Hidden,
+    }
+}
+
 /// FUN_002DB8F8: target `p` in the shooter's frame `m`; inside the box (|x|, |y| ≤ `size`) the distance ahead (−z),
 /// else 1e6; a target in Stealth is never in it.
 fn ahead(size: f32, m: &Mat4, p: Vec3, stealth: bool) -> f32 {
@@ -722,6 +749,14 @@ impl ShieldFx {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_viewers_cloaked_car_is_drawn() {
+        assert_eq!(cloak_draw(true, false), CloakDraw::Normal);
+        assert_eq!(cloak_draw(false, false), CloakDraw::Normal);
+        assert_eq!(cloak_draw(true, true), CloakDraw::Distort);
+        assert_eq!(cloak_draw(false, true), CloakDraw::Hidden);
+    }
 
     /// FUN_0023F2D0 turns the x and z rows: x' = x cos a − z sin a, z' = x sin a + z cos a.
     #[test]
