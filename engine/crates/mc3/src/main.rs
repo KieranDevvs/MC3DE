@@ -5325,7 +5325,8 @@ impl Game {
         let per_view = if views > 1 { self.opponents.len() + 1 } else { self.opponents.len().max(1) };
         self.icon_views = (per_view, views);
         let slots = per_view * views;
-        for (model, n) in [(&mut self.icon_model, slots), (&mut self.flag_icon_model, 3 + ctf::FLAG_COLUMNS)] {
+        let flag_per_view = 3 + ctf::FLAG_COLUMNS;
+        for (model, n) in [(&mut self.icon_model, slots), (&mut self.flag_icon_model, flag_per_view * views)] {
             if let Some((scene, id)) = model {
                 let per = scene.instances.len();
                 let one: Vec<_> = scene.instances[..per].to_vec();
@@ -5333,7 +5334,7 @@ impl Game {
                 scene.instances = (0..n).flat_map(|k| one.iter().cloned().map(move |mut i| {
                     // The flag's slots 3.. are the columns'.
                     if let mc3_assets::Pass::Flag(d, _) = &mut i.pass {
-                        *d = if 3 <= k { mc3_assets::FlagDepth::Column } else if always { mc3_assets::FlagDepth::IconAlways } else { mc3_assets::FlagDepth::Icon };
+                        *d = if 3 <= k % flag_per_view { mc3_assets::FlagDepth::Column } else if always { mc3_assets::FlagDepth::IconAlways } else { mc3_assets::FlagDepth::Icon };
                     }
                     i
                 })).collect();
@@ -5341,11 +5342,13 @@ impl Game {
                 scene.instances.truncate(per);
             }
         }
-        if let (Some((scene, Some(id))), true) = (&self.icon_model, views > 1) {
-            let per = scene.instances.len();
-            for v in 0..views {
-                let mask: Vec<bool> = (0..slots * per).map(|j| j / per / per_view == v).collect();
-                renderer.set_view_mask(*id, v, Some(&mask));
+        for (model, set) in [(&self.icon_model, per_view), (&self.flag_icon_model, flag_per_view)] {
+            if let (Some((scene, Some(id))), true) = (model, views > 1) {
+                let per = scene.instances.len();
+                for v in 0..views {
+                    let mask: Vec<bool> = (0..set * views * per).map(|j| j / per / set == v).collect();
+                    renderer.set_view_mask(*id, v, Some(&mask));
+                }
             }
         }
         self.upload_bangers(renderer, device, queue);
@@ -11379,7 +11382,9 @@ impl Game {
         // tag (FUN_003CE540) have their own slots, with the `ctf_flag` (type 3) over a carrier / the it car.
         if let Some(w) = &self.world {
             let (per_view, views) = self.icon_views;
-            let mut flag_icons: Vec<(&vehicle::Car, icons::Icon)> = Vec::new();
+            let flag_set = 3 + ctf::FLAG_COLUMNS;
+            let mut flag_mats = vec![glam::Mat4::ZERO; flag_set * views];
+            let mut flag_cols = vec![[0.0f32; 4]; flag_set * views];
             let mut icon_mats = vec![glam::Mat4::ZERO; per_view * views];
             let mut icon_cols = vec![[0.0f32; 4]; per_view * views];
             for viewer in 0..views {
@@ -11441,36 +11446,23 @@ impl Game {
                 icon_mats[viewer * per_view + k] = icons::matrix(pos, car.bound_top(), self.clock, icons::scale_of(1, d, tan_half));
                 icon_cols[viewer * per_view + k] = markers::mem42(self.icon_params.color(icon.colour, icon.pulse, icon.immune, self.clock, icons::fade(d)), 1.0);
             }
-            // The `ctf_flag` model has one set: player 1's view's.
-            if viewer == 0 {
-                flag_icons = icons_drawn.into_iter().filter(|(_, i)| i.kind == 3).collect();
+            // The `ctf_flag`: this view's carriers (FUN_003E4580 per view player), then the flag columns' flags
+            // (FUN_003CA320) in every view.
+            for (k, (car, icon)) in icons_drawn.iter().filter(|(_, i)| i.kind == 3).enumerate().take(3) {
+                let pos = car.pose(w).w_axis.truncate();
+                let d = pos.distance(eye);
+                flag_mats[viewer * flag_set + k] = icons::matrix(pos, car.bound_top(), self.clock, icons::scale_of(3, d, tan_half));
+                flag_cols[viewer * flag_set + k] = markers::mem42(self.icon_params.color(icon.colour, icon.pulse, icon.immune, self.clock, 1.0), 1.0);
+            }
+            // The columns' flags: the defaults' state (FUN_002A4EF0, FUN_002A4DE0(0, 0)), colour `m_iconColor`.
+            for (j, (m, c)) in column_flags.iter().enumerate().take(ctf::FLAG_COLUMNS) {
+                flag_mats[viewer * flag_set + 3 + j] = *m;
+                flag_cols[viewer * flag_set + 3 + j] = *c;
             }
             }
-            if let Some((scene, Some(id))) = &self.icon_model {
+            for (model, mats, cols) in [(&self.icon_model, &icon_mats, &icon_cols), (&self.flag_icon_model, &flag_mats, &flag_cols)] {
+                let Some((scene, Some(id))) = model else { continue };
                 let per = scene.instances.len();
-                let base: Vec<glam::Mat4> = scene.instances.iter().map(|i| i.transform).collect();
-                let m: Vec<glam::Mat4> = icon_mats.iter().flat_map(|m| base.iter().map(move |b| *m * *b)).collect();
-                let c: Vec<[f32; 4]> = icon_cols.iter().flat_map(|c| std::iter::repeat_n(*c, per)).collect();
-                renderer.set_instances_colored(queue, *id, &m, &c);
-            }
-            let eye = view.inverse().w_axis.truncate();
-            if let Some((scene, Some(id))) = &self.flag_icon_model {
-                let slots = 3 + ctf::FLAG_COLUMNS;
-                let per = scene.instances.len();
-                let mut mats = vec![glam::Mat4::ZERO; slots];
-                let mut cols = vec![[0.0f32; 4]; slots];
-                for (k, (car, icon)) in flag_icons.iter().enumerate().take(3) {
-                    let pos = car.pose(w).w_axis.truncate();
-                    let d = pos.distance(eye);
-                    mats[k] = icons::matrix(pos, car.bound_top(), self.clock, icons::scale_of(3, d, tan_half));
-                    cols[k] = markers::mem42(self.icon_params.color(icon.colour, icon.pulse, icon.immune, self.clock, 1.0), 1.0);
-                }
-                // FUN_003CA320's flag over its column (slots 3..): the defaults' state (FUN_002A4EF0,
-                // FUN_002A4DE0(0, 0)), colour `m_iconColor`.
-                for (j, (m, c)) in column_flags.iter().enumerate().take(ctf::FLAG_COLUMNS) {
-                    mats[3 + j] = *m;
-                    cols[3 + j] = *c;
-                }
                 let base: Vec<glam::Mat4> = scene.instances.iter().map(|i| i.transform).collect();
                 let m: Vec<glam::Mat4> = mats.iter().flat_map(|m| base.iter().map(move |b| *m * *b)).collect();
                 let c: Vec<[f32; 4]> = cols.iter().flat_map(|c| std::iter::repeat_n(*c, per)).collect();

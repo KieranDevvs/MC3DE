@@ -50,7 +50,7 @@ writer. Recommendation at the end.
 | Sparks | unstretched in split screen | particles.md 256 | ported (`spark_streaks`) |
 | Pickups | view range ±2 | abilities.md 159 / 183 | ported |
 | Frame step | clamp max 1/20 s with B14 +0x50 ≥ 2 (else 1/25) | abilities.md "In a race the step mode" | ported 2026-12-21: FUN_001A7288 sets the step mode's rate +0x50 = 25.0, or 20.0 with DAT_00619B14 +0x50 ≥ 2, and FUN_001A7000 makes DAT_00618E34 = 1 / rate (`max_step`) |
-| World icons | per-view icon sets | race.md "World icons" (line 650) | ported 2026-12-21: each view builds its own set from its own eye (the icon model has one masked copy set per view); the ctf flag icon stays player 1's view's |
+| World icons | per-view icon sets | race.md "World icons" (line 650) | ported 2026-12-21: each view builds its own set from its own eye (the icon model has one masked copy set per view); the `ctf_flag` too |
 | Replay | packet 0x1F bytes with +0x50 == 2 (FUN_0042FCF8), both cars' controls FUN_0050F2C8 | replay.md §2 / §3 | replay itself is X-22 (open) |
 | Damage / wreck | +0x50 < 2 gates (damage.md 53 / 176), stats per local player | damage.md | ported |
 | Save point | only with one local player | pc-save.md 51 | ported |
@@ -99,9 +99,9 @@ writer. Recommendation at the end.
 5. ~~Per-view world icons~~ (done 2026-12-21). FUN_003DB3E8 runs per view player p (race.md "World icons"): the AI
    racers, then every other local player — so a view never shows its own car's icon, and player 1's car carries one
    in the others' views. The port gives `fx_opponent_icon` one slot set per view (opponents + 1 slots, masked to its
-   view by `set_view_mask`), each filled from that view's eye (distance fade and scale) and viewer. Interim: the
-   `ctf_flag` model (capture the flag / tag) keeps one set, player 1's view's (the flag icon's own-car test
-   follows the viewer in the list but is drawn from player 1's eye). Verified by a two-player render: player 2's
+   view by `set_view_mask`), each filled from that view's eye (distance fade and scale) and viewer. The `ctf_flag` model
+   (capture the flag / tag, FUN_003E4810 / FUN_003E4580 per view player) has a set per view too (3 carrier slots and
+   the column flags, GU-176). Verified by a two-player render: player 2's
    view shows the icon over player 1's car ahead.
 6. ~~Cinematic camera for players 2..n~~ (done 2026-12-20: `Game::local_cinematic`, swapped in by `as_local`;
    checklist X-02's resolved note).
