@@ -1429,7 +1429,7 @@ z test 2 and z write).
 Ported (`icons`, 2026-12-08; the type-3 icons of capture the flag and tag, their pulse and immune flashes and sizes
 2026-12-14): FUN_003DB3E8's icons over the AI racers (cops colour 0, the rest 1: no team modes)
 and the other local players (colour 0), hidden while paused or with the HUD off and for Last Man Out's ghosts
-(`Car::ghost`); `fx_opponent_icon` untextured and lit (GU-94); the depth test is chosen at the load. Not ported:
+(`Car::ghost`); `fx_opponent_icon` lit through its distance-scaled matrix (texture `none`, white; the rig dots keep the scale, so the sum saturates: GU-94, closed 2026-12-21); the depth test is chosen at the load. Not ported:
 colour 2 (career hookmen, type-1 records), find_hook's slot, and per-view sets in split screen (every view shows player 0's: the other local players' icons
 over their own cars too).
 

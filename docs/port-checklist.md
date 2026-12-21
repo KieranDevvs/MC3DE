@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 409 / 431 items checked (95%)**
+**Progress: 410 / 431 items checked (95%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -2753,7 +2753,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       shadow and draws the wheels through their own path, not traced); bikes' riders (`rider_stealth.shadert`) are
       not cloaked. Replace from PCSX2's GS state at a Stealth car's draw (FRAME alpha, FBA, the pass-3 STQ) and a
       capture to compare the ×4 tiling.
-- [ ] GU-94 The racers' world icons' colour (`icons`, S-04; opened 2026-12-08): `fx_opponent_icon` has no texture
+- [x] GU-94 The racers' world icons' colour (`icons`, S-04; opened 2026-12-08): `fx_opponent_icon` has no texture
       (its `.type` binds none to `default.shadert`'s %0, `texcombine decal`, `lighting dir`), so the port draws it
       untextured and lit, the rig's sum × mem 42 (`Layer::Rig { tinted }`), with the car's object rig as the rig in
       effect at the race draw (FUN_003DB608 sets none of its own). Replace with PCSX2's look of the icons (their
@@ -2879,6 +2879,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       racers held still while the chase camera settles (a shot 2 frames after `tp` shows the camera still behind the
       car); the control channel cannot freeze the AI yet. Left: that comparison, and the glow over the background
       (GU-128).
+      Closed 2026-12-21: with the racers held at the state's positions (`tp-racer` every 5 frames for 70 frames while
+      the chase camera settled, the shot one frame after the last), the port's icon adds (52, 76, ≥ 227) over its
+      background (36, 29, 28) against PCSX2's (58, 88, ≥ 217) over (58, 43, 38): both flat, blue saturated in both,
+      129 against 148 pixels, R and G within 10..14 %. That remainder follows the backgrounds (PCSX2's is brighter under
+      the same street, and feeds its glow), which are the city lighting and GU-128's glow, not the icon. Verified
+      against PCSX2 (the agreed reference) at night; not compared by day.
 - [x] GU-95 The career's dynamic difficulty at the race set-up (`difficulty::career_preset`, G-04; opened
       2026-12-08): the checkpoint mediator's vt+0x34 FUN_003F6D60 sets the current race record's difficulty
       (+0x10 / +0x14 ratio through FUN_003F65B8, once, +0x07) and FUN_003F68F8 writes the throttle scale +0x3C
