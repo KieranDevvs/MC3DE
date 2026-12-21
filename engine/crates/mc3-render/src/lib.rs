@@ -211,6 +211,10 @@ struct Batch {
     sweep: Option<u8>,
     /// Drawn with `colorwrite rgb` (GU-128): the frame alpha is left as it is (`Pipelines::rgb_only`).
     rgb_only: bool,
+    /// A folded multi-pass material whose last alpha-writing GS pass is not the alpha its folded blend uses (GU-128,
+    /// [`frame_alpha`]): its colour is drawn rgb-only and an alpha-only draw (`Pipelines::frame_alpha`, scene.wgsl
+    /// `fs_frame_alpha`) writes the GS's per-pass destination alpha after it.
+    frame_alpha: bool,
     instances: std::ops::Range<u32>,
     /// World bounding box of the batch's instances (min, max), for frustum culling (R-06); updated by
     /// `set_instances`.
@@ -246,6 +250,25 @@ fn rgb_only(ordered: &[usize], batches: &[Batch], material: impl Fn(usize) -> Op
         out[b] = cw & 8 == 0 && cw & 7 == 7;
     }
     out
+}
+
+/// Whether a batch of `material` in `pass` takes the alpha-only draw (GU-128, `Batch::frame_alpha`): the folded car
+/// passes whose last alpha-writing pass is traced (scene.wgsl `shade`): `car_window` and the emissive lights (one
+/// state, `alphafunc always`: pass 2's As), `masked_chrome` (pass 2 `colorwrite rgba`, `alphafunc always`: its As) and
+/// `colored_glass` (pass 1 `colorwrite rgb`; pass 2 `rgba`, GEQUAL 63, `failalpha rgbonly`). The first three only
+/// under an always-passing test, so the alpha draw needs no test of the colour draw's (`rgb_only`: drawn under a
+/// leftover `colorwrite rgb`, the frame alpha stays and there is nothing to draw); `colored_glass`'s own pass 2 mask
+/// and test decide its write whatever the first pass's.
+fn frame_alpha(material: &mc3_assets::Material, pass: Pass, rgb_only: bool) -> bool {
+    use mc3_assets::RigPasses as R;
+    let Layer::Rig { extra, .. } = &material.layer else { return false };
+    let always = matches!(pass, Pass::TypeBlendAlways | Pass::TypeBlendAlwaysNoZ);
+    match extra {
+        R::GlassMap => true,
+        R::Window { .. } | R::Emissive => always && !rgb_only,
+        R::Masked { lit: false, .. } => !material.rim && always && !rgb_only,
+        _ => false,
+    }
 }
 
 /// `batches` (in their model's draw order) split by object: `key` gives a buffer slot's (rank, scene instance), None
@@ -675,7 +698,7 @@ impl ModelBuilder {
                 };
                 let material = scene.materials.get(primitives[primitive].material);
                 let (cull, sweep) = material.map_or((false, None), |m| (m.cull, m.sweep));
-                batches.push(Batch { primitive, pass, cull, sweep, rgb_only: false, instances: i as u32..j as u32, bounds: std::cell::Cell::new(bounds) });
+                batches.push(Batch { primitive, pass, cull, sweep, rgb_only: false, frame_alpha: false, instances: i as u32..j as u32, bounds: std::cell::Cell::new(bounds) });
             }
             i = j;
         }
@@ -688,6 +711,10 @@ impl ModelBuilder {
         });
         for (batch, rgb) in batches.iter_mut().zip(rgb) {
             batch.rgb_only = rgb;
+            if let Some(m) = scene.materials.get(primitives[batch.primitive].material) {
+                batch.frame_alpha = frame_alpha(m, batch.pass, rgb);
+                batch.rgb_only |= batch.frame_alpha;
+            }
         }
         let matrices: Vec<[f32; 26]> = order.iter().map(|&i| instance_data(&scene.instances[i].transform, [1.0; 4], None, 0, [1.0; FADE_VIEWS])).collect();
         let instance_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -850,6 +877,10 @@ struct Pipelines {
     prop_pass: wgpu::RenderPipeline,
     prop_default: wgpu::RenderPipeline,
     water: wgpu::RenderPipeline,
+    /// City water's pass 1 (`colorwrite a`), alpha only after `water`'s colour (GU-128, scene.wgsl `fs_water_alpha`).
+    water_alpha: wgpu::RenderPipeline,
+    /// The alpha-only draw of `Batch::frame_alpha` batches: open and with back faces culled.
+    frame_alpha: [wgpu::RenderPipeline; 2],
     /// Flare cards (`city_flarebg.shadert`: blendset normal, alphafunc less 0 + failalpha rgbaonly = colour, no depth).
     card_pass: wgpu::RenderPipeline,
     /// `train.shadert` (GU-22): base pass, then the diffuse with alpharef 5 / failalpha depthonly.
@@ -1790,7 +1821,10 @@ impl Renderer {
             blend_pass: make("blend-pass", "fs_blend_pass", Some(normal), true),
             prop_pass: make_with("prop-pass", "vs_prop", "fs_prop_pass", Some(normal), true),
             prop_default: make_with("prop-default", "vs_prop_default", "fs_base_color", Some(inverse), true),
-            water: make("water", "fs_water", Some(normal), true),
+            // Passes 2 / 3 are `colorwrite rgb` (city.md "Water"): the colour only; pass 1's alpha follows (GU-128).
+            water: make_full("water", "vs_main", "fs_water", Some(normal), true, None, wgpu::ColorWrites::COLOR),
+            water_alpha: make_full("water-alpha", "vs_main", "fs_water_alpha", None, false, None, wgpu::ColorWrites::ALPHA),
+            frame_alpha: [None, Some(wgpu::Face::Back)].map(|cull| make_full("frame-alpha", "vs_main", "fs_frame_alpha", None, false, cull, wgpu::ColorWrites::ALPHA)),
             card_pass: make("card-pass", "fs_translucent", Some(normal), false),
             // train.shadert: pass 3 writes Cs where its alpha passes, else pass 1 blends normally (both write depth).
             train_pass: make("train-pass", "fs_train", Some(normal), true),
@@ -2831,7 +2865,7 @@ impl Renderer {
             ]),
             main(one(Pass::BaseColor, &[&p.base_color])),
             // City water: drawn in the opaque slot with its own blended passes.
-            main(one(Pass::Water, &[&p.water])),
+            main(one(Pass::Water, &[&p.water, &p.water_alpha])),
             // The non-city models' materials: the default pass and the `.type` materials by their resolved states
             // (mc3_assets::gs), in model order.
             main(models_group()),
@@ -2955,9 +2989,13 @@ impl Renderer {
                         pass.set_vertex_buffer(0, prim.vertices.slice(..));
                         pass.set_index_buffer(prim.indices.slice(..), wgpu::IndexFormat::Uint32);
                         let thumb = model.thumbs.get(prim.material).and_then(|t| t.as_ref());
-                        for &pipeline in pipelines {
+                        let resolved = pipelines.iter().map(|&pipeline| {
                             let pipeline = if batch.cull { p.culled(pipeline) } else { pipeline };
-                            let pipeline = if batch.rgb_only { p.rgb_only(pipeline) } else { pipeline };
+                            if batch.rgb_only { p.rgb_only(pipeline) } else { pipeline }
+                        });
+                        // GU-128: the GS's per-pass destination alpha after a folded material's colour.
+                        let alpha = batch.frame_alpha.then(|| &p.frame_alpha[batch.cull as usize]);
+                        for pipeline in resolved.chain(alpha) {
                             *drawn += 1;
                             if current != Some(pipeline as *const _) {
                                 pass.set_pipeline(pipeline);
@@ -3632,6 +3670,32 @@ mod cull_tests {
 #[cfg(test)]
 mod mip_tests {
     #[test]
+    fn folded_car_passes_take_the_alpha_only_draw() {
+        use mc3_assets::{Layer, Material, Pass, RigPasses};
+        let m = |extra: RigPasses, rim: bool| Material {
+            name: "m".into(), base: None, base_color: [1.0; 4],
+            layer: Layer::Rig { scale: [1.0; 4], morph: false, texgen: None, tinted: false, opaque: false, extra },
+            uv_scroll: [0.0; 2], tex_matrix: None, slot: None, states: Vec::new(), pass: None, sweep: None, cull: false,
+            rim, rim_insert: false, brake: None, rider: None,
+        };
+        let masked = |lit| RigPasses::Masked { texgen: [0.0; 4], specular: false, lit, overlay: false };
+        let window = m(RigPasses::Window { params: [0.0; 4] }, false);
+        assert!(super::frame_alpha(&window, Pass::TypeBlendAlways, false));
+        assert!(super::frame_alpha(&m(RigPasses::Emissive, false), Pass::TypeBlendAlwaysNoZ, false));
+        // Under carpaint's leftover `colorwrite rgb` the frame alpha stays: no alpha draw.
+        assert!(!super::frame_alpha(&m(RigPasses::Emissive, false), Pass::TypeBlendAlways, true));
+        // An alpha-tested pass would need the colour draw's test in the alpha draw: not taken.
+        assert!(!super::frame_alpha(&window, Pass::TypeBlend, false));
+        assert!(super::frame_alpha(&m(masked(false), false), Pass::TypeBlendAlways, false));
+        // The rims' program-17 chrome (pass 2's alpha not traced) and the lit masked classes keep the folded alpha.
+        assert!(!super::frame_alpha(&m(masked(false), true), Pass::TypeBlendAlways, false));
+        assert!(!super::frame_alpha(&m(masked(true), false), Pass::TypeBlendAlways, false));
+        // `colored_glass`: pass 2's own `colorwrite rgba` and test, whatever pass 1's mask.
+        assert!(super::frame_alpha(&m(RigPasses::GlassMap, false), Pass::TypeBlend, true));
+        assert!(!super::frame_alpha(&m(RigPasses::None, false), Pass::TypeBlendAlways, false));
+    }
+
+    #[test]
     fn carpaint_leaves_colorwrite_rgb_for_the_rest_of_the_body() {
         let batch = |sweep: u8| super::Batch {
             primitive: 0,
@@ -3639,6 +3703,7 @@ mod mip_tests {
             cull: true,
             sweep: Some(sweep),
             rgb_only: false,
+            frame_alpha: false,
             instances: 0..1,
             bounds: std::cell::Cell::new((glam::Vec3::ZERO, glam::Vec3::ZERO)),
         };

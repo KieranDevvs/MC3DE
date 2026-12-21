@@ -161,9 +161,35 @@ does not apply to alpha. Mask 0xF = RGBA (the defaults table), 7 = RGB only (alp
   after it no longer feed the glow. The city's class-2 template 6 `doublesided` (both
   passes `colorwrite rgb`; templates 5 `hdr_object` and 7 `double_sided_hdr_object` are `rgba`) is exported with its
   state 9 = 7 and keeps the frame alpha the same way (2026-12-21), as does `city_specular` (both PS2 passes
-  `colorwrite rgb`; one material each in Atlanta, Detroit and San Diego, drawn in the decal slot). Not modelled yet:
-  `colorwrite a` (alpha only), the water's `rgb` passes 2 / 3 and the per-pass alpha of the folded layered
-  passes (GU-128).
+  `colorwrite rgb`; one material each in Atlanta, Detroit and San Diego, drawn in the decal slot).
+- Per-pass alpha of the folded passes (2026-12-21, GU-128): the port draws a multi-pass material as one fragment
+  whose alpha is the blend factor, but the GS's frame keeps the As of the material's last pass that writes A
+  (ALPHA_1 blends colour only). Inferred, not traced to a register write: FBA_1 stays 0, since none of the eight
+  `addiu …, zero, 74` (0x4A) immediates in the executable feeds a GS A+D write (0x1B4F38, 0x1E0C2C, 0x3AD9AC and
+  0x5909A8 build byte strings, 0x24E070 / 0x31AEE0 / 0x32FFE0 are counters and compares, 0x546A40 a syscall stub),
+  and the software-renderer GS dump's frame alpha sits below 0x80 (sky 0.8, road 48), so no 0x80 is ORed in.
+  scene.wgsl `shade` now reports that alpha (`gs_alpha`, or `gs_keep` where the frame's stays) and the port writes it:
+  - Water: passes 2 / 3 are `colorwrite rgb`; pass 1 (`colorwrite a`, city.md "Water") writes its As = texel alpha
+    × vertex alpha × 64 / 128 (basecolor alpha 127 → (127 + 1) >> 1) at uv × 0.25 + (0.375, frac(0.04 t) + 0.5)
+    (U without a slide scales about the centre, FUN_002AF440), NOTEQUAL 0 with AFAIL KEEP. Drawn as the colour
+    (pipeline `water`, colour mask RGB) and then pass 1's alpha (`water_alpha`, `fs_water_alpha`, mask A).
+  - `car_window` and the emissive lights (one template state for program 10's two passes, `alphafunc always`):
+    pass 2's As (map texel alpha × ⌊255 F⌋ / 128) where the view drew the map; `masked_chrome` (pass 2 `colorwrite
+    rgba`, `alphafunc always`, vu1.md "`masked_chrome`"): pass 2's As = the map texel's alpha (F = 1, mem 42.w
+    0x80), whatever Ad pass 1 left; `colored_glass` (pass 1 `colorwrite rgb`, pass 2 `rgba` with GEQUAL AREF 63 and
+    `failalpha rgbonly`): pass 2's As where it passes, else the frame's. These batches draw their colour rgb-only
+    and then an alpha-only draw (`Batch::frame_alpha`, pipeline `frame_alpha`, `fs_frame_alpha`; no blend, no depth
+    write, LEQUAL against the colour draw's depth). Only under an always-passing pass (`TypeBlendAlways` / `NoZ`)
+    and when the batch is not under carpaint's leftover `colorwrite rgb`; `colored_glass` by its own pass 2.
+  - Carbon fibre (three passes, `colorwrite rgba`, `alphafunc always`, drawn unblended): pass 3's As = map texel
+    alpha × ⌊128 F⌋ / 128 where the view drew the map.
+  - Unblended single passes (`ps2blend 0 0 As Cs`: the car parts with `opaque`, `aa_trim` / `aa_chrome`
+    (`fs_type_source`), `train_people` / `train_inside` (`fs_type_cutout`)): their As, where the port wrote 1.
+  Not modelled yet: the other `colorwrite a` templates (`more_chrome_wheel`, `car_decal_chrome`, `brake_rotor`,
+  the bikes' rotors and `sprocket`, whose pass 2 alpha comes from a lit program's colour alpha, not traced), the
+  folded passes under an alpha test other than always, the blended `opaque` parts (their blend pass writes 1), the
+  rims' and riders' folds, AFAIL FB_ONLY's alpha write on the `.type` passes, and the trains, pedestrians and
+  particles (their materials' masks).
 
 ## Phase 4: the reflection target and its alpha sprite (traced 2026-12-13)
 

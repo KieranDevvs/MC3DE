@@ -2262,9 +2262,24 @@ values below are interim placeholders that keep the engine runnable; each must b
         hat's base colour (ported). Draws whose colour mask leaves the frame alpha: on the non-city
         models' passes (`colorwrite rgb`: carpaint and the car materials after it, number plates, any `.type` state
         with rgb) and the city's template 6 `doublesided` they keep it (`Batch::rgb_only`, glow.md, 2026-12-20 / 21);
-        and `city_specular` (both passes); not modelled yet: water passes 2 / 3 and `colorwrite a` passes still write theirs, and the cars, trains, pedestrians, particles and the other
-        layered passes write the port's folded alpha (`shade`), not the GS's per pass; the PS2's alpha above 0x80 is
-        clamped at 0x80 (the frame is 8-bit unorm with 1.0 = 0x80).
+        and `city_specular` (both passes). Per-pass alpha (2026-12-21, glow.md "Frame alpha", scene.wgsl `gs_alpha` /
+        `gs_keep`): the water writes pass 1's As (`colorwrite a`; passes 2 / 3 `rgb`; pipelines `water` RGB +
+        `water_alpha`); `car_window`, the emissive lights, `masked_chrome` and `colored_glass` draw their colour
+        rgb-only and then the GS's last alpha-writing pass's As in an alpha-only draw (`Batch::frame_alpha`,
+        `fs_frame_alpha`); carbon fibre writes pass 3's As; the unblended `ps2blend 0 0 As Cs` passes (`opaque` car
+        parts, `fs_type_source`, `fs_type_cutout`) their As, not 1. Unit test
+        `folded_car_passes_take_the_alpha_only_draw`; goldens: tokyo_water's water glow (mean diff 1.16, the glow now
+        weighted by pass 1's quarter-scale texel alpha, mottled where the folded alpha was the ripples),
+        detroit / sd_garage_street's car (0.04 / +0.03, the glow over the body and glass a little weaker), the rest
+        unchanged against the same build without the change; not re-stored. Interims left: the other `colorwrite a`
+        templates (`more_chrome_wheel`, `car_decal_chrome`, `brake_rotor`, the bikes' rotors, `sprocket`) keep the
+        folded alpha (their pass 2 runs a lit program whose colour alpha is not traced); the alpha draw is taken only
+        under an always-passing pass (a folded pass under another test, e.g. `TypeBlend`, keeps the folded alpha);
+        the water's depth is the colour draw's (pass 1 writes z where its As ≠ 0); the blended `opaque` parts (Pass
+        Default) still write 1; the rims', riders' and `default_shiny_rim`'s folds, AFAIL FB_ONLY's alpha write
+        (`lit_textured`, the debris), and the trains, pedestrians and particles beyond the above write the port's
+        alpha; with the view's map not drawn the folded passes keep pass 1's (the port leaves pass 2 out); the PS2's
+        alpha above 0x80 is clamped at 0x80 (the frame is 8-bit unorm with 1.0 = 0x80).
       - A scene that is not 512 × 448 (any but the PS2 look) is copied as the PS2 frame would be: each PS2 pixel is
         the mean of the scene pixels it covers, and the composite maps the scene's pixel centres onto the PS2 frame's.
       - The GS's bilinear weights (4-bit fractions) and its per-step byte rounding are approximated in float with
@@ -2448,7 +2463,9 @@ values below are interim placeholders that keep the engine runnable; each must b
         "`light_texgen_dc`"); its interims are GU-127.
       - `car_window`'s second pass (vu1.md "`specular2_dc`", drawn since 2026-12-13): its vertex alpha ⌊255 · F⌋ is
         interpolated perspective-correct (the PS2's RGBAQ affinely), and the two passes are folded into one normal-blended
-        fragment, so the frame alpha they write (`colorwrite rgba`) is not modelled (nothing reads it until R-15).
+        fragment; the frame alpha they write (`colorwrite rgba`, `alphafunc always`) is pass 2's As, written since
+        2026-12-21 by an alpha-only draw after the folded colour (GU-128, `Batch::frame_alpha`); with no map drawn,
+        pass 1's.
         Program 10's third pass (mem 40.x bit 1) is set up but never kicked (traced: 41.w = 2 ends at 0x436), so it is
         not drawn.
       - Carbon fibre (vu1.md "`carbon_fiber_dc`", drawn since 2026-12-13) draws all three passes on every car, as the
@@ -2461,8 +2478,10 @@ values below are interim placeholders that keep the engine runnable; each must b
         has the same condition (their setups upload no mem 40) and is likewise drawn on every car.
       - `masked_chrome` (vu1.md "`masked_chrome`", drawn since 2026-12-13): the two passes are one fragment of pass 2's
         colour with As = pass 1's Ad, normal-blended with z written. Where pass 1's texel alpha is 0 its alpha test fails
-        and the frame keeps an earlier alpha (whatever the draws before it wrote: frame alpha is not modelled, R-15),
-        which pass 2 then blends by; the port takes Ad = 0 there (the frame colour kept). Texel alpha above 0x80 (Ad up
+        and the frame keeps an earlier alpha (whatever the draws before it wrote), which pass 2 then blends by; the
+        port takes Ad = 0 there (the frame colour kept): blending by the frame's own alpha would need the folded
+        fragment to read Ad, which one draw cannot (interim). What pass 2 leaves is modelled since 2026-12-21 (GU-128):
+        its `colorwrite rgba` / `alphafunc always` writes its As = the map texel's alpha, by an alpha-only draw. Texel alpha above 0x80 (Ad up
         to 255 / 128, the blend overshooting) is clamped to 1 by the texture decode, as everywhere in the port.
 - [ ] GU-125 `.type` material state interims (`mc3_assets::gs`, R-08; opened 2026-12-13): the traffic and train
       materials draw with their templates' first-pass states over their renderer's (models.md "Material render
@@ -2474,7 +2493,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       - Multi-pass templates (`train.shadert` aside, which has Pass::Train) and states the engine has no pass for
         (another cutout reference, culled blends, AFAIL FB_ONLY, `add` / `sub` sets) keep the model's default pass
         (normal blend, alpha test GREATER 0x37).
-      - Frame alpha (`colorwrite` a, AFAIL FB_ONLY's alpha write) is not modelled; nothing reads it until R-15.
+      - Frame alpha: `colorwrite rgb` is modelled (`Batch::rgb_only`), and since 2026-12-21 the unblended passes'
+        As (`train_people` / `train_inside`, `aa_trim` / `aa_chrome`, written as 1 before) and the folded car passes
+        listed under GU-128; `colorwrite a` on the templates other than the water and `masked_chrome`, and AFAIL
+        FB_ONLY's alpha write (the failing texels of `lit_textured` write As too), are not (GU-128).
       - Order: the scene's passes as FUN_0024A810 runs them: pass 0x20 (after the city's additive and decal slots)
         the flagless props (slot 4), the traffic (slot 5) and the trains (slot 6) (`Renderer::set_pass_0x20`); pass
         0x40 the city's blend slot, then the props with `alpha` (slot 4); the cars' passes 0x100 and 0x400 (slot 10,

@@ -89,6 +89,14 @@ struct VertexOut {
 
 // The unfogged part of the colour (specular's reflection pass has fogblend 0); `fogged` adds it after the fog.
 var<private> unfogged_add: vec3<f32>;
+// The destination alpha the GS leaves after the material's last pass that writes A (GU-128; glow.md "Frame alpha"):
+// the GS writes that pass's As unblended (ALPHA_1 blends RGB only; FBA_1 is never set, so no 0x80 is ORed in), and
+// a pass whose alpha test fails with AFAIL KEEP / RGB_ONLY, or whose colour mask lacks A, leaves the alpha below it
+// (`gs_keep`). `shade` sets both; by default the value is the shaded alpha. Read by `fs_frame_alpha` (the batch's
+// alpha-only draw, `Batch::frame_alpha`) and by the unblended entries (`fs_opaque`, `fs_type_cutout`, `fs_type_source`).
+var<private> gs_alpha: f32;
+var<private> gs_keep: bool;
+var<private> gs_set: bool;
 
 @vertex
 fn vs_main(v: VertexIn) -> VertexOut {
@@ -304,7 +312,19 @@ fn fs_opaque(in: VertexOut) -> @location(0) vec4<f32> {
     // Pass 0x2: ALPHA = Cs (or ABE off), alpha test ALWAYS. The frame alpha is As (colour mask 0xF; glow.md "Frame
     // alpha"): the sky hat's texture alpha, the city's texel × vertex alpha.
     let c = shade(in);
-    return fogged(in, vec4<f32>(c.rgb, frame_alpha(in, c.a)));
+    return fogged(in, vec4<f32>(c.rgb, frame_alpha(in, gs_alpha)));
+}
+
+// The alpha-only draw after a folded multi-pass material's colour (`Batch::frame_alpha`, pipeline `frame_alpha`: colour
+// mask A, no blend, no depth write, LEQUAL against the colour draw's depth): the GS's per-pass destination alpha
+// (`gs_alpha`), or nothing where its last alpha-writing pass leaves the frame's (`gs_keep`).
+@fragment
+fn fs_frame_alpha(in: VertexOut) -> @location(0) vec4<f32> {
+    let c = shade(in);
+    if (gs_keep) {
+        discard;
+    }
+    return vec4<f32>(c.rgb, clamp(gs_alpha, 0.0, 1.0));
 }
 
 // The frame alpha a two-pass city material leaves (glow.md "Frame alpha"): `city_window` pass 1 writes the base
@@ -400,7 +420,8 @@ fn fs_type_cutout(in: VertexOut) -> @location(0) vec4<f32> {
     if (c.a <= TYPE_CUTOUT_REF) {
         discard;
     }
-    return fogged(in, vec4<f32>(c.rgb, 1.0));
+    // Cs (blending off): the colour is the source's whatever As, and the frame alpha is As (GU-128).
+    return fogged(in, vec4<f32>(c.rgb, clamp(gs_alpha, 0.0, 1.0)));
 }
 
 @fragment
@@ -420,7 +441,8 @@ fn fs_type_source(in: VertexOut) -> @location(0) vec4<f32> {
     if (c.a <= 0.0) {
         discard;
     }
-    return fogged(in, vec4<f32>(c.rgb, 1.0));
+    // Blending off: the frame alpha is As (GU-128).
+    return fogged(in, vec4<f32>(c.rgb, clamp(gs_alpha, 0.0, 1.0)));
 }
 
 // `lit_textured`: alphafunc greaterequal, alpharef 32 → AREF 16 of 128, failalpha rgbaonly. The GS compares 8-bit
@@ -488,6 +510,23 @@ fn fs_water(in: VertexOut) -> @location(0) vec4<f32> {
         discard;
     }
     return fogged(in, c);
+}
+
+// City water's pass 1 (city.md "Water"): `colorwrite a` (only the frame alpha), `texture %0` modulated by the vertex
+// colour at basecolor alpha 127 → (127 + 1) >> 1 = 64 of 128, the texture matrix scales / scalet 0.25 with only a
+// `slidet` (1 · frac(0.04 t) + 0.5; U without a slide scales about the centre, 0.5 − 0.25 / 2, FUN_002AF440), and the
+// slot's default test NOTEQUAL 0 with AFAIL KEEP (As = 0 leaves the frame alpha). Passes 2 / 3 are `colorwrite rgb`,
+// so this As is the alpha the water leaves (GU-128). Drawn alpha-only after `fs_water`'s colour (pipeline
+// `water_alpha`).
+@fragment
+fn fs_water_alpha(in: VertexOut) -> @location(0) vec4<f32> {
+    let uv = vec2<f32>(in.uv0.x * 0.25 + 0.375, in.uv0.y * 0.25 + 0.5 + fract(0.04 * camera.time.x));
+    let a = gs_sample(base_tex, uv, in.depth).a * in.color.a * (64.0 / 128.0);
+    // The GS's As is a whole PS2 unit ((At · Av) >> 7): below 1 / 128 it is 0 and fails NOTEQUAL 0.
+    if (floor(a * 128.0 + 1e-3) < 1.0) {
+        discard;
+    }
+    return vec4<f32>(0.0, 0.0, 0.0, clamp(a, 0.0, 1.0));
 }
 
 @fragment
@@ -617,7 +656,19 @@ fn rig_lit(in: VertexOut) -> vec3<f32> {
     return min(in.rig_color + (vec3<f32>(1.0) - in.rig_ambient.rgb) * lift, vec3<f32>(1.0));
 }
 
+// `shade_layers` with the frame alpha the GS leaves (`gs_alpha` / `gs_keep`; the shaded alpha unless a pass sets it).
 fn shade(in: VertexOut) -> vec4<f32> {
+    gs_set = false;
+    gs_keep = false;
+    let c = shade_layers(in);
+    if (!gs_set) {
+        gs_alpha = c.a;
+    }
+    return c;
+}
+
+// The material's passes folded into one colour and the alpha its blend uses.
+fn shade_layers(in: VertexOut) -> vec4<f32> {
     if (material.kind == 3u) {
         return water(in);
     }
@@ -691,6 +742,8 @@ fn shade(in: VertexOut) -> vec4<f32> {
             rgb = base.rgb * rig_lit(in) * material.tint.rgb;
         }
         alpha = base.a * material.tint.w;
+        // The pass's own As, which the GS writes to the frame whatever the blend (GU-128).
+        var src_a = alpha;
         // flags bit 7: the blend writes Cs whatever the alpha (`ps2blend 0 0 As Cs 0`): opaque.
         if ((material.flags & 128u) != 0u) {
             alpha = 1.0;
@@ -698,6 +751,7 @@ fn shade(in: VertexOut) -> vec4<f32> {
         if ((material.flags & 64u) != 0u) {
             rgb = rig_lit(in) * in.color.rgb;
             alpha = in.color.a;
+            src_a = alpha;
         }
         // VU program 1's lit branch (flags bit 15; vu1.md "Program 1", 0x25C..0x2AE): min(rig, 1) × (+128 bytes / 255)
         // × mem 42, the alpha byte included (the renderer puts `_DENT`.w's raw byte in the vertex alpha). The vertex
@@ -705,6 +759,14 @@ fn shade(in: VertexOut) -> vec4<f32> {
         if ((material.flags & 32768u) != 0u && material.tint.x >= 0.0) {
             rgb = rgb * in.color.rgb * (128.0 / 255.0);
             alpha = alpha * in.color.a * (128.0 / 255.0);
+            src_a = src_a * in.color.a * (128.0 / 255.0);
+        }
+        // An opaque (`ps2blend 0 0 As Cs`) single pass leaves its As in the frame, not the 1 its blend is drawn with
+        // (the GS's ALPHA_1 does not touch A). Folded multi-pass materials (bits 12..14, 18, 19, 21..26) set theirs
+        // below or keep the shaded alpha.
+        if ((material.flags & 128u) != 0u && (material.flags & 132935680u) == 0u) {
+            gs_alpha = clamp(src_a, 0.0, 1.0);
+            gs_set = true;
         }
     }
     // masked_chrome (flags bit 14; vu1.md "`masked_chrome`"), when the view drew the map: pass 1 (`colorwrite a`)
@@ -725,6 +787,13 @@ fn shade(in: VertexOut) -> vec4<f32> {
         }
         rgb = e.rgb * lit * material.tint.rgb;
         alpha = clamp(base.a * material.tint.w, 0.0, 1.0);
+        // masked_chrome's pass 2 is `colorwrite rgba` with `alphafunc always` (vu1.md "`masked_chrome`"): it leaves
+        // its own As = the map texel's alpha × F (1: mem 53.y = 1) × mem 42.w 0x80 / 128 in the frame, wherever pass
+        // 1's Ad came from (GU-128). The rims' program-17 pass (no bit 16) keeps the shaded alpha (interim).
+        if ((material.flags & 65536u) != 0u) {
+            gs_alpha = clamp(e.a, 0.0, 1.0);
+            gs_set = true;
+        }
         // Flags bit 18: the rims' `tex_overlay_chrome_wheel_hi_lod` (`envmap::overlay_pass`): that chrome is pass 1,
         // opaque (`ps2blend 0 0 As Cs`); pass 2, program 1's unlit branch (a fresh pass: passthru, texsrc 0), lays the
         // base texture × the inherited basecolor (the rim colour) under `modulate` (× 128 / 255) over it by the texel
@@ -810,6 +879,10 @@ fn shade(in: VertexOut) -> vec4<f32> {
             rgb = (c1 * a1 * (1.0 - a2) + e.rgb * (127.0 / 128.0) * a2) / a;
         }
         alpha = a;
+        // Both passes draw under the template's one state (`alphafunc always`, `colorwrite rgba`): the frame keeps
+        // pass 2's As (GU-128).
+        gs_alpha = a2;
+        gs_set = true;
     }
     // `colored_glass`'s pass 2 (flags bit 26, GU-172), when the view drew the map: `__envmap__` at 0.5 · (0.9 · clip.xy +
     // n_c.xy) + 0.5 × 1 by its alpha × the vertex's ⌊128 · F⌋ / 128, normal-blended over pass 1 (its alpha test drops
@@ -825,6 +898,15 @@ fn shade(in: VertexOut) -> vec4<f32> {
             rgb = (c1 * a1 * (1.0 - a2) + e.rgb * a2) / a;
         }
         alpha = a;
+        // Pass 1 is `colorwrite rgb`; pass 2 `colorwrite rgba` with `alphafunc greaterequal`, `alpharef 127` (AREF
+        // (127 + 0) >> 1 = 63 of 128) and `failalpha rgbonly`: only its passing texels write their As (GU-128).
+        gs_alpha = a2;
+        gs_keep = round(e.a * in.fresnel * 128.0) < 63.0;
+        gs_set = true;
+    } else if ((material.flags & 67108864u) != 0u) {
+        // Without the view's map the port leaves pass 2 out, and pass 1 writes no alpha.
+        gs_keep = true;
+        gs_set = true;
     }
     // The emissive lights' program 10 pass 2 (flags bit 25, GU-172), when the view drew the map: `__envmap__` at 0.5 ·
     // (0.8 · clip.xy + n_c.xy) + 0.5 (the template's matrix, scale 0.5, slide 0.5) × 127 / 128 by its alpha × the
@@ -841,6 +923,9 @@ fn shade(in: VertexOut) -> vec4<f32> {
             rgb = (c1 * a1 * (1.0 - a2) + e.rgb * (127.0 / 128.0) * a2) / a;
         }
         alpha = a;
+        // One state for both passes (`alphafunc always`; the colour mask the lights draw under): pass 2's As (GU-128).
+        gs_alpha = a2;
+        gs_set = true;
     }
     // Carbon fibre's passes 2 and 3 (flags bit 13; program 12 0x3F6..0x468, vu1.md "carbon_fiber_dc"), when the view
     // drew the map, over pass 1 (ALPHA 0x0A: Cs, its alpha As = texel alpha written to the frame, `colorwrite rgba`):
@@ -855,6 +940,9 @@ fn shade(in: VertexOut) -> vec4<f32> {
         rgb = min(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)) + sp.rgb * vec3<f32>(90.0, 90.0, 50.0) / 128.0 * ad, vec3<f32>(1.0));
         let e = textureSampleLevel(env_tex, env_sampler, camera.view.x * (0.8 * in.clip_xy + in.clip_n.xy) + 0.5, 0.0);
         rgb = mix(rgb, e.rgb * (127.0 / 128.0), clamp(e.a * in.fresnel, 0.0, 1.0));
+        // `colorwrite rgba`, `alphafunc always` for all three: pass 3's As stays in the frame (GU-128).
+        gs_alpha = clamp(e.a * in.fresnel, 0.0, 1.0);
+        gs_set = true;
     }
     if (material.kind == 4u) {
         // city_specular: pass 1 base x vertex colour at basecolor 127 (tint.rgb = 127 / 255); pass 2 the reflection

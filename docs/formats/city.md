@@ -385,7 +385,10 @@ Some road decals have colour in alpha-0 texels: drawn in the opaque/decal passes
   scalet 0.5, slides ±frac(0.013 t) + 0.5, slidet frac(0.023 t) + 0.5 (wrapped into [0, 1] by FUN_002AF440), cull
   none; no alpha test of their own, so the slot's defaults (NOTEQUAL 0, failing texels discarded, z write, fog).
   The engine draws both blends in one fragment (Pass::Water after the opaque pass; meshes mixing water with other
-  materials are split by material).
+  materials are split by material), colour only, then pass 1's alpha in an alpha-only draw (`fs_water_alpha`:
+  As = texel alpha × vertex alpha × 64 / 128 at uv × 0.25 + (0.375, frac(0.04 t) + 0.5), U scaled about the
+  centre for want of a slide; As = 0 keeps the frame's), the alpha the water leaves for the glow (glow.md "Frame
+  alpha", GU-128).
 - Specular (`city_specular.shadert`, named class-1 shader; one record each in Atlanta, Detroit and San Diego, none in
   Tokyo): pass 1 the base texture (slot +0x10) at basecolor 127 (vertex colour × 127 / 255), colorwrite rgb, fog;
   pass 2 (+0x24 → the next pass record: state +0x00, texture slot +0x08 = the SpecularMap, container +0x14 with
