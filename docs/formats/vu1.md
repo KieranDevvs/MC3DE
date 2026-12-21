@@ -309,7 +309,10 @@ local player, DAT_00619B10 +0x4C = 1), so the cars of the same view (passes 0x10
   = −d normalised, x = normalise(z.z, 0, −z.x), y = z × x; rows at +0x00 / +0x0C / +0x18), and t = h in M's frame
   (FUN_00240E80, its inverse; length L): centre x = −t.x / L · (1 − |h · M.x|) · 2 (DAT_00615B1C), y = t.y / L ·
   (1 − |h · M.z|) · 1.5 (DAT_00615B20), z 0; size +0x120CC = 0.1 + (0.05 − 0.1) · f (DAT_00615B24); UV bytes 0, 0.
-  Not ported (GU-126).
+  The records queued with 0xC0 (so through FUN_002514F0): the prop lights (glow.md, FUN_0025A1A8's caller), the car
+  lamps (FUN_0030FE30) and the checkpoint markers (race.md); the traffic lamps' (FUN_0022AEC8) queue flags are not
+  traced. Not ported (GU-126): it also needs the orthographic camera +0x3C's extents (where the centres land in the
+  256 × 256 map) and how the sprite program FUN_0052CD60 takes the size, neither traced yet.
 - **Sampling.** The target's texture object (FUN_002B9070, vtable 0x6271F8) has TEX0 PSMCT32 with TCC 1 and TFX 0
   (modulate), TEX1 0x121 (bilinear, level 0) and CLAMP 0 (repeat).
 
