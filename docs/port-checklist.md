@@ -2750,7 +2750,16 @@ values below are interim placeholders that keep the engine runnable; each must b
           so, where the port took 0, so the occluded time runs on while an orbit is paused.)
         - (Resolved 2026-12-20: signal state bit 0x20 is never set. The state setter FUN_00507EC0 only carries an old
           0x20 forward, its 19 callers pass 1, 2, 4 or 8, and every shipped signal's file state is 4.) The camera's fly-to (+0x12C) is never set
-          in this path. The bike rider's target averaging (V+0x20) is not ported (F-19). FUN_0050A970's
+          in this path. (Resolved 2026-12-21: the bike rider's target averaging. FUN_00509AB0 0x509ADC..0x509BBC
+          takes the shot camera's target +0x18..+0x20 from the car's matrix, then, with a rider (car +0x20), its
+          crash ragdoll instance (rider +0x11C, stored only by the launch FUN_002EA4C0 at 0x2EA518 and cleared by the
+          drop FUN_002EADE0 at 0x2EAE28), its pose (+0xB0, FUN_0058E470) and the camera's +0x111 (the shot's 30 m
+          above flag) clear, averages it with the pose's first world matrix's translation (+8 → +0x24, the root
+          bone): x and z the mean, y the mean of the car's and `max.s` of the two. The cut radius test, the look-at
+          lift and the zoom (FUN_0050A7E8 reads +0x18) all follow. `replay::shot_target`, `Car::rider_root` (the
+          root's channels 0..2 at the ragdoll's body as the rider is drawn); unit tested
+          (`a_thrown_riders_point_pulls_the_target`). Not seen in a replay: the port has no bike in a recorded race
+          to check against.) FUN_0050A970's
           side effects (2026-12-20): the traffic draw distance DAT_006B7BC4 = 200 + 150 · (75 − FOV) / 75 at every FOV
           change, back to 200 at each shot copy (0x509394) and the traffic reset, is ported (`ShotCamera::traffic_draw`
           → `Game::traffic_draw`); the traffic manager's squared distances +0x148..+0x154 (FUN_0021DDA8, scale

@@ -3362,6 +3362,18 @@ impl Car {
         }
     }
 
+    /// The replay director's rider point (FUN_00509AB0 0x509B04..0x509B34: car +0x20 the rider, its ragdoll instance
+    /// +0x11C, set only by the launch FUN_002EA4C0 and cleared by the drop FUN_002EADE0, and its pose +0xB0): the pose's
+    /// first world matrix (+8, 0x30 each; translation +0x24), world[0] = local[0] · the pose's root (car-definition.md),
+    /// so the root bone's position channels 0..2 at the rider's matrix, the crash ragdoll's body as it is drawn
+    /// ([`Self::rider_matrix`]). None without a ragdoll.
+    pub fn rider_root(&self, world: &World) -> Option<Vec3> {
+        let r = self.rider.as_ref()?;
+        let m = r.ragdoll.as_ref()?.matrix(world)?;
+        let c = r.channels.get(0..3)?;
+        Some(m.transform_point3(Vec3::new(c[0], c[1], c[2])))
+    }
+
     /// The rider's crash ragdoll before a physics step: its velocity for the step.
     pub fn rider_pre_step(&mut self, world: &mut World) {
         if let Some((r, ty)) = self.rider.as_mut().and_then(|r| Some((r.ragdoll.as_mut()?, r.ragdoll_type.as_ref()?))) {

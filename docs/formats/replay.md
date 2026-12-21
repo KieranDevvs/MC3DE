@@ -270,7 +270,12 @@ and the player reset FUN_00513758) cuts back to the player camera (FUN_00517490(
 so Restart Race's reload restores the player camera. Ported for the replay start, player 1's wreck / wipeout
 recovery and the finishing grid (`Game::replay_director_reset`, 2026-12-20). FUN_00516980 / FUN_005169F0 (the pause / unpause) only clear
 or apply the player camera's pending switch.
-Modes (target = the car's position; T = target + 1.5 × the bound's height):
+Target (+0x18, FUN_00509AB0 0x509ADC..0x509BBC, before the mode switch): the car's position (car matrix +0x34);
+with a bike rider (car +0x20) whose crash ragdoll is up (rider +0x11C, set only by FUN_002EA4C0 and cleared by
+FUN_002EADE0), a pose (+0xB0) and the shot not 30 m above (camera +0x111 = the shot's +0xE1), it moves to the mean of
+the car and the pose's root bone (world matrix 0, +8 → +0x24), on y the mean of the car's height and the higher of
+the two (`max.s`). Ported 2026-12-21 (`replay::shot_target`, `Car::rider_root`).
+Modes (target as above; T = target + 1.5 × the bound's height):
 - 1 look-at: P = the eye (30 m above T with +0x121); the distance to T is taken at the shot's first update (goal
   20) and stepped by FUN_0050A4A8 each unpaused frame (inside the goal + 0.7 (1 − d/goal)², outside − 0.7 ((d −
   goal)/(25 − goal))²); the finish shot holds P.

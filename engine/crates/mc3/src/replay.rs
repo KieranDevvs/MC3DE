@@ -827,7 +827,8 @@ pub struct Preset {
 
 /// The car as the director reads it: the vehicle (selector +0x2C) matrix (+0x18 → rows +0x10 / +0x1C / +0x28,
 /// position +0x34), its car's speed (+4 → +0xB0) and steering (+4 → +0x6C), the fluid flag (+0x0C → +0x0C bit 0,
-/// FUN_00263588), the arcade controller's lean state (+0x28 → +0x12) and the bound's AABB (FUN_0025D950 +0x08 / +0x14).
+/// FUN_00263588), the arcade controller's lean state (+0x28 → +0x12), the bound's AABB (FUN_0025D950 +0x08 / +0x14)
+/// and the bike rider's point ([`Self::rider`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CarView {
     pub pos: Vec3,
@@ -838,6 +839,9 @@ pub struct CarView {
     pub lean: bool,
     pub bound_min: Vec3,
     pub bound_max: Vec3,
+    /// The bike rider's root bone in the world while the rider has its crash ragdoll (car +0x20 → rider, its instance
+    /// +0x11C set, its pose +0xB0 → the first world matrix (+8) → translation +0x24), else None (FUN_00509AB0).
+    pub rider: Option<Vec3>,
 }
 
 impl CarView {
@@ -1169,6 +1173,19 @@ pub struct ShotCamera {
     pub traffic_draw: Option<f32>,
 }
 
+/// FUN_00509AB0's target (+0x18, 0x509ADC..0x509BBC): the car's position (its matrix +0x18 → +0x34); with a thrown
+/// bike rider ([`CarView::rider`]) and the shot not 30 m above the car (+0x111, the shot's +0xE1), the mean of the two,
+/// but on y the mean of the car's height and the higher of the two (`max.s`), so the target never drops below the car.
+pub fn shot_target(car: &CarView, high: bool) -> Vec3 {
+    match car.rider {
+        Some(r) if !high => {
+            let p = car.pos;
+            Vec3::new((p.x + r.x) * 0.5, (p.y + p.y.max(r.y)) * 0.5, (p.z + r.z) * 0.5)
+        }
+        _ => car.pos,
+    }
+}
+
 /// DAT_006157D0: the traffic draw distance in play (m).
 pub const TRAFFIC_DRAW: f32 = 200.0;
 
@@ -1224,7 +1241,7 @@ impl ShotCamera {
     /// FUN_00509AB0(dt, camera, finish): the camera's update by its mode, then its FOV (FUN_0050A7E8). Mode 0 (a probe
     /// above the camera) is never chosen by the director.
     pub fn update(&mut self, dt: f32, car: &CarView, scene: &dyn Scene, paused: bool, finish: bool) {
-        self.target = car.pos;
+        self.target = shot_target(car, self.shot.high);
         let t = self.target + Vec3::new(0.0, car.lift(), 0.0);
         match self.shot.mode {
             2 => {
@@ -2207,7 +2224,27 @@ mod tests {
     const OPEN: Level = Level { wall: f32::INFINITY };
 
     fn car(speed: f32) -> CarView {
-        CarView { pos: Vec3::new(10.0, 2.0, -5.0), rows: [Vec3::X, Vec3::Y, Vec3::Z], speed, steer: 0.0, in_fluid: false, lean: false, bound_min: Vec3::new(-1.0, 0.25, -2.0), bound_max: Vec3::new(1.0, 1.25, 2.0) }
+        CarView { pos: Vec3::new(10.0, 2.0, -5.0), rows: [Vec3::X, Vec3::Y, Vec3::Z], speed, steer: 0.0, in_fluid: false, lean: false, bound_min: Vec3::new(-1.0, 0.25, -2.0), bound_max: Vec3::new(1.0, 1.25, 2.0), rider: None }
+    }
+
+    #[test]
+    fn a_thrown_riders_point_pulls_the_target() {
+        // FUN_00509AB0: x and z the mean; y the mean of the car's and the higher of the two.
+        let mut c = car(20.0);
+        assert_eq!(shot_target(&c, false), c.pos);
+        c.rider = Some(Vec3::new(14.0, 5.0, -9.0));
+        assert_eq!(shot_target(&c, false), Vec3::new(12.0, 3.5, -7.0));
+        c.rider = Some(Vec3::new(14.0, 0.5, -9.0));
+        assert_eq!(shot_target(&c, false), Vec3::new(12.0, 2.0, -7.0));
+        // Not for the camera 30 m above the car (+0x111).
+        assert_eq!(shot_target(&c, true), c.pos);
+        // The look-at camera aims at the moved target, lifted by 1.5 × the bound's height.
+        let mut cam = ShotCamera::default();
+        cam.set(&Shot { pos: Vec3::new(18.0, 2.0, 20.0), mode: 1, ..Shot::default() });
+        cam.update(1.0 / 60.0, &c, &OPEN, false, true);
+        assert_eq!(cam.target, Vec3::new(12.0, 2.0, -7.0));
+        let at = cam.target + Vec3::new(0.0, c.lift(), 0.0);
+        assert!((-cam.rows[2] - (at - cam.eye).normalize()).length() < 1e-5);
     }
 
     fn frame(scene: &dyn Scene, car: CarView) -> Frame<'_> {

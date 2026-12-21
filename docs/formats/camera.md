@@ -528,7 +528,8 @@ the tune (constructor, set-up, post-load and FUN_00514668 values), the trigger o
 (LOOKBACK, CAM_UP, the cinematic triggers, the DrivingRumble update), +0x13C (the calipers), the damaged-out branch
 (ReverseOn −1, the jolt shake, the explosion warper with the time scale and the `Explosion` mix event), for the player
 and the other local players. Owner +0x46 is set by a blast's explode result (F-17, damage.md "Blasts", `Car::blast_hit`); the rider
-target needs bikes (F-19). Since 2026-12-20 (GU-121) the object's rates, states and yaw carry over between switches, a
+target needs bikes (F-19). (The replay's shot camera has its own rider target: the mean of the car and the thrown rider's root bone,
+replay.md §4 "Target", ported 2026-12-21.) Since 2026-12-20 (GU-121) the object's rates, states and yaw carry over between switches, a
 switch during another transition waits for its end, the smoothing runs on real time (+0x98) and the camera blended from
 keeps its last hill-camera terms. Not compared with the running PS2 game.
 

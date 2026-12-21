@@ -254,6 +254,7 @@ fn replay_car(w: &World, car: &Car) -> replay::CarView {
         lean: car.arcade.as_ref().is_some_and(|a| a.lean_state != 0),
         bound_min: lo,
         bound_max: hi,
+        rider: car.rider_root(w),
     }
 }
 
