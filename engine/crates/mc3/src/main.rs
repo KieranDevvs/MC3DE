@@ -2631,6 +2631,10 @@ struct Game {
     relock: bool,
     /// The game step of the last tick (DAT_00618E20, what the race state's step +0x10 takes).
     step: f32,
+    /// A tick ran since the app last fed the car sounds (`App::update` takes it): the vehAudio update FUN_002D0CF8
+    /// runs on the world step DAT_00618E20 (0x2D0D94), so the car sounds' draws on the shared seed follow the
+    /// replayed steps, not the wall-clock frame time.
+    stepped: bool,
     /// The player's trip meter (car +0x2C, `racestats::Trip`): a new player's car starts one (FUN_0050C910).
     trip: racestats::Trip,
     /// The race id (race +0x12B4, `racestats::race_id`; −1 = none), the session's city (DAT_00619B10 +0) and the
@@ -3496,6 +3500,7 @@ impl Game {
             relock: false,
             // DAT_00618E20's initial value.
             step: PHYSICS_DT,
+            stepped: false,
             mediator_tune: difficulty::MediatorTune::default(),
             to_menus: false,
             race_left: false,
@@ -7577,6 +7582,7 @@ impl Game {
             }
         };
         self.step = dt;
+        self.stepped = true;
         self.clock += dt;
         // The players' trip meters (the car update FUN_002C35F8 → FUN_0059F9E0, on the game step DAT_00618E20).
         if let Some(world) = &self.world {
@@ -20016,6 +20022,9 @@ impl App {
         // The game's pause holds the sound (DAT_00619958 +9 set by its request 1 FUN_001A73D0, with the sound manager's
         // vt+0x0C: the pause menu, the career map, the paused Instant Replay; audio.md "The pause").
         let sound_paused = (self.pause.is_some() && !self.race_runs_behind()) || self.navsys.is_some() || (self.game.replaying && self.replay_paused);
+        // The car sounds run on the frame's world step (FUN_002D0CF8 reads DAT_00618E20), the recorded one in a
+        // replay; a frame without a tick (the menus, a pause) keeps the frame time.
+        let car_dt = if std::mem::take(&mut self.game.stepped) { self.game.step } else { dt };
         if let Some(sound) = &mut self.sound {
             sound.set_paused(sound_paused);
             let listeners = self.game.listeners();
@@ -20149,7 +20158,7 @@ impl App {
                         }
                     })
                     .collect();
-                sound.update_opponents(&states, dt);
+                sound.update_opponents(&states, car_dt);
                 // The other local players' vehAudio, built and driven as the player's (0x50C7E0, M-01): their pad's
                 // throttle and HORN, their car's state, their exhaust effect's flames (vehAudio +0x16). The ability
                 // (none with several players, 0x513BE8) is the player's alone.
@@ -20163,7 +20172,7 @@ impl App {
                         Some((o.vp.clone(), sound::CarSoundState { speed: c.speed(w), body_speed: w.physics.bodies[c.chassis].linvel().length(), lateral_speed: c.lateral_speed(w), throttle: controls.throttle, listener_distance, listener_pan, drive: c.sound_drive(), wheels: c.sound_wheels(), in_fluid: c.in_fluid, burnout: c.arcade.as_ref().map_or(0.0, |a| a.burnout), horn: controls.horn, hydraulics: c.hydraulics.as_ref().filter(|h| h.usable).map(|h| (h.active(), h.moving, h.dir)), air_ride: c.air_ride.as_ref().filter(|a| a.usable).map(|a| (a.on || a.moving.iter().any(|&m| m), a.moving, a.dir)), impacts: std::mem::take(&mut o.impacts), backfire_fired: o.exhaust.as_mut().is_some_and(|fx| std::mem::take(&mut fx.fired)), boost_fired: c.boost_fired.take(), ability: None, siren_on: None }))
                     })
                     .collect();
-                sound.update_locals(&locals, dt);
+                sound.update_locals(&locals, car_dt);
             }
             // The slipstream bar's sounds (FUN_0028C6C8): with a slipstream turbo and no burnout.
             if let Some(c) = &self.game.car {
@@ -20229,7 +20238,7 @@ impl App {
             for (female, speed) in std::mem::take(&mut self.game.ped_speech) {
                 sound.ped_speech(female, speed);
             }
-            sound.update(car, dt);
+            sound.update(car, dt, car_dt);
             if sound.take_upgrade_line() && self.game.career_session {
                 if let Some(perf) = self.args.performance.as_mut() {
                     perf.changed_bits = 0;

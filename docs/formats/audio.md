@@ -525,7 +525,8 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
   audWind, +0x28 an object of tag 0x7B0868 (bank `Wind`, sample `Wind:WINDNOISE`, floats 0.1, 0.95, 0.08, 1.1, 25,
   1.0, 1.2 from +0x44; class not identified: the `bigair*.audbigair` files hold only a curve), +0x30 audWheel ×3,
   +0x48 gearshift ×3, +0x54 backfire ×3.
-- The vehicle-audio update FUN_002D0CF8 (per frame) drives its run-time objects: engine / exhaust (+0x50 / +0x54,
+- The vehicle-audio update FUN_002D0CF8 (per frame, on the world step DAT_00618E20 read at 0x2D0D94, so the port
+  feeds the car sounds the game step, the recorded one in a replay) drives its run-time objects: engine / exhaust (+0x50 / +0x54,
   FUN_002EC108), tyres FUN_002D10F0 (+0x5C audWheel), FUN_002D13B8 (+0x48), wind FUN_002D1450 (+0x74), hydraulics
   FUN_002D1698 → FUN_00307928 (+0x70; car +0x188 / +0x18C), impacts FUN_002D1640 (+0x60), backfire FUN_002D0FE0
   (+0x6C, FUN_00308B28), and FUN_002D16B8 (+0x40 / +0x64 / +0x78 / +0x7C: +0x78 only follows the position,

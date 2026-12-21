@@ -3451,17 +3451,19 @@ impl GameAudio {
         PLAY_PAN.with(|p| p.set(0));
     }
 
-    pub fn update(&mut self, car: Option<CarSoundState>, dt: f32) {
+    /// `car_dt` is the world step the player's car sounds run on (the vehAudio update FUN_002D0CF8 on DAT_00618E20);
+    /// `dt` the frame time for the rest.
+    pub fn update(&mut self, car: Option<CarSoundState>, dt: f32, car_dt: f32) {
         // The car's sounds start with its listener-relative pan; everything else plays centred.
         PLAY_PAN.with(|c| c.set(car.as_ref().map_or(0, |c| play_pan_degrees(c.listener_pan))));
-        self.update_inner(car, dt);
+        self.update_inner(car, dt, car_dt);
         PLAY_PAN.with(|c| c.set(0));
     }
 
-    fn update_inner(&mut self, car: Option<CarSoundState>, dt: f32) {
+    fn update_inner(&mut self, car: Option<CarSoundState>, dt: f32, car_dt: f32) {
         self.update_mix(dt);
         self.step_clock(dt);
-        self.update_rest(car, dt);
+        self.update_rest(car, dt, car_dt);
     }
 
     /// The SCREAM sequencer clock (240 ticks per second, SCREAM.IRX's IOP timer).
@@ -3508,7 +3510,7 @@ impl GameAudio {
         self.audio.set_mix(self.mix_state);
     }
 
-    fn update_rest(&mut self, car: Option<CarSoundState>, dt: f32) {
+    fn update_rest(&mut self, car: Option<CarSoundState>, dt: f32, car_dt: f32) {
         let f = self.speech.update(&self.audio, dt);
         if f.beep && option_voice() != 0.0 {
             self.play_hud("Hud_MC3:TWO_WAY_BEEP");
@@ -3527,7 +3529,7 @@ impl GameAudio {
             self.speech_event(speech_event::UPGRADE, 0);
         }
         if let Some(car) = &car {
-            let frames = self.car.update(&self.audio, &mut self.banks, car, dt);
+            let frames = self.car.update(&self.audio, &mut self.banks, car, car_dt);
             for _ in 0..frames {
                 self.ability_step(car);
             }
@@ -3661,7 +3663,7 @@ impl GameAudio {
             speed = if t < 6.0 { (speed + 7.0 * dt).min(40.0) } else if t < 9.5 { speed - 3.0 * dt } else { 0.0 };
             // A scripted wall hit when the car stops at 9.5 s (impulse = 1400 kg × speed lost).
             let impacts = if 9.5 <= t && !hit { hit = true; vec![(1400.0 * before, false)] } else { Vec::new() };
-            game.update(Some(CarSoundState { burnout: 0.0, in_fluid: false, speed, body_speed: speed, lateral_speed: lateral, throttle, listener_distance: 6.0, listener_pan: 0.0, backfire_fired: false, boost_fired: None, ability: None, horn: false, hydraulics: None, air_ride: None, drive: None, wheels: None, impacts, siren_on: None }), dt);
+            game.update(Some(CarSoundState { burnout: 0.0, in_fluid: false, speed, body_speed: speed, lateral_speed: lateral, throttle, listener_distance: 6.0, listener_pan: 0.0, backfire_fired: false, boost_fired: None, ability: None, horn: false, hydraulics: None, air_ride: None, drive: None, wheels: None, impacts, siren_on: None }), dt, dt);
             pcm.extend(game.audio.render_offline(dt, rate));
         }
         let mut bytes = Vec::with_capacity(44 + pcm.len() * 2);
@@ -3729,14 +3731,14 @@ mod tests {
         let mut a = GameAudio::with(Audio::offline(), &root, None, None, engine_sound::AudioLevels::default());
         let mut c = CareerSpeech { left_state: 3, changed_bits: 0x7, ..Default::default() };
         a.set_career_speech(Some(c));
-        a.update(None, 1.0 / 30.0);
+        a.update(None, 1.0 / 30.0, 1.0 / 30.0);
         assert!(!a.take_upgrade_line());
         c.changed_bits |= 0x8000_0000;
         a.set_career_speech(Some(c));
-        a.update(None, 1.0 / 30.0);
+        a.update(None, 1.0 / 30.0, 1.0 / 30.0);
         assert!(a.take_upgrade_line());
         assert!(!a.take_upgrade_line());
-        a.update(None, 1.0 / 30.0);
+        a.update(None, 1.0 / 30.0, 1.0 / 30.0);
         assert!(!a.take_upgrade_line());
     }
 
