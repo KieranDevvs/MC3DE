@@ -519,11 +519,11 @@ impl Instance {
     }
 
     /// The parts a respawn keeps, with the return point's flag (walker +0x44 bit 5; the start FUN_00467850 rewrites
-    /// the point +0x38 with the new position but not the flag). The walker's direction and the fence flag start
-    /// fresh (GU-118).
+    /// the point +0x38 with the new position but not the flag) and the fence state +0xC4 (3 in a fence reaction, 8
+    /// otherwise; written only by the reset 0x45F514, the refusal 0x4602A0 and the reaction's end 0x461180).
     fn keep(p: &Ped) -> Instance {
         let r = &p.react;
-        let react = React { alert: r.alert, pick: r.pick, state: r.state, kind: r.kind, slots: r.slots, done: r.done, frozen: r.frozen, back: r.back, ground: r.ground, crossing: r.crossing, hurry: r.hurry, ..React::default() };
+        let react = React { alert: r.alert, pick: r.pick, state: r.state, kind: r.kind, slots: r.slots, done: r.done, frozen: r.frozen, back: r.back, fence: r.fence, ground: r.ground, crossing: r.crossing, hurry: r.hurry };
         Instance { idle: p.idle, timer: p.timer, react, pending: p.pending }
     }
 }

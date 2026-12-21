@@ -192,7 +192,9 @@ instance 49. The start FUN_0045F538 resets only +0x158, the walker (FUN_00467850
 +0xB8, the rate +0x15C and the clip (FUN_004633C8 / FUN_004633B0: rates, slot, frame 0; not the queue +0x08), the
 idle timer for an idle start, +0x150, +0x160, +0x190 and +0x154 bit 3; the leave FUN_0045F720 only the grid, the
 walker's polygon and +0x44 bit 0x80. A reused instance therefore keeps its timer object, reaction object, +0x154
-bit 1, +0x18D, +0x191, +0x192 and clip queue. Interims: GU-118.
+bit 1, +0x18D, +0x191, +0x192, clip queue, the return point's flag (walker +0x44 bit 5; the point +0x38 becomes the
+new position) and the fence state +0xC4 (3 in a fence reaction, 8 otherwise; written by FUN_0045F350 0x45F514, the
+refusal 0x4602A0 and the clear 0x461180, which lowers DAT_006194A0 when it was 3). Interims: GU-118.
 
 ### Walking (traced 2026-12-13, X-11)
 
