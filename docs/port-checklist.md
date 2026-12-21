@@ -1910,7 +1910,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       - The instances' own colour arguments (+0x30..+0x3C, byte +0x40) are not read (2026-12-21: `rim.ppf` holds
         773 references to the `more_chrome_wheel` family; the exporter reads a named shader's template name, record
         +0x28 (`CityMaterials.TemplateName`), but not its argument list, whose offset in the record is not traced,
-        so whether any shipped rim passes five / six arguments is open); the carcfg's colour replaces the
+        so whether any shipped rim passes five / six arguments is open. A scan of every vehicle `.pck` and
+        `rim.ppf` for 16-byte-aligned objects whose +0x28 names a `*chrome_wheel*` / `shiny_rim` / `davin_speed`
+        template (as `CarDefinition.ShaderInstance` finds instances) finds only two, in `rim.ppf`: a
+        `more_chrome_wheel_hi_lod` with +0x40 = 0 and a `chrome_wheel_hi_lod` whose +0x30..+0x40 are not floats
+        (another layout), so the rim instances are not found this way yet); the carcfg's colour replaces the
         class default on every rim key. Cars without a carcfg keep the default (1, 1, 1, 0.2).
       - The base renderer (VU program 1, vu1.md "Program 1"; ported 2026-12-13 for `wheel_inner`, `wheel_floating_poly`,
         `single_pass_wheel`): its lit colour takes the +128 alpha byte / 255 into the alpha, which the renderer now
