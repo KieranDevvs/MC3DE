@@ -2806,6 +2806,13 @@ values below are interim placeholders that keep the engine runnable; each must b
       placement ran during the countdown (12 s after the control channel came up) and the camera ended under a
       structure. Still to do: read the state's race (its name or uid through PINE), start that race in the port, place
       the cars after the countdown, and let the chase camera settle before the shot.
+      Found 2026-12-21: no race path is kept in RAM, but `sd_drag_easy_firstrace_race01` (the career's first race,
+      start (−830.1, −226.1) facing +x) runs down this road through both of the state's player spots, so it is taken
+      as the state's race (inference). In the port (`--race sd_drag_easy_firstrace_race01 --car vp_jetta_03`, placed
+      once the race state is 4): `tp -681.34,0,-252.63,-77.3` (the heading atan2 of the z row's x, z) gives PCSX2's
+      bridge view, and the negated heading faces the hotel, so the racers take atan2 of their z rows as well (0: −95.4,
+      1: −107.0, 2: −85.7, 3: −89.4, 4: −86.8). Placed just after GO the racers' icons were not yet in view; next take
+      the shot once the camera has settled with the racers ahead, then compare the icon pixels.
 - [x] GU-95 The career's dynamic difficulty at the race set-up (`difficulty::career_preset`, G-04; opened
       2026-12-08): the checkpoint mediator's vt+0x34 FUN_003F6D60 sets the current race record's difficulty
       (+0x10 / +0x14 ratio through FUN_003F65B8, once, +0x07) and FUN_003F68F8 writes the throttle scale +0x3C
