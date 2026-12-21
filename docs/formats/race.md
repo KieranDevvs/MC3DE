@@ -1329,6 +1329,15 @@ Marker fields used (checkpoint record +0x10 = marker): position +0x24..+0x2C (= 
 - Pulse: DAT_00618AD4 moves by style `m_smokeRate` (+0x90)·dt and reverses (DAT_00618AD8) outside (0, 2]. Nothing
   reads it (2026-12-14): its only loads (0x3CBBF4, 0x3CBC18, 0x3CBC2C) are this update's, and no address of it is
   built anywhere else, so it changes nothing on screen.
+- Look (FUN_003CA188(marker, racer), called at 0x3CBBB0 before the style is read; traced 2026-12-21, ported
+  `markers::pick_look`): a part fading out (state 1) keeps its look; else the last checkpoint (marker +0xB4, which the
+  race load sets to the record itself at 0x3D60D4, against the last record) is `finalcp` (2) when the racer's laps
+  remaining (block +0x14 = race +4 → +0xAC + 0xA4·racer) are below 2, else `finallapcp` (3), except in paint (type
+  20); unordered races (types 4..6) are `unorderedcp` (4); otherwise types 20 and 1 keep marker +0x68 and the rest
+  are `cp` (0, +0x68 cleared); then the racer's current checkpoint (block +0x30, as FUN_003CA138) is `activecp` (1).
+  The result is stored at +0x68 / +0x64. So an ordered race's next checkpoint is drawn in `activecp`'s orange
+  (`m_smoke1Color` (0.71, 0.49, 0.22, 0.67)), the others in `cp`'s faint purple (alpha 0.18), as the PS2 frame of the
+  rival_icons state shows (an orange column at checkpoint 0 of sd_drag_easy_firstrace_race01, 305 m away).
 - Billboard frame: z = the horizontal direction from the marker to the camera, y = up, at the marker position.
 - Flare: alpha = part alpha k, colour `m_smoke1Color` (+0x30); h = clamp(c, 0, 350). If h < 56 the short flare
   (`checkpoint_flare_short`) is drawn scaled (cpScaleX, c, cpScaleX); otherwise `checkpoint_flare` scaled

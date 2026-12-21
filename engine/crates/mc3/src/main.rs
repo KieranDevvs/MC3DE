@@ -8341,6 +8341,10 @@ impl Game {
             for part in &mut self.marker_parts {
                 part.update(dt);
             }
+            // The look of each checkpoint (FUN_003CA188, from the marker draw), for the local player's racer.
+            for (k, (look, part)) in self.marker_looks.iter_mut().zip(&self.marker_parts).enumerate() {
+                *look = markers::pick_look(*look, part.state, progress.race_type, k + 1 == n, progress.racer.laps_left, progress.racer.next == Some(k));
+            }
             for b in &mut self.marker_blinks {
                 b.update(dt);
             }

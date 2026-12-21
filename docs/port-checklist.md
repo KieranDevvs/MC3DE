@@ -2077,6 +2077,12 @@ values below are interim placeholders that keep the engine runnable; each must b
         frame-buffer glow over the lamp's surroundings (the light's own `color` (0.84, 0.70, 1.0) is not warm either)
         or something drawn near the lamp in the PS2 frame but not the port's. Next: compare the PS2 buffer and the
         port around the lamp in a wider window for a warm source (a sign, the sodium-coloured smoke column).
+        Found (2026-12-21): the orange column beside the lamps in the PS2 frame (x 300..318) is the race's next
+        checkpoint (checkpoint 0 at (−381.5, 0, −288.5), 305 m away, on the pixel the view puts it at), drawn in
+        `activecp`; the port drew every race checkpoint in `cp` (faint purple) because the per-frame look pick
+        FUN_003CA188 was not ported. Ported now (race.md "Marker draw", `markers::pick_look`); the column then reads
+        (78, 64, 56) in the port against (99, 75, 55). The left lamp head's halo is unchanged by it (r 6 (84, 84,
+        103) against the PS2's (108, 95, 102)), so that gap stays open here.
       - The same matched frame shows the player's Jetta from behind: PCSX2's paint reads brighter and redder (boot
         lid (50, 44, 43) vs the port's (35, 32, 32); rear panel (47, 21, 21) vs (29, 15, 15)) with its camera a little
         closer. Not a fair paint check yet: the port loaded the stock `vp_jetta_03`, while the state's car may carry

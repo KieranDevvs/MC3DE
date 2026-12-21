@@ -184,6 +184,26 @@ pub struct Placement {
     pub alpha: f32,
 }
 
+/// FUN_003CA188(marker, racer): the look the marker draw FUN_003CB6E8 (0x3CBBB0) gives a checkpoint each frame,
+/// stored at marker +0x68 (+0x64 = DAT_007141B0[look]). A part fading out (state 1) keeps its look; else the last
+/// checkpoint (marker +0xB4, the record itself, against the last record) is `finalcp` (2) when the racer's laps
+/// remaining (block +0x14) are below 2, else `finallapcp` (3); unordered races (types 4..6) use `unorderedcp` (4);
+/// otherwise the look is kept for types 20 (paint) and 1 (the cruise) and is `cp` (0) for the rest, and then the
+/// racer's current checkpoint (block +0x30, as FUN_003CA138) becomes `activecp` (1).
+pub fn pick_look(look: usize, state: u8, race_type: usize, last: bool, laps_left: i32, current: bool) -> usize {
+    if state == 1 {
+        return look;
+    }
+    if race_type != 20 && last {
+        return if laps_left < 2 { 2 } else { 3 };
+    }
+    if (4..=6).contains(&race_type) {
+        return 4;
+    }
+    let look = if race_type == 20 || race_type == 1 { look } else { 0 };
+    if current { 1 } else { look }
+}
+
 /// The distance fade f: 1 within 255 m, linear to 0 at 275 m (d² 65025..75625).
 pub fn distance_fade(d2: f32) -> f32 {
     if 75625.0 < d2 {
@@ -219,6 +239,22 @@ pub fn place(style: &Style, pos: Vec3, height: f32, camera: Vec3, alpha: f32) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn look_follows_fun_003ca188() {
+        // An ordered race: the current checkpoint is `activecp`, the others `cp`, the last `finalcp` on the final lap
+        // and `finallapcp` before it; a part fading out keeps its look.
+        assert_eq!(pick_look(0, 0, 7, false, 1, true), 1);
+        assert_eq!(pick_look(1, 0, 7, false, 1, false), 0);
+        assert_eq!(pick_look(1, 1, 7, false, 1, false), 1);
+        assert_eq!(pick_look(0, 2, 7, true, 1, true), 2);
+        assert_eq!(pick_look(0, 2, 7, true, 2, true), 3);
+        // Unordered races use `unorderedcp`; paint and the cruise keep their look unless current.
+        assert_eq!(pick_look(0, 0, 4, false, 1, true), 4);
+        assert_eq!(pick_look(8, 0, 20, true, 1, false), 8);
+        assert_eq!(pick_look(10, 0, 1, false, 1, false), 10);
+        assert_eq!(pick_look(10, 0, 1, false, 1, true), 1);
+    }
 
     #[test]
     fn parts_fade_out_and_in() {
