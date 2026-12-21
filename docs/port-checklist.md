@@ -1932,6 +1932,15 @@ values below are interim placeholders that keep the engine runnable; each must b
       ± 0.53 m) and the port's soft glow is too large while its frame glow is too weak, or the program-21 reading is
       off by 4 for some passes. Next: compare the PS2 frame with its frame-buffer glow phases (glow.md "Pass
       chain"), e.g. the alpha the lamp writes and the blurred layers, against the port's `fbglow` around the lamp.
+      Checked the same day (delegated, from the software-renderer GS dump and EE memory): the frame-buffer glow cannot
+      make the halo. Its tune (glow object 0x1224610, block +0xE0): `m_minLevels` 0.212 (threshold 54), `m_useFbAlpha`
+      1, `m_horizAlpha` 0.135, 19 taps over ±9 texels of the 128 × 128 buffer (±36 px across on screen), gain about
+      1.09 per pass; the frame alpha around the lamp is 0..10, so the lamp contributes nothing, and even with its alpha
+      forced to 0x80 a simulation of the chain adds only 12..17 levels at 4 px with a slow fall-off (2..3 at 24 px),
+      against the PS2 halo's 71 / 11 at 4 / 16 px. The blurred layers themselves were overwritten by later uploads.
+      The port's `fbglow` follows the same chain. So the halo is the soft point sprite after all, and the 0.25 × w
+      reading of program 21 is the likelier thing that is off for pass 1 (or for all passes, with the flare's
+      measured quarter then needing another cause).
 - [ ] GU-128 Frame-buffer glow interims (R-15; opened 2026-12-13): the chain FUN_001CD4E8 is drawn as glow.md "Pass
       chain" traces it (`mc3_render::fbglow`, fbglow.wgsl; one view only), with these choices, closed 2026-12-20 with the last two traced (the changed images not compared with the PS2 game):
       - A PCSX2 comparison (tried 2026-12-21 with GU-94's night state `rival_icons.p2s`, sd_midnight_clear): PCSX2's
