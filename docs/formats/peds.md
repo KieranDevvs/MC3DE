@@ -328,6 +328,13 @@ DAT_006194A8.
   √DAT_006D9100 = 30 m (900, set at 0x461F78) at player 0's car and mask 0x0E (bit 1 the active records +0x40, bit 2 the inactive +0x50, bit
   3 the state-3 table; not bit 0, the static table +0x34), keeping the first 20 type-4 objects (vt+0x0C FUN_005C2B98:
   the prop instances) whose position +0x34 lies within 30 m.
+- **Query order** (FUN_004E68E8 / FUN_004E6A40 / FUN_004E6608; ported, `peds::table_order`, GU-118): the 50 m grid
+  cells of the box centre ± 30 (+0x78, no margin), rows of z outer, x inner; in each cell the active list A, the
+  inactive list, the state-3 table and the active list B (empty outside the step), each newest first (every link is
+  at the head). An object's cell is that of its bound centre +0x2C through its matrix (FUN_004E0980). Props enter
+  inactive at their cell's head through the reset FUN_00388318; an activation goes to list B and, at the step's end
+  (FUN_004E7218, the active records in activation order), to A's head, a deferred sleep to the inactive list's head;
+  an active record whose cell changed is re-linked at its new cell's head (FUN_004E4840).
 - **Members** (FUN_00468ED0): the object grid's 3 × 3 cells round the walker; each member less than 3 m above it with
   gap = distance² − (0.5 + radius)² (vt+0x18) below the best so far (from FLT_MAX) and in the path (FUN_00469198 with
   its radius) is the blocker. Velocities (vt+0x10): cars and traffic their body's +0x40 (0x51B848, 0x22AB50), train

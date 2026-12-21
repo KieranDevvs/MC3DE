@@ -2800,8 +2800,28 @@ values below are interim placeholders that keep the engine runnable; each must b
         found polygon's kind (3 a fence, 4 an alcove), and FUN_004601E8 then reacts by it; a refusal sets 8, so
         +0xC4 is 3 exactly while an accepted fence reaction runs, as the port's flag.) the walker's avoidance FUN_004683F0
         is ported (`Peds::avoid`, peds.md "Avoidance") (resolved 2026-12-13: only for the active list's update window,
-        +0x19A, peds.md "Update slices", with the list's append / swap-remove order) with these interims: the obstacle table takes the props in the
-        engine's index order (the game keeps the level query's cell-and-list order, FUN_004E6608); a member's "lower
+        +0x19A, peds.md "Update slices", with the list's append / swap-remove order) with these interims: (resolved 2026-12-21: the obstacle table's
+        order, `peds::table_order`. FUN_00464E78 sets the query sphere (+0x6C.. player 0's car, +0x78 = 30, no margin,
+        mask +0x68 = 0x0E) and FUN_004E68E8 / FUN_004E6A40 walk the grid cells of the box ± 30, z (+0x10A) outer and x
+        (+0x108) inner, clamped; FUN_004E6608 runs each cell record (level +0xE8, 10 bytes, index ix · (nz + 1) + iz + 4,
+        FUN_004E07F8) as active list A ([0], bit 1), inactive ([1], bit 2), static ([4], bit 0, not in the mask),
+        state-3 ([2], bit 3, empty in play) and active list B ([3], bit 1). Every link is at the list's head
+        (FUN_004E29B0, FUN_004E2E20, FUN_004E24D8), so a cell runs newest first. An object's cell is its bound centre
+        +0x2C through the instance matrix (FUN_004E0980 → FUN_0046BCD0, radius +0x38; the instance +0x34 and 0 without a
+        bound), 50 m cells from floor(min / 50) · 50, so `props::level_cell` is the global floor. The props enter
+        inactive through the reset FUN_00388318 (vt+0x88 FUN_004E39C8 when not yet listed; else vt+0x54 FUN_004E6C88 →
+        vt+0xEC FUN_004E6CE0 for an active one, then vt+0x28 FUN_004E4A18 → FUN_004E48A0, re-linked only when its cell
+        changed); an activation in the step (+9, vt+0x40 FUN_004E9530) goes to list B; the step's end vt+0x44
+        FUN_004E7218 runs the active records in the array +0x98's order (vt+0x38 / vt+0x3C FUN_004E4B28 / FUN_004E4B58):
+        a deferred sleep (+0x13) to inactive at its cell's head, a list-B record to A's head (FUN_004E27C0 +
+        FUN_004E29B0), then FUN_004E4840 re-links one whose cell changed. Ported as each body's cell and link count
+        (`Props::settle` after the contact callbacks and after the 60 settle steps). Remaining guesses: the load's links
+        follow the export's body order and the reset's the port's body order (the library list +8 / FUN_00393DF0 order
+        not compared); the array +0x98's swap-removal and its other members (the cars) are not modelled, so the step's
+        end runs the props in activation order; the cell point is the archetype's `offset` (bound +0x2C only when flag
+        +7 is set, `PropPhysics`; otherwise the origin) without the radius +0x38; break parts enter list B in the order
+        made and a window's hand-back links it inactive at the step's end (their level calls not traced); the ped update
+        FUN_00465060 is taken to run outside the world step, so list B is empty.) A member's "lower
         address" test (member ≤ own + 4, which skips the facing test for moving members) compares pedestrians by pool
         instance (exact since 2026-12-21) and counts the cars, traffic and trains as higher (their heap and pool
         addresses not modelled); a broken

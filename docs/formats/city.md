@@ -1118,7 +1118,11 @@ post callback FUN_003911F0 driven by the type's +0x5C part object, and no third;
   (the garage doors; vtable 0x62D290, no vt+0x68..+0x70, vt+0x24 / vt+0x28 return 0) through vt+0x5C FUN_00390A08 →
   level vt+0x84 FUN_004E3918 (state 0, static), so it is never activated. Level vtable 0x6274B8 (object at
   DAT_00619EEC, built by FUN_002BFDE0 in FUN_002C25C4): vt+0x20 FUN_004E2288 remove (state 6), vt+0x28
-  FUN_004E4A18 reset, vt+0x84 / vt+0x88 add static / inactive.
+  FUN_004E4A18 reset (re-lists a record whose cell changed), vt+0x84 / vt+0x88 add static / inactive, vt+0x38 /
+  vt+0x3C FUN_004E4B28 / FUN_004E4B58 the active records in the array +0x98's order (appended at each activation,
+  a freed record's place taken by the last), vt+0x40 FUN_004E9530 / vt+0x44 FUN_004E7218 the step's start and end,
+  vt+0x54 FUN_004E6C88 deactivate (vt+0xEC). Each grid cell (level +0xE8, 10 bytes) heads five lists, each linked at
+  the head (newest first); the order a query meets them is peds.md "Avoidance" (GU-118).
 - FUN_003889D0 (after a hit): for prop types with +0x4D (the class) in 9 – 12 or 23 – 26 that are active, the
   instance breaks into its parts (see "Break parts" below); types with +0x4C set play the break
   effects past the speed at (type +0x38 / +0x48) +0x0C. Finally a kind-3 archetype with +0x92 == 1 sets state 2

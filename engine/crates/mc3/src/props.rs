@@ -24,6 +24,24 @@ use rapier3d::prelude::*;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// The level's links at a cell list's head (FUN_004E2E20 inactive, FUN_004E29B0 active; every list is doubly linked
+/// and takes a new record in front, so a cell's list runs newest first), counted over every prop set: the city's and
+/// the race's bodies are in the one level (DAT_00619EEC), the race props added later. Only the order matters, so one
+/// process-wide count serves every set.
+static LEVEL_LINKS: AtomicU64 = AtomicU64::new(1);
+
+fn level_link() -> u64 {
+    LEVEL_LINKS.fetch_add(1, Ordering::Relaxed)
+}
+
+/// The level grid's cell (z row, x column) of a point: 50 m cells (FUN_002C25C4 → FUN_004E1188(50, the city's box
+/// ± 50), origin floor(min / 50) · 50), so the cell index FUN_004E07F8 takes is this less the grid's first cell; its
+/// clamp (within the radius of the grid's edge) and cell 3 (farther out) never apply to a prop of the city's box.
+pub fn level_cell(p: Vec3) -> (i32, i32) {
+    ((p.z / 50.0).floor() as i32, (p.x / 50.0).floor() as i32)
+}
 
 #[derive(Deserialize)]
 struct File {
@@ -308,6 +326,16 @@ struct Body {
     stamp: f32,
     /// The type has a breakable window (+0x60, `type_frame`): the activation shatters it (`breakwin`).
     window: bool,
+    /// The level cell its record is listed in (`level_cell` of the bound centre, FUN_004E0980) and the count of its
+    /// last link at that list's head (`level_link`): its place in the level query's order (`peds::TableProp`).
+    cell: (i32, i32),
+    link: u64,
+    /// The count at its last activation: the active records' iteration (vt+0x38 / vt+0x3C FUN_004E4B28 /
+    /// FUN_004E4B58) runs the array +0x98 in activation order (`settle`).
+    since: u64,
+    /// Changed list within the step (an activation into list B, a deactivation deferred by +0x13): linked again at
+    /// the step's end (`settle`).
+    unsettled: bool,
 }
 
 impl Body {
@@ -989,6 +1017,7 @@ impl Props {
                 .map(|(j, p)| (p.clone(), by_part.remove(&(b.class, b.index, j)).unwrap_or_default()))
                 .collect();
             hidden.extend(parts.iter().flat_map(|(_, i)| i.iter().copied()));
+            let level_static = matches!(b.class, 5 | 6 | 19 | 20) || b.stays;
             bodies.push(Body {
                 handle,
                 key: (b.class, b.index),
@@ -1011,7 +1040,7 @@ impl Props {
                 parts,
                 broken: false,
                 part: false,
-                level_static: matches!(b.class, 5 | 6 | 19 | 20) || b.stays,
+                level_static,
                 // The logo spins from the start (FUN_003980C0), so it is drawn at its body.
                 logo: b.logo,
                 near_check: matches!(b.kind.unwrap_or(b.class), 9..=13 | 23..=26) && !arch.type_frame,
@@ -1019,6 +1048,12 @@ impl Props {
                 fx_sound: arch.sounds.iter().find(|s| s.slot == 3).cloned(),
                 stamp: 0.0,
                 window: arch.type_frame,
+                // Each prop enters the level inactive at the head of its cell's list (FUN_00388318 → vt+0x88
+                // FUN_004E39C8 → FUN_004E2E20), here in the file's order (GU-118); the static table is not queried.
+                cell: level_cell(placement.transform_point3(Vec3::from(arch.offset))),
+                link: if level_static { 0 } else { level_link() },
+                since: 0,
+                unsettled: false,
             });
             if b.logo.is_some() {
                 bodies.last_mut().unwrap().moved = true;
@@ -1086,6 +1121,8 @@ impl Props {
             b.active = false;
             b.moved = false;
             b.sleep = None;
+            // Linked inactive with the step's other changes (`settle`; GU-118: the hand-back's level calls not traced).
+            b.unsettled = true;
         }
     }
 
@@ -1128,6 +1165,18 @@ impl Props {
                 body.set_angvel(Vec3::ZERO, false);
             }
             set_groups(world, b.handle, inactive_groups());
+            // The level (FUN_00388318, the instance already at its placement): a body out of the level is added at its
+            // cell's head (vt+0x88); an active one goes inactive there (vt+0x54 FUN_004E6C88 → vt+0xEC FUN_004E6CE0,
+            // outside the step); an inactive one is re-listed (vt+0x28 FUN_004E4A18 → FUN_004E48A0) only when its
+            // cell changed.
+            if let Some(arch) = self.archetypes.get(b.ty) {
+                let cell = level_cell(placement.transform_point3(Vec3::from(arch.offset)));
+                if b.broken || b.active || b.unsettled || cell != b.cell {
+                    b.link = level_link();
+                }
+                b.cell = cell;
+            }
+            b.unsettled = false;
             b.parts = b.all_parts.clone();
             self.hidden.extend(b.parts.iter().flat_map(|(_, i)| i.iter().copied()));
             b.broken = false;
@@ -1166,8 +1215,9 @@ impl Props {
     /// The pedestrians' obstacles by body index (peds.rs `Peds::update`; GU-118): the type-4 objects the level's
     /// query FUN_00464E78 can return (mask 0x0E: the active, inactive and state-3 tables, not the static one), each
     /// at its instance position (+0x34, the body's origin) with the walker avoidance's size, the bound box's larger x
-    /// / z extent (FUN_00468D60: (+4 → archetype) +0x0C → bound +0x08..+0x1C). None for a broken or level-static body.
-    pub fn ped_obstacles(&self, world: &World) -> Vec<Option<(Vec3, f32)>> {
+    /// / z extent (FUN_00468D60: (+4 → archetype) +0x0C → bound +0x08..+0x1C), and its place in the query's order
+    /// (its cell, list and link). None for a broken or level-static body.
+    pub fn ped_obstacles(&self, world: &World) -> Vec<Option<crate::peds::TableProp>> {
         self.bodies
             .iter()
             .map(|b| {
@@ -1176,9 +1226,46 @@ impl Props {
                 }
                 let a = self.archetypes.get(b.ty)?;
                 let size = (a.bound_max[0] - a.bound_min[0]).max(a.bound_max[2] - a.bound_min[2]);
-                Some((world.physics.bodies.get(b.handle)?.translation(), size))
+                let at = world.physics.bodies.get(b.handle)?.translation();
+                Some(crate::peds::TableProp { at, size, cell: b.cell, active: b.active, link: b.link })
             })
             .collect()
+    }
+
+    /// The level cell of body `i` now: FUN_004E0980 lists an object by its bound's centre +0x2C through the instance
+    /// matrix (FUN_0046BCD0). The archetype keeps +0x2C only when the bound's flag +7 is set (`PropPhysics`), else the
+    /// origin (GU-118).
+    fn cell_now(&self, i: usize, world: &World) -> Option<(i32, i32)> {
+        let b = self.bodies.get(i)?;
+        let offset = Vec3::from(self.archetypes.get(b.ty)?.offset);
+        let body = world.physics.bodies.get(b.handle)?;
+        Some(level_cell(*body.rotation() * offset + body.translation()))
+    }
+
+    /// The end of the level's step (vt+0x44 FUN_004E7218, after the contact callbacks): level +9 cleared, then for
+    /// each active record in the iteration's order (the array +0x98, appended at each activation): a deferred
+    /// deactivation (+0x13) goes inactive at the head of its cell's list (vt+0xEC FUN_004E6CE0 → FUN_004E2E20); a
+    /// record in list B (state 5, activated in the step) moves to list A's head (FUN_004E27C0, FUN_004E29B0); then an
+    /// active record whose cell changed is re-linked at its new cell's head (FUN_004E4840 → FUN_004E28B8,
+    /// FUN_004E29B0). Over every prop set at once, as the level holds them in one array. The array's swap-removal
+    /// (FUN_004E4B58: a freed record's place takes the last entry) and its other members (the cars) are not modelled:
+    /// the order here is the activations' (GU-118).
+    pub fn settle(sets: &mut [&mut Props], world: &World) {
+        let mut order: Vec<(u64, usize, usize)> = Vec::new();
+        for (s, p) in sets.iter().enumerate() {
+            order.extend(p.bodies.iter().enumerate().filter(|(_, b)| !b.broken && (b.active || b.unsettled)).map(|(i, b)| (b.since, s, i)));
+        }
+        order.sort_unstable();
+        for (_, s, i) in order {
+            let p = &mut *sets[s];
+            let Some(cell) = p.cell_now(i, world) else { continue };
+            let b = &mut p.bodies[i];
+            if b.unsettled || cell != b.cell {
+                b.link = level_link();
+                b.cell = cell;
+            }
+            b.unsettled = false;
+        }
     }
 
     /// Removes the bodies (and their colliders) from `world`.
@@ -1270,6 +1357,8 @@ impl Props {
                     b.active = false;
                     b.sleep = None;
                     b.held = None;
+                    // Deferred (+0x13) to the step's end, where vt+0xEC links it inactive (`settle`).
+                    b.unsettled = true;
                 }
             }
             if let Some(d) = arch.damping.as_ref().filter(|_| awake) {
@@ -1337,6 +1426,9 @@ impl Props {
         let Some(body) = world.physics.bodies.get(b.handle) else { return };
         b.moved = true;
         b.active = true;
+        // Into the active list B within the step (FUN_004E29B0 with level +9 set), moved to list A at its end.
+        b.since = level_link();
+        b.unsettled = true;
         // An R* logo's vt+0x74 FUN_00397EC8 collects it before the base activation FUN_00388FB0, on every
         // activation: a logo its sleep object put back (state 2) and hit again plays the effect, the sound and the
         // splash again, while FUN_004C9468 leaves a set bit (and its statistics) alone (`KnowledgeBase::collect`).
@@ -1644,6 +1736,11 @@ impl Props {
                     fx_sound: None,
                     stamp: 0.0,
                     window: false,
+                    // A part enters the level active in the step (list B), linked at its end in the order made.
+                    cell: level_cell(placement.transform_point3(Vec3::from(arch.offset))),
+                    link: 0,
+                    since: level_link(),
+                    unsettled: true,
                 });
             }
             world.physics.remove_body(b.handle);
@@ -1718,6 +1815,39 @@ mod tests {
         assert_eq!(t, Vec3::new(5.0, 2.0, -3.0));
         // Local +X maps to the first row, (0, 0, -1).
         assert!((r * Vec3::X - Vec3::new(0.0, 0.0, -1.0)).length() < 1e-5);
+    }
+
+    #[test]
+    fn the_level_lists_props_by_cell_then_active_then_newest() {
+        let mut world = World::flat();
+        let corners: Vec<serde_json::Value> = crate::explosion::BOX_CORNERS.iter().map(|c| serde_json::json!([c[0], c[1] + 0.5, c[2]])).collect();
+        let at = |x: f32| serde_json::json!({"archetype":0,"class":9,"index":x as u32,"matrix":[1,0,0,0,0,1,0,0,0,0,1,0,x,0,0,1]});
+        let json = serde_json::json!({"archetypes":[{"name":"crate","kind":1,"mass":50,"inertia":[4,4,4],
+            "shapes":[{"type":2,"matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],"vertices":corners}]}],
+            "bodies":[at(10.0), at(20.0), at(60.0)]});
+        let mut props = Props::from_json(json, &mut world, &Scene::default()).unwrap();
+        let order = |props: &Props, world: &World| crate::peds::table_order(&props.ped_obstacles(world), Vec3::new(32.0, 0.0, 0.0));
+        // Loaded in file order, each at its cell's head: cell (0, 0) newest first, then cell (0, 1).
+        assert_eq!(props.bodies.iter().map(|b| b.cell).collect::<Vec<_>>(), [(0, 0), (0, 0), (0, 1)]);
+        assert_eq!(order(&props, &world), [1, 0, 2]);
+        // Two activations in one step: list A at the step's end in activation order, so the later one is in front.
+        props.activate_body(1, &mut world, &[Vec3::ZERO], Vec3::ZERO, None, None);
+        props.activate_body(0, &mut world, &[Vec3::ZERO], Vec3::ZERO, None, None);
+        Props::settle(&mut [&mut props], &world);
+        assert_eq!(order(&props, &world), [0, 1, 2]);
+        // An active body moved to the next cell is re-listed there, still ahead of the inactive one.
+        let h = props.bodies[0].handle;
+        world.physics.bodies.get_mut(h).unwrap().set_translation(Vec3::new(55.0, 0.0, 0.0), false);
+        Props::settle(&mut [&mut props], &world);
+        assert_eq!(props.bodies[0].cell, (0, 1));
+        assert_eq!(order(&props, &world), [1, 0, 2]);
+        // The reset lists the active ones inactive at their placements' heads (the later reset in front) and leaves
+        // an unmoved inactive one where it was.
+        let link = props.bodies[2].link;
+        props.reset_all(&mut world);
+        assert_eq!(props.bodies[2].link, link);
+        assert_eq!(order(&props, &world), [1, 0, 2]);
+        assert!(props.bodies[1].link > props.bodies[0].link && props.bodies[0].link > link);
     }
 
     #[test]

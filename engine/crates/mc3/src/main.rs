@@ -7387,6 +7387,9 @@ impl Game {
             for car in self.car.iter_mut().chain(self.opponents.iter_mut().filter(|o| !o.cop).map(|o| &mut o.car)).take(n) {
                 car.update(world, Controls::default(), PHYSICS_DT);
             }
+            // Each world step's end re-lists the moved active props (vt+0x44 FUN_004E7218).
+            let mut sets: Vec<&mut props::Props> = [&mut self.props, &mut self.race_props].into_iter().flatten().collect();
+            props::Props::settle(&mut sets, world);
         }
         self.prev_pose = None;
         self.accumulator = 0.0;
@@ -8578,8 +8581,9 @@ impl Game {
             if let Some(tr) = &self.trains {
                 objects.extend(tr.grid_objects().into_iter().map(|(t, v)| (t.position, t.radius, v)));
             }
-            // The level's prop objects for the walkers' obstacle table: the city's, then the race's.
-            let mut props: Vec<Option<(Vec3, f32)>> = Vec::new();
+            // The level's prop objects for the walkers' obstacle table: the city's, then the race's, each with its
+            // place in the level query's order (`peds::table_order`).
+            let mut props: Vec<Option<peds::TableProp>> = Vec::new();
             if let Some(w) = &self.world {
                 for set in [&self.props, &self.race_props].into_iter().flatten() {
                     props.extend(set.ped_obstacles(w));
@@ -9907,6 +9911,9 @@ impl Game {
                     p.hand_back(world);
                 }
             }
+            // The level step's end (vt+0x44 FUN_004E7218): the step's list changes linked, the moved records re-listed.
+            let mut sets: Vec<&mut props::Props> = [&mut self.props, &mut self.race_props].into_iter().flatten().collect();
+            props::Props::settle(&mut sets, world);
             let ghosted = std::mem::take(hooks.ghosted.get_mut().unwrap());
             self.impacts.extend(car.impacts(world, v_before));
             // The racers' cars for the wipeout branch (archetype type flags 8: the player's set-up 0x50C06C; 4: the
