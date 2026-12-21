@@ -2846,6 +2846,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       weight. The glow adds about 1.9× more in PCSX2, consistent with a brighter icon before the glow (a larger S,
       the rig question above) rather than a different glow; to separate the two, read the port's icon pixel before
       the glow pass, and PCSX2's with the glow off if its GS dump or a frame before 0x511C18 can be had.
+      Port without the glow (`effects_quality` 0, same placement): the icon was partly behind a racer that had moved
+      on, its blue pixels median (65, 64, 145), so the port's own draw is already above the (24, 37, 123) bound. PCSX2's
+      hue rules out the icon colour scaled and clipped: (0.195, 0.297, 1) · x clipped at 255 with R 116 needs G ≈ 177,
+      not 131, so something paler than `m_iconColor1` is added to the icon in PCSX2 too. Next: a still placement (racers
+      held, or the shot right after `tp-racer`), the port's icon colour read in the shader against the bound, and
+      the source of the pale component (the glow's `m_minLevels` subtraction and `m_addSmooth`, or fog).
 - [x] GU-95 The career's dynamic difficulty at the race set-up (`difficulty::career_preset`, G-04; opened
       2026-12-08): the checkpoint mediator's vt+0x34 FUN_003F6D60 sets the current race record's difficulty
       (+0x10 / +0x14 ratio through FUN_003F65B8, once, +0x07) and FUN_003F68F8 writes the throttle scale +0x3C
