@@ -648,6 +648,83 @@ as a sprite FUN_0052AFB0(0, 0, 64, 64, 0, 0, 256, 256) with RGBAQ 0x80FFFFFF hal
 × 127 / 128 in RGB. Ported (`CarDefinition.ChromeSetup`, `extras.mc3.texgen`, the engine's flags bits 10 / 11 and
 `Renderer::draw_env_map`'s second pass).
 
+## `skinned_fresnel` (program 9) and the rider shader classes (traced 2026-12-21, F-19)
+
+**Program 9's skinned entry** (MSCAL 8 → 0x4F, loop 0x75..0xBB; the riders' chains) never tests mem 34.x and never
+reads the stored UVs (+44). Per vertex: the position (+86, × the header scale) through three bones, w0 = +128.x / 128
+on the +86.w bone, w1 = +128.y / 128 on the +128.z bone, w2 = 1 − w0 − w1 on the +128.w bone (as program 1); the
+normal (+2 bytes) through the +86.w bone's rotation only (the upper ops read the rows loaded at 0x80..0x82 before the
+0x87..0x89 loads land), n = that / 128; S = Σ_k max(0, n · mem 24+k) · mem 28+k + mem 31, min(S, 1) (`miniw`) ×
+(1, 1, 1, 1) (vf19); n_c = the clip matrix mem 20..22 · n (x, y, w); F = min(max((n_c.w + 1) · mem 53.w, mem 53.y),
+mem 53.z) (`addz.w`, `mulw.w`, `maxy.w`, `miniz.w`); colour ftoi0((1, 1, 1, F) × mem 42 × min(S, 1)); (u, v) = mem
+53.x · clip.xy (before the divide) + n_c.xy through the texture matrix mem 16..18, × Q. So every program-9 pass is
+reflection-mapped and rig-lit whatever its `lighting` and `texgen` lines say. The pass section 0x1FD.. clips and
+kicks once (0x35E). The unskinned entry 0x06 → 0xBF.. (mem 34 bits 0x30: 0xD0..0x107, the texgen with I = 0.2 and the
++128 colour bytes / 255 × mem 42) is not used by the riders.
+
+**The rider shader classes.** Each rider shader instance (`rider.ppf`, RiderModel) carries its class id at +4 (low 7
+bits), its first layer at +0x08 (state stream; texture array +0x10, count byte +0x20; LOD byte +0x0D) and its second
+at +0x24 (→ layer: state stream +0, texture array +8, count byte +0x18, LOD byte +5; as the cars'). Every rider layer's
+LOD byte is 3, so both passes always draw (FUN_002B26E8 draws a layer when the LOD ≤ its byte). The class's vt+0x1C
+sets the id; the classes (vtables 0x62EDF0..0x62F108) and their draws (vt+0x28), each called per batch before the
+batch's passes (FUN_002B26E8 walks the layers and draws the batch for each):
+
+| Id | Template | Draw | mem 53 (FUN_003B5FF0) | Pass-2 basecolor override (FUN_003BF330 finds the stream's state 8) |
+|---|---|---|---|---|
+| 0x31 | `rider_skin` | FUN_003BF3D0 | (0, 0, 0.8, 0.7) | record +0x10..+0x1C (rgb × 255, alpha ((a · 255) & 0xFF + 1) >> 1) |
+| 0x32 | `rider_leathers` | FUN_003BF728 | (0.2, 0, 1, 1) | record +0x20..+0x2C |
+| 0x33 | `rider_cloth` | FUN_003BFB28 | (0, 0, record +0x4C, 1) | record +0x40..+0x48 with alpha 0x80, but the pass has no state 8, so none |
+| 0x34 | `rider_visor_astronaut`, `_mirrored` | FUN_003C0128 | (0.8, 0.5, 0.9, 2) | none; GS colour DAT_70000080 = record +0x70..+0x7C (alpha halved) |
+| 0x35 | `rider_visor_normal` | FUN_003C0350 | (0.8, 0.8, 1, 1.3) | none; GS colour = record +0x70..+0x7C |
+| 0x36 | `rider_chrome` | FUN_003C0578 | (0.8, 1, 1, 1) (FUN_003B6088) | none; GS colour = the car's body chrome colour (car +0x1300, `ChromeColor`) rgb with alpha 0x80; the rig ambient raised to amb + (1 − amb) · its alpha for the draw |
+| 0x37 | `rider_helmet_shiny` | FUN_003C0800 | (0.8, 0.275, 0.725, 1) | none |
+| 0x38 | `rider_vinyl_jacket` | FUN_003BF930 | (0, 0, 1, 1) | record +0x60..+0x6C |
+| 0x39 | `rider_hair` | FUN_003BF5C8 | (0, 0, 0.8, 0.7) | none (the instance's own %2..%4) |
+| 0x3B | `rider_cloth_detailmap` | FUN_003BFF50 → FUN_003BFE70 | none | (255, 255, 255, ((p · 255) & 0xFF + 1) >> 1), p = record +0x98 when byte +0xB0 is set, else 0; the second layer's texture = `fx_rider_detailmap_<record +0x9C>` (the constructor FUN_003BFD80 looks up `fx_rider_detailmap_%d`, 0..2) |
+| 0x3C | (no shipped rider instance) | FUN_003C0040 | none | as 0x3B from record +0xA8 / +0xAC / byte +0xB1 |
+
+`rider_helmet_matte` and `rider_reflective` are the base class (id 1, draw FUN_002B26E8 alone): no mem 53 of their own,
+so a program-9 pass of theirs takes the mem 53 the batch drawn before it uploaded (every shipped `helmet_matte` batch
+follows a `leathers`, `skin` or `cloth` batch in the table: riders 24 / 25 after leathers, 33 / 35 after skin, 34
+after cloth). The record is the rider's 0xC0-byte `decal.pck` record (root +0x40, index the profile +0x1214), copied
+by the rider draw FUN_002E97A8 to DAT_006D4C70.. (+0x10 → DAT_006D4C70, …); with DAT_00616264 set it reads a 0xF0-byte
+table (DAT_0061625C) instead, not traced. Each program-9 class draw first calls FUN_003B5F50(lod, the layer's
+texture-matrix record, layer +0x14): it sets the record's `scales` and `scalet` parameters (+4, +0xC; their +0x10 value,
+type byte +0x14 = 0) to lod · (0.35 + 0.65 · (fov − 25) / 40), fov the view's angle DAT_0070E50C +0x19C in degrees, and
+rebuilds the matrix (FUN_002AF178) with the template's slides (0.5): the reflection's scale follows the field of view
+(1 × lod at 65°). The lods: `skin` record +0x58, `leathers` +0x54, `vinyl_jacket` +0xB4, `cloth` +0x5C (FUN_002E97A8
+copies them to DAT_00618990 / 94 / 9C / B8), `hair` 1.2, `helmet_shiny` and `visor_normal` 1; `rider_chrome` and
+`visor_astronaut` / `_mirrored` call it with 1 on their first layer (instance +0x1C). The base class makes no call, so
+its passes keep the templates' constant `scales 0.5`. `cloth_detailmap` (FUN_003BFE70) writes its second layer's
+`scales` / `scalet` from record +0x90 / +0x94 (no slides: about the centre) and binds the instance's detail texture
+record +0x9C (an int, an index into instance +0x34; every shipped one 0, `fx_rider_detailmap_0`). The shared textures are registered by name by the library constructor FUN_003B5700
+(FUN_002B66A0(`fx_rider_skin_specular`, …): `texture/fx_rider_skin_specular.tex`, `_hair_specular`, `_vinyl_dot`,
+`_detailmap_0..2`).
+
+The second layers' textures (each instance, every shipped rider): `skin` `fx_rider_skin_specular` (some
+`__specular__` or `fx_rider_vinyl_dot`), `cloth` and `vinyl_jacket` `fx_rider_skin_specular`, `hair`
+`fx_rider_hair_specular`, `leathers` `fx_rider_vinyl_dot`, `helmet_shiny` and `visor_normal` `__envmap__`,
+`helmet_matte` `__specular__`, `cloth_detailmap` `fx_rider_detailmap_0`. `rider_chrome` and `visor_astronaut` bind
+`__envmap__` as their only texture, `visor_mirrored` a slot texture.
+
+The compiled streams (state id byte, low 6 bits; a set top bit pair means a 4-byte value, else 1 byte; 0xFF ends):
+1 lighting, 9 the colour mask (0x0F rgba, 0x07 rgb), 3 the GS ALPHA word (0x0A: Cs, overwrite; 0x44: (Cs − Cd)·As +
+Cd; 0x58: Cs·Ad + Cd; 0x68 with FIX 0x7F: Cs·127/128 + Cd; 0x49: Cd·As + Cd), 8 the basecolor as RGBA bytes with the
+alpha already halved (template 255 → 0x80, 64 → 0x20), 0 the cull, 4 / 5 the texture source and alpha test. Pass 2
+blends: `skin`, `cloth`, `helmet_shiny`, `helmet_matte`, `visor_normal` 0x44; `leathers`, `vinyl_jacket` 0x58;
+`hair` 0x68 rgb only; `cloth_detailmap` 0x49 rgb only (program 1, the model UVs at `scales` %2 / %3).
+
+**Port (2026-12-21).** RiderModel reads each instance's class, both passes' state 8 and state 3 and the second layer's
+texture; RiderGltf writes them as `extras.mc3` `riderClass`, `prevClass` (the class of the batch before the material's
+first, for the base class's inherited mem 53), `base1` / `base2`, `blend1` / `blend2`, `secondSlot` and `second` (the
+shared `fx_rider_*` texture embedded from `texture/<name>.tex`, or a slot texture; nothing for `__envmap__` /
+`__specular__`). The engine (`mc3_render::rider::shade`) resolves each class draw from the rider record
+(`packclip::read_rider_record`) and the car's body chrome colour, and scene.wgsl folds both passes into one fragment
+(flags bit 27, `rider_fold`): the CPU skinning writes min(S, 1) (`rider_chrome`'s ambient lifted), the material holds
+pass 1's mem 42, mem 53, pass 2's mem 42 and the scale (× the view's field-of-view factor, `Frame::fov`). Each material
+draws in the opaque pass when its first pass overwrites, `visor_normal` in the translucent pass with both blends
+composited. Cutscene actors (the pedestrian draw FUN_00460350) still draw the first pass alone (GU-174).
+
 ## `distort_dc` (program 16, `distort.shadert`: Stealth's cloaked car body; traced 2026-12-08)
 
 - The batch entry (0x06 → 0x27) runs the morph stage (0x27..0x58, as program 13), then on mem 34.x bits 0x30 the

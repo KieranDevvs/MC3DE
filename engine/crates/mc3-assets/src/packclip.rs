@@ -188,6 +188,19 @@ pub fn read_cloth(decal: &[u8], rider_ppf: &[u8], record: usize) -> Result<[Clip
     Ok(out)
 }
 
+/// The rider record's floats from +0x10 (`decal.pck` root +0x40 → → list, 0xC0 bytes each; vu1.md "The rider shader
+/// classes"), as the rider draw FUN_002E97A8 copies them for the shader classes: [0..4] skin, [4..8] leathers, [12..16]
+/// cloth, [16..20] the reflection scales, [20..24] vinyl, [24..28] visor, [32..42] the detail map's.
+pub fn read_rider_record(decal: &[u8], record: usize) -> Result<[f32; 44]> {
+    let at = |o: usize| -> Result<usize> { points(decal, o).with_context(|| format!("decal.pck pointer at {o:#x}")) };
+    let rec = at(at(0x80 + 0x40)?)? + 0xC0 * record;
+    let mut out = [0.0; 44];
+    for (k, f) in out.iter_mut().enumerate() {
+        *f = f32::from_bits(u32_at(decal, rec + 0x10 + 4 * k)?);
+    }
+    Ok(out)
+}
+
 /// A `pf05` pack's slots (offset, length): u32 count at +4, entries from +0xC (low 19 bits the 2048-byte sector,
 /// bits 20+ the sector count), clipped to the file.
 fn ppf_slots(d: &[u8]) -> Result<Vec<(usize, usize)>> {

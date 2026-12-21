@@ -15,6 +15,7 @@ struct Camera {
     color_filter: vec4<f32>,     // mcColorFilter RGB 0..1, alpha = GS As/128 (0 = off)
     time: vec4<f32>,             // x = game clock in seconds (DAT_0070E524), y = the PS2 look's mips, z = the view drew
                                  // the environment map (in the map's own pass: z = backdrop scroll, w = intensity)
+    view: vec4<f32>,             // x = the rider reflection scale's field-of-view factor (rider::fov_factor)
     car_rig: array<vec4<f32>, 8>, // the car light rig: 0..2 directions, 3..5 colours, 6 ambient, 7.x = set
     car_dent: array<vec4<f32>, 64>, // 16 cars' 16 damage zone scales (VU mem 792..807 .w), four vec4 per car
     object_rigs: array<vec4<f32>, 512>, // 64 objects' own rigs in car_rig's rows (instance rig k > 0: entry k − 1)
@@ -170,6 +171,15 @@ fn scene_vertex(v: VertexIn) -> VertexOut {
     if ((material.flags & 67108864u) != 0u) {
         out.fresnel = floor(128.0 * clamp((clip_n.w + 1.0) * 1.5, 0.123, 1.0)) / 128.0;
     }
+    // The rider classes (flags bit 27; program 9, vu1.md "`skinned_fresnel`"): the program-9 pass's vertex alpha
+    // ftoi0(F · mem 42.w), F with the class's mem 53 (tint), mem 42.w = glow.y; `cloth_detailmap`'s pass 2 (mode 4) is
+    // program 1's, mem 42.w alone.
+    if ((material.flags & 134217728u) != 0u) {
+        out.fresnel = floor(out.fresnel * material.glow.y) / 128.0;
+        if (u32(material.texgen.y + 0.5) == 4u) {
+            out.fresnel = material.glow.y / 128.0;
+        }
+    }
     // The emissive lights (flags bit 25; program 10 with mem 53 = (0.8, 0.2, 0.8, 1), mem 52.w = 255): ⌊255 · F⌋ / 128.
     if ((material.flags & 33554432u) != 0u) {
         out.fresnel = floor(255.0 * clamp((clip_n.w + 1.0) * 1.0, 0.2, 0.8)) / 128.0;
@@ -221,6 +231,60 @@ fn fogged(in: VertexOut, c: vec4<f32>) -> vec4<f32> {
 
 // Fragment entry points, one per GS render pass (city passes from FUN_00256268; see mc3_assets::Pass).
 // Blending is configured on the pipeline; these choose the alpha test and the alpha output.
+
+// The rider classes' passes in one fragment (flags bit 27; `rider::shade`). Pass 1 (`c1`, `a1`): the texture × pass
+// 1's mem 42 (base_color) × min(S, 1) (the vertex colour), alpha the texture's × mem 42.w, written over the frame
+// (`ps2blend 0 0 As Cs`). Pass 2 (program 9): texture 2 at the texgen × (min(S, 1) × mem 42 (slide, glow.x)), clamped,
+// alpha its texel's × ⌊F · mem 42.w⌋ / 128, blended by texgen.y: 1 normal (0x44), 2 Cs · Ad + Cd (0x58), 3 Cs · 127
+// / 128 + Cd (0x68, rgb only), 4 Cd · As + Cd (0x49, `cloth_detailmap`'s program-1 pass at the model UVs × scale about
+// the centre, rgb only), 5 a normal blend over a normal-blended pass 1 (`visor_normal`, composited); 0 a single
+// program-9 pass, the base at the texgen with alpha × ⌊F · mem 42.w⌋ / 128. The frame alpha is pass 2's As where it
+// writes rgba. Pass 2 needs the view's map when it binds `__envmap__` / `__specular__` (bits 30 / 31).
+fn rider_fold(in: VertexOut, uv: vec2<f32>, c1: vec3<f32>, a1: f32, base_a: f32) -> vec4<f32> {
+    let mode = u32(material.texgen.y + 0.5);
+    if (mode == 0u) {
+        return vec4<f32>(c1, base_a * in.fresnel);
+    }
+    var t2 = gs_sample(layer_tex, uv, in.depth);
+    if (mode == 4u) {
+        t2 = gs_sample(layer_tex, in.uv0 * material.scale + 0.5 - 0.5 * material.scale, in.depth);
+    }
+    if ((material.flags & 1073741824u) != 0u) {
+        if (camera.time.z < 0.5) {
+            return vec4<f32>(c1, a1);
+        }
+        t2 = textureSampleLevel(env_tex, env_sampler, uv, 0.0);
+    }
+    if ((material.flags & 2147483648u) != 0u) {
+        if (camera.time.z < 0.5) {
+            return vec4<f32>(c1, a1);
+        }
+        t2 = textureSampleLevel(specular_tex, env_sampler, uv, 0.0);
+    }
+    let p2 = vec3<f32>(material.slide, material.glow.x);
+    let cp = min(t2.rgb * p2 * in.color.rgb, vec3<f32>(1.0));
+    let ap = t2.a * in.fresnel;
+    switch mode {
+        case 1u: {
+            return vec4<f32>(c1 + (cp - c1) * ap, ap);
+        }
+        case 2u: {
+            return vec4<f32>(c1 + cp * a1, ap);
+        }
+        case 3u: {
+            return vec4<f32>(c1 + cp * (127.0 / 128.0), a1);
+        }
+        case 4u: {
+            return vec4<f32>(c1 + c1 * ap, a1);
+        }
+        default: {
+            let a = clamp(a1, 0.0, 1.0);
+            let b = clamp(ap, 0.0, 1.0);
+            let total = 1.0 - (1.0 - a) * (1.0 - b);
+            return vec4<f32>((c1 * a * (1.0 - b) + cp * b) / max(total, 1e-4), total);
+        }
+    }
+}
 
 @fragment
 fn fs_opaque(in: VertexOut) -> @location(0) vec4<f32> {
@@ -557,7 +621,21 @@ fn shade(in: VertexOut) -> vec4<f32> {
     if ((material.flags & 8192u) != 0u) {
         base_uv = in.uv0 * material.texgen.x - material.texgen.y;
     }
+    // The rider classes' texgen (flags bit 27; program 9): s · (mem 53.x · clip.xy + n_c.xy) + 0.5, s the class's
+    // FUN_003B5F50 scale (× the view's field-of-view factor) or the template's 0.5. Bit 28: a single program-9 pass
+    // draws its base texture there (bit 29: `__envmap__`, when the view drew it).
+    var rider_s = material.texgen.x;
+    if (material.texgen.z > 0.5) {
+        rider_s = rider_s * camera.view.x;
+    }
+    let rider_uv = rider_s * (material.tint.x * in.clip_xy + in.clip_n.xy) + 0.5;
+    if ((material.flags & 268435456u) != 0u) {
+        base_uv = rider_uv;
+    }
     var base_sample = gs_sample(base_tex, base_uv, in.depth);
+    if ((material.flags & 536870912u) != 0u && camera.time.z > 0.5) {
+        base_sample = textureSampleLevel(env_tex, env_sampler, base_uv, 0.0);
+    }
     // The chrome classes' `__envmap__` / `__specular__` (flags bits 10 / 11, R-11), when the view drew the map.
     if ((material.flags & 1024u) != 0u && camera.time.z > 0.5) {
         base_sample = textureSampleLevel(env_tex, env_sampler, base_uv, 0.0);
@@ -586,6 +664,10 @@ fn shade(in: VertexOut) -> vec4<f32> {
         alpha = base.a * in.color.a;
     }
     var rgb = base.rgb * in.color.rgb;
+    if ((material.flags & 134217728u) != 0u) {
+        let fold = rider_fold(in, rider_uv, min(rgb, vec3<f32>(1.0)), alpha, base_sample.a);
+        return vec4<f32>(clamp(fold.rgb, vec3<f32>(0.0), vec3<f32>(1.0)), clamp(fold.a, 0.0, 1.0));
+    }
     // Car parts of the lit programs 1 (its lit branch) and 6–17 (flags bit 3): colour = clamp(rig) × mem 42, mem 42 =
     // the first pass's basecolor × (1 for `texcombine modulate2x`, 128 / 255 otherwise, `decal` included: TEX0 is
     // always MODULATE); tint = (rgb scale, alpha). tint.x < 0 (the texture alone) only in exports before 2026-12-13.

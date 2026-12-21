@@ -21,6 +21,16 @@ public sealed record RiderBone(int Index, string Name, int Parent, Vector3 BindP
 /// <summary>A shader's <c>%0</c> texture: the texture object's slot offset when it is in the slot, and the binding's name.</summary>
 public sealed record RiderTextureRef(int? ObjectOffset, string? Name);
 
+/// <summary>
+/// A rider shader instance's class and compiled passes (vu1.md "`skinned_fresnel` (program 9) and the rider shader
+/// classes"): the class id (instance +4, low 7 bits: 0x31 `rider_skin` … 0x3B `rider_cloth_detailmap`, 1 the base
+/// class), each layer's stored basecolor (state 8 of its stream: RGBA bytes, the alpha already halved; null when the
+/// pass has none) and GS ALPHA word (state 3), and the second layer's texture (instance +0x24 → layer: array +8, count
+/// byte +0x18).
+/// </summary>
+public sealed record RiderShaderPasses(int ClassId, byte[]? FirstBase, uint? FirstBlend, byte[]? SecondBase, uint? SecondBlend,
+    RiderTextureRef? SecondTexture);
+
 /// <summary>One VU packet: a triangle strip whose vertices with <see cref="Adc"/> set close no triangle.</summary>
 public sealed record RiderPacket(RiderVertex[] Vertices, bool[] Adc)
 {
@@ -66,6 +76,9 @@ public sealed class RiderModel
     /// </summary>
     public required IReadOnlyList<RiderTextureRef> ShaderTextures { get; init; }
 
+    /// <summary>Per shader, its class and passes.</summary>
+    public IReadOnlyList<RiderShaderPasses> ShaderPasses { get; init; } = [];
+
     /// <summary>Per batch, its index into <see cref="Shaders"/> (the u16 table at the batch object's +0x0C).</summary>
     public required IReadOnlyList<int> BatchShaders { get; init; }
 
@@ -94,6 +107,44 @@ public sealed class RiderModel
         for (int i = 0, n = BinaryPrimitives.ReadUInt16LittleEndian(slot[(shaderList + 8)..]); i < n; i++)
             shaders.Add(CString(slot, Ptr(slot, Ptr(slot, instances + i * 4) + 0x28)));
         var shaderTextures = new List<RiderTextureRef>();
+        var passes = new List<RiderShaderPasses>();
+        RiderTextureRef Bound(ReadOnlySpan<byte> s, int entry)
+        {
+            if (U32(s, entry) == Archives.PpfPack.TextureVtable) return new RiderTextureRef(entry, null);
+            long target = (long)U32(s, entry + 0x0C) - stored + obj;
+            return new RiderTextureRef(target >= 0 && target < s.Length ? (int)target : null, CString(s, Ptr(s, entry + 0x08)));
+        }
+        // A compiled state stream: an id byte (low 6 bits; either top bit set: a 4-byte value, else 1 byte), 0xFF ends
+        // (FUN_003BF330's walk). Returns state 8 (basecolor bytes) and state 3 (the GS ALPHA word).
+        (byte[]? Base, uint? Blend) States(ReadOnlySpan<byte> s, int at)
+        {
+            byte[]? bc = null; uint? blend = null;
+            for (int guard = 0; guard < 64 && at >= 0 && at < s.Length && s[at] != 0xFF; guard++)
+            {
+                int id = s[at] & 0x3F;
+                if ((s[at] & 0xC0) != 0)
+                {
+                    if (id == 8) bc = s.Slice(at + 1, 4).ToArray();
+                    if (id == 3) blend = U32(s, at + 1);
+                    at += 5;
+                }
+                else at += 2;
+            }
+            return (bc, blend);
+        }
+        for (int i = 0; i < shaders.Count; i++)
+        {
+            int inst = Ptr(slot, instances + i * 4);
+            var (firstBase, firstBlend) = States(slot, Ptr(slot, inst + 0x08));
+            byte[]? secondBase = null; uint? secondBlend = null; RiderTextureRef? secondTexture = null;
+            if (U32(slot, inst + 0x24) != 0)
+            {
+                int layer = Ptr(slot, inst + 0x24);
+                (secondBase, secondBlend) = States(slot, Ptr(slot, layer));
+                if (slot[layer + 0x18] > 0) secondTexture = Bound(slot, Ptr(slot, Ptr(slot, layer + 8)));
+            }
+            passes.Add(new RiderShaderPasses((int)(U32(slot, inst + 4) & 0x7F), firstBase, firstBlend, secondBase, secondBlend, secondTexture));
+        }
         for (int i = 0; i < shaders.Count; i++)
         {
             int entry = Ptr(slot, Ptr(slot, Ptr(slot, instances + i * 4) + 0x10));
@@ -112,7 +163,7 @@ public sealed class RiderModel
             int qwords = BinaryPrimitives.ReadUInt16LittleEndian(slot[(batch + 4)..]);
             batches.Add(ReadChain(slot, batch + 0x10, batch + 0x10 + qwords * 16));
         }
-        return new RiderModel { BoundingSphere = sphere, Bones = bones, Batches = batches, Shaders = shaders, BatchShaders = batchShaders, ShaderTextures = shaderTextures };
+        return new RiderModel { BoundingSphere = sphere, Bones = bones, Batches = batches, Shaders = shaders, BatchShaders = batchShaders, ShaderTextures = shaderTextures, ShaderPasses = passes };
     }
 
     /// <summary>

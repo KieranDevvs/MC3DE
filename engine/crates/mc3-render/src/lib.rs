@@ -18,6 +18,7 @@ pub mod envmap;
 pub mod fbglow;
 pub mod lighting;
 pub mod panel;
+pub mod rider;
 pub mod sos;
 pub mod sun;
 pub mod trails;
@@ -72,6 +73,9 @@ pub struct Frame {
     /// every draw of the sky hat (the main view, phase 4's mirrored sky and the car environment map), which all go
     /// through FUN_0025C1E8.
     pub sky_base: f32,
+    /// The view's vertical angle in degrees (DAT_0070E50C +0x19C), which the rider classes' reflection scale follows
+    /// (FUN_003B5F50, `rider::fov_factor`). 65 (factor 1) unless the camera sets it.
+    pub fov: f32,
 }
 
 /// FUN_0025C1E8 (the sky hat draw): in rainy weather (session DAT_00619B10 +0x8 = 2, the index into "clear",
@@ -94,7 +98,7 @@ const SKY_ALPHA: f32 = 64.0 / 128.0;
 
 impl Frame {
     pub fn new(view_proj: Mat4, sky_view_proj: Mat4, camera_pos: glam::Vec3) -> Frame {
-        Frame { view_proj, sky_view_proj, camera_pos, fog_color: [0.0; 3], fog_start: 0.0, fog_end: 1.0, fog_max: 0.0, clear_color: [0.02, 0.03, 0.06], color_filter: [0.0; 4], time: 0.0, car_rig: None, car_dent: [[0.0; 16]; DENT_TABLES], overlay_view_proj: None, overlay_rig: None, env_map: None, fb_glow: None, sun: None, sense_of_speed: None, sky_base: 1.0 }
+        Frame { view_proj, sky_view_proj, camera_pos, fog_color: [0.0; 3], fog_start: 0.0, fog_end: 1.0, fog_max: 0.0, clear_color: [0.02, 0.03, 0.06], color_filter: [0.0; 4], time: 0.0, car_rig: None, car_dent: [[0.0; 16]; DENT_TABLES], overlay_view_proj: None, overlay_rig: None, env_map: None, fb_glow: None, sun: None, sense_of_speed: None, sky_base: 1.0, fov: 65.0 }
     }
 }
 
@@ -108,6 +112,8 @@ struct FrameUniform {
     fog: [f32; 4],
     color_filter: [f32; 4],
     time: [f32; 4],
+    /// x: the rider reflection scale's field-of-view factor (`rider::fov_factor`).
+    view: [f32; 4],
     /// 0..2 directions, 3..5 colours, 6 ambient, 7.x = 1 when set.
     car_rig: [[f32; 4]; 8],
     /// The cars' 16 zone dent scales, four per vec4, four vec4 per car.
@@ -523,6 +529,37 @@ impl ModelBuilder {
                     Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Rubber { .. }, .. } => crate::envmap::RUBBER_TEXGEN,
                     _ => [0.0; 4],
                 } };
+                // The rider classes' two passes folded into one fragment (flags bit 27; `rider::shade`, scene.wgsl):
+                // base_color = pass 1's mem 42, tint = mem 53, scale = the detail map's UV scale, slide / glow.x =
+                // pass 2's mem 42 rgb, glow.y its alpha byte (pass 1's for a single pass), texgen = (texture-matrix
+                // scale, mode, fov-scaled, 0). Bit 28: the base texture at program 9's texgen (a single pass); bit 29:
+                // that base is `__envmap__`; bits 30 / 31: pass 2's texture is `__envmap__` / `__specular__`.
+                let (params, layer) = match &m.rider {
+                    Some(r) => {
+                        let sh = rider::shade(r, r.modulate2x);
+                        let single = sh.blend == rider::Blend::None;
+                        let flags = base.is_some() as u32
+                            | 1 << 27
+                            | (single as u32) << 28
+                            | (single && m.slot.as_deref() == Some("__envmap__")) as u32 * (1 << 29)
+                            | (!single && r.second_slot.as_deref() == Some("__envmap__")) as u32 * (1 << 30)
+                            | (!single && r.second_slot.as_deref() == Some("__specular__")) as u32 * (1 << 31);
+                        let byte = if single { (sh.first[3] * 128.0).round() } else { sh.second_alpha_byte };
+                        (MaterialParams {
+                            base_color: sh.first,
+                            tint: sh.mem53,
+                            scale: sh.detail_scale,
+                            kind: 0,
+                            flags,
+                            alpha_ref: CITY_ALPHA_REF,
+                            _pad0: 0.0,
+                            uv_scroll: [0.0; 2],
+                            _pad: [sh.second[0], sh.second[1], sh.second[2], byte],
+                            texgen: [sh.scale, sh.blend.mode() as f32, sh.fov_scaled as u32 as f32, 0.0],
+                        }, if single { None } else { r.second })
+                    }
+                    None => (params, layer),
+                };
                 let window = matches!(m.layer, Layer::Rig { extra: mc3_assets::RigPasses::Window { .. }, .. });
                 let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("material params"),
@@ -2700,6 +2737,7 @@ impl Renderer {
             // z: 1 when this view drew the environment map (the `__envmap__` passes are drawn).
             // w: the view, which picks the props' fade (`set_view_fades`).
             time: [frame.time, self.ps2_mips as u32 as f32, frame.env_map.is_some() as u32 as f32, view.min(FADE_VIEWS - 1) as f32],
+            view: [rider::fov_factor(frame.fov), 0.0, 0.0, 0.0],
             car_rig: rig_rows(frame.car_rig),
             object_rigs: self.object_rigs,
             car_dent: std::array::from_fn(|r| {

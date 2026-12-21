@@ -157,6 +157,31 @@ pub fn first_pass_opaque(template: &str) -> bool {
 /// × mem 42; vu1.md "Program 1") in PS2 units (1 = 0x80): mem 42 / 128 with mem 42 = the stored basecolor (the neutral
 /// instance colour), × 128 / 255 unless `texcombine modulate2x` (`mc3_render::lighting::mem42`). A pass without a
 /// `basecolor` line is taken at 255 (GU-127).
+/// Each of a template's first two PS2 passes' `texcombine modulate2x` (the rider classes' mem 42 scale, F-19).
+pub fn pass_modulate2x(template: &str) -> [bool; 2] {
+    let (mut ps2, mut pass, mut out) = (false, 0, [false; 2]);
+    for line in template.lines().map(|l| l.split(';').next().unwrap_or("").trim()) {
+        match line {
+            "#if PS2" => ps2 = true,
+            "#else" | "#endif" if ps2 => break,
+            "nextpass" if ps2 => {
+                pass += 1;
+                if pass > 1 {
+                    break;
+                }
+            }
+            _ if ps2 => {
+                let w: Vec<&str> = line.split_whitespace().collect();
+                if w.first() == Some(&"texcombine") {
+                    out[pass] = w.get(1) == Some(&"modulate2x");
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
 pub fn first_pass_lit_scale(template: &str) -> Vec3 {
     let mut ps2 = false;
     let (mut base, mut twice) = ([255u8; 4], false);
@@ -420,6 +445,13 @@ mod tests {
             assert!(first_pass_opaque(&t));
             assert!(!first_pass_opaque(&std::fs::read_to_string(lib.join("rider_visor_normal.shadert")).unwrap()));
         }
+    }
+
+    #[test]
+    fn pass_modulate2x_reads_both_passes() {
+        let t = "#if PS2\ntexcombine modulate\nnextpass\ntexcombine modulate2x\n#else\ntexcombine modulate2x\n#endif\n";
+        assert_eq!(pass_modulate2x(t), [false, true]);
+        assert_eq!(pass_modulate2x("#if PS2\ntexcombine modulate2x\n#endif\n"), [true, false]);
     }
 
     #[test]

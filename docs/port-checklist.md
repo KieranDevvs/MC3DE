@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 402 / 426 items checked (94%)**
+**Progress: 402 / 428 items checked (94%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1008,6 +1008,18 @@ values below are interim placeholders that keep the engine runnable; each must b
       1 on a miss). Ported per car and frame (`mc3_assets::trim_lift`, `Renderer::set_trim_lift`), from this frame's probe
       where the game reads the previous one's. Verified by unit test and the values logged on the road and in the
       garage; not compared with the PS2 game.
+- [ ] GU-174 Cutscene actors' shader passes (F-51; opened 2026-12-21 with F-19's rider passes). A cutscene actor is a
+      pedestrian instance (FUN_0045E968) drawn by FUN_00460350 through program 1's skinned entry; whether that draw
+      runs the rider shader classes' draws (vt+0x28: the record colours, mem 53, the reflection scale) and the
+      templates' program-9 second passes is not traced. Interim: the engine draws a cutscene actor's first pass alone,
+      with the template's basecolor (`skinned_actor` without `RiderInputs`). To resolve: trace FUN_00460350's batch
+      draw and port what it runs.
+- [ ] GU-173 The car shader classes' reflection scale (R-11; opened 2026-12-21, found with F-19). FUN_003B5F50(lod,
+      texture-matrix record), which sets a layer's `scales` / `scalet` to lod · (0.35 + 0.65 · (fov − 25) / 40), is
+      called by 36 class draws (0x3B6DC8 … 0x3C3520), the car classes' included (e.g. `default_shiny_rim`'s
+      FUN_003BB378). The engine draws the car classes' texgen passes at their templates' constant scales, which match
+      the game only at a 65° view. The riders' classes are ported (`mc3_render::rider::fov_factor`). To resolve: read
+      each car class's lod (its call's first argument) and scale those passes by the view's factor.
 - [x] GU-172 Car shaders' undrawn second passes (R-11; opened 2026-12-20, found while closing GU-12). The engine
       draws only the first pass of these templates' two (shaderlib, PS2 section), so the layer the second lays over the
       car is missing:
@@ -3474,8 +3486,10 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       (FUN_002E97A8 LOD by distance, drawn below 3; pose at the bike's matrix; the player's under `rider_rig`).
       Left: the head swap (G-12 cheat), the second passes (GU-12), the crash ragdoll and the cloth (V-09 / GU-141),
       the bike fire (R-18).) Status 2026-12-21: the ragdoll, cloth and bike fire are in (`ragdoll.rs`, `rider.rs`;
-      GU-141, R-18 closed); still left are the riders' second passes (`skinned_fresnel` texgen reflect, (Cs − Cd)·As +
-      Cd; not drawn, cutscene.rs) and the head swap (no engine code yet).
+      GU-141, R-18 closed); the riders' second passes are in (2026-12-21: every rider shader class's draw, both passes
+      folded into one fragment, `mc3_render::rider`, vu1.md "`skinned_fresnel` (program 9) and the rider shader
+      classes"; checked by unit tests and riders 0, 9 and 24 rendered on the 999R, not compared with the PS2 game);
+      still left is the head swap (no engine code yet).
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:
       all 42 `va_*` `.type` models export (setup: `out/engine/<va>.glb` with bounds), and `mc3_assets::traffic` reads
       the 41 `.vehicle` tunes, 16 `.mcambientwindow` files and 12 city `.density` files (constructor defaults for the

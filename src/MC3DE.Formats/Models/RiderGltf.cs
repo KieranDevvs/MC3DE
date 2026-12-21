@@ -12,12 +12,20 @@ namespace MC3DE.Formats.Models;
 /// the bone's local offset, no rotation: every rider euler is zero), inverse bind matrices = −bind position, one
 /// primitive per batch with JOINTS_0 / WEIGHTS_0 (three bones, the fourth slot unused). Each shader is a material
 /// with its in-slot <c>%0</c> texture (shared runtime textures such as `__envmap__` are left out) and extras
-/// <c>{"mc3":{"shader":"rider_skin.shadert","texture":"vp_cj_01_x"}}</c>.
+/// <c>{"mc3":{"shader":"rider_skin.shadert","texture":"vp_cj_01_x"}}</c>, plus the class and passes F-19's second pass
+/// needs (vu1.md "`skinned_fresnel` (program 9) and the rider shader classes"): <c>riderClass</c> (instance +4),
+/// <c>prevClass</c> (the class of the batch drawn before the material's first batch, 0 for none: the base class
+/// draws with the mem 53 it left), <c>base1</c> / <c>base2</c> (the passes' stored basecolor bytes, alpha halved),
+/// <c>blend1</c> / <c>blend2</c> (the GS ALPHA words) and the second layer's texture: <c>secondSlot</c> (its binding
+/// name, e.g. `__envmap__` or `fx_rider_skin_specular`) and <c>second</c> (the embedded image of a shared
+/// `fx_rider_*` texture or a slot texture).
 /// </summary>
 public static class RiderGltf
 {
     /// <param name="decode">Decodes the texture object at a slot offset to (width, height, RGBA).</param>
-    public static void Export(RiderModel model, Func<int, (int Width, int Height, byte[] Rgba)> decode, string name, string path)
+    /// <param name="shared">Decodes a shared texture by binding name (`texture/&lt;name&gt;.tex`), null when there is none.</param>
+    public static void Export(RiderModel model, Func<int, (int Width, int Height, byte[] Rgba)> decode, string name, string path,
+        Func<string, (int Width, int Height, byte[] Rgba)?>? shared = null)
     {
         var bin = new MemoryStream();
         var bufferViews = new JsonArray();
@@ -70,6 +78,16 @@ public static class RiderGltf
         var images = new JsonArray();
         var textures = new JsonArray();
         var textureIndex = new Dictionary<int, int>();
+        var sharedIndex = new Dictionary<string, int?>();
+        int Image(int w, int h, byte[] rgba)
+        {
+            using var png = new MemoryStream();
+            PngWriter.Write(png, w, h, rgba);
+            images.Add(new JsonObject { ["bufferView"] = View(png.ToArray()), ["mimeType"] = "image/png" });
+            textures.Add(new JsonObject { ["source"] = images.Count - 1, ["sampler"] = 0 });
+            return textures.Count - 1;
+        }
+        static JsonArray Bytes(byte[] b) => new(b.Select(x => (JsonNode)(int)x).ToArray());
         var materials = new JsonArray();
         for (int i = 0; i < model.Shaders.Count; i++)
         {
@@ -89,6 +107,34 @@ public static class RiderGltf
                     textureIndex[offset] = ti = textures.Count - 1;
                 }
                 pbr["baseColorTexture"] = new JsonObject { ["index"] = ti };
+            }
+            if (i < model.ShaderPasses.Count)
+            {
+                var sp = model.ShaderPasses[i];
+                mc3["riderClass"] = sp.ClassId;
+                int first = model.BatchShaders.ToList().IndexOf(i);
+                mc3["prevClass"] = first > 0 && model.BatchShaders[first - 1] < model.ShaderPasses.Count ? model.ShaderPasses[model.BatchShaders[first - 1]].ClassId : 0;
+                if (sp.FirstBase is { } b1) mc3["base1"] = Bytes(b1);
+                if (sp.SecondBase is { } b2) mc3["base2"] = Bytes(b2);
+                if (sp.FirstBlend is { } a1) mc3["blend1"] = a1;
+                if (sp.SecondBlend is { } a2) mc3["blend2"] = a2;
+                if (sp.SecondTexture is { } st)
+                {
+                    if (st.Name is { } sn) mc3["secondSlot"] = sn;
+                    int? si = null;
+                    // Runtime slots (`__envmap__`, `__specular__`) bind the renderer's maps, whatever their placeholder.
+                    if (st.Name?.StartsWith("__", StringComparison.Ordinal) == true) { }
+                    else if (st.ObjectOffset is { } so)
+                    {
+                        if (!textureIndex.TryGetValue(so, out int t)) { var (w, h, rgba) = decode(so); textureIndex[so] = t = Image(w, h, rgba); }
+                        si = t;
+                    }
+                    else if (st.Name is { } n && shared is not null)
+                    {
+                        if (!sharedIndex.TryGetValue(n, out si)) sharedIndex[n] = si = shared(n) is { } img ? Image(img.Width, img.Height, img.Rgba) : null;
+                    }
+                    if (si is { } index) mc3["second"] = index;
+                }
             }
             materials.Add(new JsonObject { ["name"] = model.Shaders[i], ["pbrMetallicRoughness"] = pbr, ["extras"] = new JsonObject { ["mc3"] = mc3 } });
         }

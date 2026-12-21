@@ -495,7 +495,14 @@ riders.SetAction(r =>
         {
             var t = slotTextures.First(t => t.ObjectOffset == offset);
             return (t.Tex0.Width, t.Tex0.Height, pack.DecodeRgba(t));
-        }, $"rider_{slot:D2}", path);
+        }, $"rider_{slot:D2}", path, n =>
+        {
+            // The shared textures the second passes bind by name (FUN_003B5700 registers `texture/<name>.tex`).
+            var entry = archive.Entries.FirstOrDefault(e => e.Name == $"texture/{n}.tex");
+            if (entry is null) return null;
+            var tex = MC3DE.Formats.Textures.Texture.Read(archive.Read(entry));
+            return (tex.Width, tex.Height, tex.ToRgba());
+        });
         Console.WriteLine($"rider {slot:D2}: {model.VertexCount} vertices, {model.TriangleCount} triangles, {model.Batches.Count} batches, shaders {string.Join(" ", model.Shaders.Select(s => s.Replace(".shadert", "")))}");
     }
 });
