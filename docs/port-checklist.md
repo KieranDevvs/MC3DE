@@ -2154,8 +2154,12 @@ values below are interim placeholders that keep the engine runnable; each must b
           movable props at rest (0x400). The orbit's clear test FUN_00520438 (0x100, lists 9, 0x5204DC): the city and
           the 0x910 props. The sweeps now meet the racers, which the old `exclude_dynamic` sweep missed.) The crash
           ragdoll counts in none, as traced: its archetype is typed 0x2000 (FUN_002E5898, archetype +0x10;
-          ragdoll.md "Collision"), which meets none of 0x110C, 0x500 and 0x100. Remaining: nothing is put in the
-          state-3 list (bit 3). A sphere hit's push-out uses the deepest contact.
+          ragdoll.md "Collision"), which meets none of 0x110C, 0x500 and 0x100. The state-3 list (bit 3, level
+          +0x60, per-cell head +4, count +0x5A) is empty in play, as the port has it: its only adder is vt+0x80
+          FUN_004E3D98 (the only store of state 3 in the level code, 0x4E3E14), called only from the re-grid
+          FUN_002C1268 (0x2C23C4), which re-adds the records already in that list (no direct call, both level
+          vtables 0x6274B8 / 0x6346F8 share it; found by scanning every `lw r,128(vtable)` + `jalr r` after a vtable
+          load, so a call through another path is not ruled out). A sphere hit's push-out uses the deepest contact.
         - (Resolved 2026-12-20: while the replay is paused the world step DAT_00618E20 keeps its last value, since
           App_UpdateWorld skips FUN_00433440 when the pause manager's +9 is set (0x1A37BC); the director now reads it
           so, where the port took 0, so the occluded time runs on while an orbit is paused.)

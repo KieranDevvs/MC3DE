@@ -1110,7 +1110,8 @@ post callback FUN_003911F0 driven by the type's +0x5C part object, and no third;
   returns the 0x2C0-byte record at level +0x40, body at +0x14), 2 inactive (+0x50 records; FUN_004EB558 activates
   only these, through the object's vt+0x60: FUN_004DF4A8 for classes 9 / 10, which returns the object only when
   its threshold is ~0, and FUN_004DF310 for class 19, the garage doors, which always does), 0 / 3 the +0x34 / +0x60
-  tables. Classes 9 / 10 / 23 enter the level through FUN_00388318 → level vt+0x88 FUN_004E39C8 (state 2); class 19
+  tables (state 3 is set only by vt+0x80 FUN_004E3D98, called only by the re-grid FUN_002C1268 for records
+  already there, so the +0x60 table stays empty in play). Classes 9 / 10 / 23 enter the level through FUN_00388318 → level vt+0x88 FUN_004E39C8 (state 2); class 19
   (the garage doors; vtable 0x62D290, no vt+0x68..+0x70, vt+0x24 / vt+0x28 return 0) through vt+0x5C FUN_00390A08 →
   level vt+0x84 FUN_004E3918 (state 0, static), so it is never activated. Level vtable 0x6274B8 (object at
   DAT_00619EEC, built by FUN_002BFDE0 in FUN_002C25C4): vt+0x20 FUN_004E2288 remove (state 6), vt+0x28
