@@ -2824,7 +2824,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       state 0x2D is exactly 2 (0x2ADA04, else 0x3F008081 = 128 / 255). So `decal` takes the same 128 / 255 as
       modulate, as the port's `lighting::mem42` already does. Left: the rig in effect at the icon draw (the port
       uses the car's object rig) and the frame-buffer glow over the icon; R and G differ by 1.8 to 2.0×, B saturates in
-      PCSX2.
+      PCSX2. FUN_003DB608 has no direct caller: it is a virtual draw, its address stored in five race-class vtables
+      (0x62FCA8, 0x62FE00, 0x62FFB8, 0x630100, 0x630238), so its rig is whatever the frame's last rig upload before the
+      race draw was (not necessarily the player car's). Next: find the slot's caller in the frame and the last
+      FUN_002AE2F8 before it.
 - [x] GU-95 The career's dynamic difficulty at the race set-up (`difficulty::career_preset`, G-04; opened
       2026-12-08): the checkpoint mediator's vt+0x34 FUN_003F6D60 sets the current race record's difficulty
       (+0x10 / +0x14 ratio through FUN_003F65B8, once, +0x07) and FUN_003F68F8 writes the throttle scale +0x3C
