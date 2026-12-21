@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 410 / 432 items checked (95%)**
+**Progress: 411 / 432 items checked (95%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1008,7 +1008,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       1 on a miss). Ported per car and frame (`mc3_assets::trim_lift`, `Renderer::set_trim_lift`), from this frame's probe
       where the game reads the previous one's. Verified by unit test and the values logged on the road and in the
       garage; not compared with the PS2 game.
-- [ ] GU-178 The display's two-circuit merge (R-23; opened 2026-12-21, from GU-128). R-23 says "no interlace filter to
+- [x] GU-178 The display's two-circuit merge (R-23; opened and resolved 2026-12-21, from GU-128). R-23 says "no interlace filter to
       port", but the display set-up FUN_00529BC8 (the only writer of PMODE, SMODE2, DISPFB1/2, DISPLAY1/2 and BGCOLOR;
       called from FUN_0052A1A8 at 0x52A238 with the env at 0x715A40, or 0x715A40 + 40 × (DAT_00715A38 & 1)) builds
       PMODE from the env's: with DAT_0061C3A0 < 1 and DAT_00715A2C = 1.0 (the fade level), DAT_0061C3A4 = 0 gives
@@ -1038,6 +1038,16 @@ values below are interim placeholders that keep the engine runnable; each must b
       FUN_0052A1A8 then runs the set-up only while DAT_0061C39D ≠ 0 or in the first two frames, and otherwise clears the
       request and calls FUN_0042A930(0x6F66D0) instead. So PMODE keeps the value of the last early call; which branch
       that was depends on the boot order of the fade update and FUN_00527E3C (which clears DAT_0061C39D), not yet traced.
+      Resolved from the PCSX2 save state itself: its "PCSX2 Internal Structures.dat" (zstd; Windows' tar extracts it)
+      holds the GS privileged registers as the game left them in the rival_icons race: PMODE 0x8067 (EN1 + EN2, CRTMD 1,
+      MMOD, AMOD, ALP 0x80), SMODE2 1, DISPFB1 0x11000 (FBP 0, FBW 8, PSMCT16, DBY 0), DISPFB2 0x80000011000 (DBY 1),
+      DISPLAY1 0x1FF9FF02048290 (DX 656, DY 72, MAGH 4, DW 2559, DH 511), DISPLAY2 0x1FE9FF02048292 (DX + 2, DH − 1),
+      BGCOLOR 0. So the merge is on in play. Ported under the PS2 look (post.wgsl `ps2_display`): each texel of the
+      quantised 16-bit copy is circuit 1 × 128 / 255 + circuit 2 × 127 / 255, circuit 2 being the texel one line down,
+      0.4 pixel right (2 clocks at 5 a pixel; inference: taken as a linear mix of the two neighbouring texels).
+      Verified: a PS2-look shot of the matched San Diego view renders with the merge and nothing else changed; the
+      goldens do not use the PS2 look. Not compared line for line with PCSX2, whose PCRTC anti-blur option may undo
+      the offset.
 - [x] GU-177 The pause menu's controller in split-screen (M-01; opened and resolved 2026-12-21). The menus' pad
       reader hudKeyboardInput (FUN_004208C8, update FUN_00420EE8 → FUN_00421550) ors the buttons of every port its
       mask +0x48 enables, 0x33331 by default (DAT_00618CE8; FUN_0034E8D0 restores it). Only MenuDisconnect's
@@ -5093,7 +5103,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       draw buffer); the present FUN_005282E0 copies it in 32-pixel strips into the 16-bit display buffer with DTHE 1
       (DIMX: GU-74), so each channel is truncated to 5 bits, then draws a black line over the top row and the left
       column (FUN_0052A6B8, 0x80000000). post.wgsl does both under the PS2 look (`PostUniform::ps2`). DAT_00715A01 is
-      0, so the display is frame mode at full height (FUN_00527e38) with no interlace filter to port. The HUD and the
+      0, so the display is frame mode at full height (FUN_00527e38); the display's two-circuit line merge is ported
+      (2026-12-21, GU-178: post.wgsl `ps2_display`). The HUD and the
       pause screen are drawn into the same 512 x 448 frame before the post pass (`Renderer::render_with`), filling it
       as on the PS2, so they go through the 16-bit copy too; the debug overlay and console stay over the window. The
       dither matrix's value remains GU-74)

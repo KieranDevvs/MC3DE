@@ -840,3 +840,16 @@ bodies' poses, `mc3::props::Props::moved`), before the view's collection, on the
 ## PC graphics options (PC-03)
 
 The PC setting `effects_quality` controls the frame submitted to the renderer. Level 0 omits framebuffer glow and sense of speed, level 1 submits glow where available, and level 2 retains both existing passes. The garage glow exclusion and renderer view restrictions still apply.
+
+## Display output (the PCRTC merge, GU-178)
+
+After the glow and the present (the 32-bit frame copied into the 16-bit display buffer with DTHE, R-23), the GS
+display circuits show that buffer twice. FUN_00529BC8, the only writer of PMODE / SMODE2 / DISPFB / DISPLAY /
+BGCOLOR, takes the merging branch when the fade level DAT_00715A2C is 1 and DAT_0061C3A4 is set (1 in the
+executable's data; FUN_00528C9C clears it only when DAT_0061C380 = 0): PMODE EN1 + EN2, MMOD, ALP = DAT_0061C3AC
+(0x80). With DAT_0061C380 = 2, circuit 2 reads one line down (DISPFB2 DBY + 1, DISPLAY2 DH − 1) and DAT_0061C3A8 = 2
+clocks right; the frame flip FUN_005280BC keeps that offset per field (CSR FIELD, 0x528220..0x528238). A PCSX2 race
+state's GS registers read PMODE 0x8067, DISPFB1 0x11000, DISPFB2 0x80000011000, DISPLAY1 0x1FF9FF02048290 (MAGH 4),
+DISPLAY2 0x1FE9FF02048292. The screen is therefore circuit 1 × 128 / 255 + circuit 2 × 127 / 255: each line mixed
+with the next, the lower one 0.4 pixel to the right. Ported under the PS2 look (post.wgsl `ps2_display`; the
+sub-pixel shift as a linear mix, an inference).
