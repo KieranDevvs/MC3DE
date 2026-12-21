@@ -205,8 +205,11 @@ x row = (z.z, 0, −z.x) normalised, y = z × x): step = dx · x row + dz · z r
 FUN_00467850 from FUN_0045F538 with → position +0x114 and → facing +0x120, arrival radius² +0x4C = 0.35, then the
 behaviour's first steering and facing = normalise(target − position)) then runs FUN_00468140: within the arrival
 radius of its target it takes the target's height and arrives (FUN_00469350: radius² 0.35 again, and with no flags
-the behaviour's vt+0x10), else it moves by the step; in states 5 / 5 a nonzero step bends the facing toward the
-target's direction by π/2 per second per component (FUN_002447F8). Last, the instance's matrix is rebuilt from the
+the behaviour's vt+0x10), else it moves by the step; in states 5 / 5 (+0x174 and +0x17C; +0x17C is the running
+reaction's kind, back to 5 when the reaction ends, FUN_00461D10 from FUN_00461A98's state 4, or is reset,
+FUN_00461760) on the main target (+0x44 bit 1 clear) a nonzero step bends the facing toward the current target's
+direction by π/2 per second per component (FUN_002447F8). There is no stored direction: FUN_00467A28 writes the
+facing itself through walker +0x0C. Last, the instance's matrix is rebuilt from the
 facing and the instance re-enters the object grid (FUN_004FF8F0).
 
 The walk-mesh behaviour (+0xD4, vtable 0x632D28; its siblings 0x632D08 follows a point list, 0x632D48 is the base)

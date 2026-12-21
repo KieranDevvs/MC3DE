@@ -169,8 +169,6 @@ pub struct React {
     pub done: bool,
     /// +0x154 bit 1: the walker skipped (a stopped car's reaction).
     pub frozen: bool,
-    /// The walker's direction set by FUN_00467A28 (the facing snapped to it; the turning approaches it, not the target).
-    pub heading: Option<Vec3>,
     /// FUN_004679E8's return point (+0x38, +0x44 bit 5).
     pub back: Option<Vec3>,
     /// Counted in DAT_006194A0 (a fence reaction).
@@ -186,7 +184,7 @@ pub struct React {
 impl Default for React {
     fn default() -> React {
         // FUN_00463888(timer, 1): the last pick +0x10 = −1 (none of 0..3).
-        React { alert: 1, pick: u8::MAX, state: 5, kind: 5, slots: [NONE; 4], done: true, frozen: false, heading: None, back: None, fence: false, ground: false, crossing: false, hurry: false }
+        React { alert: 1, pick: u8::MAX, state: 5, kind: 5, slots: [NONE; 4], done: true, frozen: false, back: None, fence: false, ground: false, crossing: false, hurry: false }
     }
 }
 
@@ -437,7 +435,6 @@ fn face(p: &mut Ped, v: Vec3, save: bool) {
     }
     let v = v.normalize_or_zero();
     if v != Vec3::ZERO {
-        p.react.heading = Some(v);
         p.facing = v;
     }
 }
@@ -736,7 +733,6 @@ impl Peds {
     /// FUN_00469350, the walker's arrival: from a temporary target FUN_00467D20 goes back to the main one (the facing
     /// kept, +0x44 bit 0x40, so it turns back at the walk's rate); else the behaviour's vt+0x10 steers on.
     fn arrive(pack: &PedPack, counts: &mut [u8], p: &mut Ped, rand: &mut impl FnMut() -> u32) {
-        p.react.heading = None;
         if p.detour.take().is_none() {
             p.arrive2 = ARRIVE2;
             Self::steer(pack, counts, p, false, rand);
@@ -1192,7 +1188,9 @@ impl Peds {
                     p.react.crossing = false;
                 }
                 p.react.hurry = false;
+                // FUN_00461760: +0x174 = +0x17C = 5.
                 p.react.state = 5;
+                p.react.kind = 5;
                 p.react.slots = [NONE; 4];
                 p.react.done = true;
             } else {
@@ -1257,10 +1255,10 @@ impl Peds {
                 }
                 p.position += step;
             }
-            // Moving towards the main target (+0x44 bit 1 clear): the facing approaches its direction (FUN_002447F8, π/2
-            // per second per component).
-            if !p.react.frozen && step != Vec3::ZERO && p.detour.is_none() {
-                let want = p.react.heading.unwrap_or_else(|| (p.target - p.position).normalize_or_zero());
+            // FUN_00468140: with no reaction (+0x174 and +0x17C both 5), moving towards the main target (+0x44 bit 1
+            // clear), the facing approaches the target's direction (FUN_002447F8, π/2 per second per component).
+            if !p.react.frozen && step != Vec3::ZERO && p.detour.is_none() && p.react.state == 5 && p.react.kind == 5 {
+                let want = (p.target - p.position).normalize_or_zero();
                 for k in 0..3 {
                     let (f, w) = (p.facing[k], want[k]);
                     p.facing[k] = if f < w { (f + TURN_RATE * dt).min(w) } else if w < f { (f - TURN_RATE * dt).max(w) } else { f };
@@ -1284,11 +1282,12 @@ impl Peds {
                 2 if p.react.done => enter(&mut p, 3),
                 3 if finished => enter(&mut p, 4),
                 4 => {
+                    // FUN_00461D10 (FUN_00461A98's state 4): +0x17C = 5, +0x25 cleared, state 5, then FUN_00461698.
                     p.react.state = 5;
+                    p.react.kind = 5;
                     if !std::mem::take(&mut p.react.hurry) {
                         switch(&mut p, WALK, false);
                     }
-                    p.react.heading = None;
                     p.arrive2 = ARRIVE2;
                     p.detour = p.react.back.take();
                     p.facing = (p.detour.unwrap_or(p.target) - p.position).normalize_or_zero();

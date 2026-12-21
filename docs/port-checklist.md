@@ -2213,8 +2213,10 @@ values below are interim placeholders that keep the engine runnable; each must b
         +0x18D / +0x191 / +0x192 or the clip queue +0x08, so a reused instance keeps them: `Peds::pool` / `free`,
         `Instance::keep`. The return point is walker +0x38 with flag +0x44 bit 5 (FUN_004679E8):
         the walker start rewrites the point with the new position and keeps the flag, so `back` carries over as the
-        spawn position. Remaining interim: the walker's direction (`heading`; FUN_00467A28 writes the facing through
-        walker +0x0C, what the turn then approaches is not traced) and the fence flag start fresh.) the walker's avoidance FUN_004683F0
+        spawn position. The walker's direction (resolved 2026-12-21): FUN_00467A28 writes the facing through walker
+        +0x0C and stores nothing else, and FUN_00468140 turns only in states 5 / 5 towards the current target, so
+        the port's `heading` is gone; the port also now returns +0x17C to 5 at a reaction's end (FUN_00461D10) and
+        reset (FUN_00461760), which it had left at the last kind. Remaining interim: the fence flag starts fresh.) the walker's avoidance FUN_004683F0
         is ported (`Peds::avoid`, peds.md "Avoidance") (resolved 2026-12-13: only for the active list's update window,
         +0x19A, peds.md "Update slices", with the list's append / swap-remove order) with these interims: the obstacle table takes the props in the
         engine's index order (the game keeps the level query's cell-and-list order, FUN_004E6608); a member's "lower
