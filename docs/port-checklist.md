@@ -3473,7 +3473,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       700, the prop states against type flags & 2 = `GROUP_PROP`), the resets in both recoveries, and the draw
       (FUN_002E97A8 LOD by distance, drawn below 3; pose at the bike's matrix; the player's under `rider_rig`).
       Left: the head swap (G-12 cheat), the second passes (GU-12), the crash ragdoll and the cloth (V-09 / GU-141),
-      the bike fire (R-18).)
+      the bike fire (R-18).) Status 2026-12-21: the ragdoll, cloth and bike fire are in (`ragdoll.rs`, `rider.rs`;
+      GU-141, R-18 closed); still left are the riders' second passes (`skinned_fresnel` texgen reflect, (Cs − Cd)·As +
+      Cd; not drawn, cutscene.rs) and the head swap (no engine code yet).
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:
       all 42 `va_*` `.type` models export (setup: `out/engine/<va>.glb` with bounds), and `mc3_assets::traffic` reads
       the 41 `.vehicle` tunes, 16 `.mcambientwindow` files and 12 city `.density` files (constructor defaults for the
