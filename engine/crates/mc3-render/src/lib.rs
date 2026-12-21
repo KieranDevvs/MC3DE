@@ -1979,6 +1979,12 @@ impl Renderer {
             color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::OneMinusSrcAlpha, dst_factor: wgpu::BlendFactor::SrcAlpha, operation: wgpu::BlendOperation::Add },
             alpha: wgpu::BlendComponent::REPLACE,
         };
+        // The normal blend with Cs·As formed by the fragment (scene.wgsl `gequal_out`; GU-127: `default_shiny(_rim)`'s
+        // two passes summed before the GS's one clamp).
+        let premultiplied = wgpu::BlendState {
+            color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha, operation: wgpu::BlendOperation::Add },
+            alpha: wgpu::BlendComponent::REPLACE,
+        };
         // Blend set 1 `add`: ALPHA 0x68 with FIX 0x80, Cs·FIX/0x80 + Cd = Cs + Cd.
         let add_one = wgpu::BlendState {
             color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
@@ -2116,8 +2122,8 @@ impl Renderer {
                 type_blend_always_noz: m("type-blend-always-noz-rgb", "fs_blend_always", Some(normal), false),
                 type_cutout: m("type-cutout-rgb", "fs_type_cutout", None, true),
                 type_source: m("type-source-rgb", "fs_type_source", None, true),
-                type_gequal_pass: m("type-gequal-pass-rgb", "fs_type_gequal_pass", Some(normal), true),
-                type_gequal_fail: m("type-gequal-fail-rgb", "fs_type_gequal_fail", Some(normal), false),
+                type_gequal_pass: m("type-gequal-pass-rgb", "fs_type_gequal_pass", Some(premultiplied), true),
+                type_gequal_fail: m("type-gequal-fail-rgb", "fs_type_gequal_fail", Some(premultiplied), false),
             }
         };
         let rgb = [rgb(None), rgb(Some(wgpu::Face::Back))];
@@ -2185,8 +2191,8 @@ impl Renderer {
             type_cutout: make("type-cutout", "fs_type_cutout", None, true),
             type_cutout_culled: make_full("type-cutout-culled", "vs_main", "fs_type_cutout", None, true, Some(wgpu::Face::Back), wgpu::ColorWrites::ALL),
             type_source: make("type-source", "fs_type_source", None, true),
-            type_gequal_pass: make("type-gequal-pass", "fs_type_gequal_pass", Some(normal), true),
-            type_gequal_fail: make("type-gequal-fail", "fs_type_gequal_fail", Some(normal), false),
+            type_gequal_pass: make("type-gequal-pass", "fs_type_gequal_pass", Some(premultiplied), true),
+            type_gequal_fail: make("type-gequal-fail", "fs_type_gequal_fail", Some(premultiplied), false),
             type_cutout_depth: make_full("type-cutout-depth", "vs_main", "fs_type_cutout_fail", None, true, Some(wgpu::Face::Back), wgpu::ColorWrites::empty()),
             // The debris draws with the VU fog bit clear (GU-26): pass 4 ends with FUN_00253F48 setting it off
             // and no pass-8 object before slot 0xB sets it, so these layers are unfogged.
@@ -2213,8 +2219,8 @@ impl Renderer {
                     type_blend_always: back("type-blend-always-culled", "fs_blend_always", Some(normal), true),
                     type_blend_always_noz: back("type-blend-always-noz-culled", "fs_blend_always", Some(normal), false),
                     type_source: back("type-source-culled", "fs_type_source", None, true),
-                    type_gequal_pass: back("type-gequal-pass-culled", "fs_type_gequal_pass", Some(normal), true),
-                    type_gequal_fail: back("type-gequal-fail-culled", "fs_type_gequal_fail", Some(normal), false),
+                    type_gequal_pass: back("type-gequal-pass-culled", "fs_type_gequal_pass", Some(premultiplied), true),
+                    type_gequal_fail: back("type-gequal-fail-culled", "fs_type_gequal_fail", Some(premultiplied), false),
                 }
             },
         };

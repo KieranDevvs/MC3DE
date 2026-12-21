@@ -104,6 +104,12 @@ var<private> unfogged_add: vec3<f32>;
 var<private> gs_alpha: f32;
 var<private> gs_keep: bool;
 var<private> gs_set: bool;
+// `default_shiny(_rim)`'s pass 2 (GU-127): pass 1's clamped colour and the map's term `ps2blend Cs 0 Ad Cd` adds by
+// pass 1's alpha. The GEQUAL entries (premultiplied blend) fog each pass's colour and add both before the single
+// clamp, as the GS does (`envmap::shiny_add_premultiplied`); other entries take the folded colour.
+var<private> shiny_c1: vec3<f32>;
+var<private> shiny_term: vec3<f32>;
+var<private> shiny_set: bool;
 
 @vertex
 fn vs_main(v: VertexIn) -> VertexOut {
@@ -577,13 +583,28 @@ fn fs_type_source(in: VertexOut) -> @location(0) vec4<f32> {
 // alpha, so As is taken in whole PS2 units.
 const TYPE_GEQUAL_REF: f32 = 16.0;
 
+// The GEQUAL pipelines blend premultiplied (One, OneMinusSrcAlpha), the normal blend's Cs·As + Cd(1 − As) with Cs·As
+// formed here: the same for a colour in [0, 1], and for `default_shiny(_rim)` (GU-127) the GS's sum of pass 1's
+// normal blend and pass 2's Cs · Ad (Ad = pass 1's As), each pass's colour fogged (both kick with FGE and mem 34.x
+// bit 3), clamped once: min(c₁a₁ + Cd(1 − a₁) + c₂a₁, 1).
+fn gequal_out(in: VertexOut, c: vec4<f32>) -> vec4<f32> {
+    let a = clamp(c.a, 0.0, 1.0);
+    if (shiny_set) {
+        let c1 = fogged(in, vec4<f32>(shiny_c1, c.a)).rgb;
+        let c2 = mix(shiny_term, camera.fog_color.rgb, in.fog);
+        return vec4<f32>(min((c1 + c2) * a, vec3<f32>(1.0)), a);
+    }
+    let f = fogged(in, c);
+    return vec4<f32>(clamp(f.rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * a, f.a);
+}
+
 @fragment
 fn fs_type_gequal_pass(in: VertexOut) -> @location(0) vec4<f32> {
     let c = shade(in);
     if (round(c.a * 128.0) < TYPE_GEQUAL_REF) {
         discard;
     }
-    return fogged(in, c);
+    return gequal_out(in, c);
 }
 
 @fragment
@@ -592,7 +613,7 @@ fn fs_type_gequal_fail(in: VertexOut) -> @location(0) vec4<f32> {
     if (round(c.a * 128.0) >= TYPE_GEQUAL_REF) {
         discard;
     }
-    return fogged(in, c);
+    return gequal_out(in, c);
 }
 
 @fragment
@@ -788,6 +809,7 @@ fn rig_lit(in: VertexOut) -> vec3<f32> {
 fn shade(in: VertexOut) -> vec4<f32> {
     gs_set = false;
     gs_keep = false;
+    shiny_set = false;
     let c = shade_layers(in);
     if (!gs_set) {
         gs_alpha = c.a;
@@ -1009,6 +1031,9 @@ fn shade_layers(in: VertexOut) -> vec4<f32> {
             rgb = mix(c1, e.rgb, clamp(e.a * f, 0.0, 1.0));
         } else {
             rgb = c1 + e.rgb * (32.0 / 128.0);
+            shiny_c1 = c1;
+            shiny_term = e.rgb * (32.0 / 128.0);
+            shiny_set = true;
         }
         // Pass 2 is `colorwrite rgba`, `alphafunc always` in both templates: the frame keeps its As = the map's alpha
         // × ftoi0(F · mem 42.w) / 128, mem 42.w 64 (basecolor alpha 127) or 128 (255) (GU-128,

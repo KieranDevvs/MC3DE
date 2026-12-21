@@ -2428,16 +2428,30 @@ values below are interim placeholders that keep the engine runnable; each must b
       - Checked 2026-12-21 against GU-180 (the ×4 guard band in program 17's and the other texgens) and GU-179 (program
         21): GU-180 moves the rims' texgen coordinates but resolves none of the choices below; GU-179 touches no rim,
         pedestrian or train draw.
+      - Remaining (2026-12-21): the AA1 edge draw's differences from the GS and its PCSX2 comparison (below, shared with
+        GU-126); the pedestrians' FUN_0026C8E0 and the other actors' inferred +0x19A / reset rig; the cutscene actors'
+        passes without `basecolor` (the inherited state); the body `default_shiny`'s single-clamp fold (below).
       - Resolved 2026-12-20: the spin-blur pick and the rim's level (GU-112).
       - Drawn since 2026-12-13: `more_chrome_wheel` over `__specular__` (144 instances: pass 2 lays the 64 × 64 copy,
         `extras.mc3.maskedMap`, flags bit 17), `davin_speed_reflector_insert` (program 1's lit branch with `basecolor`
         from the carcfg's `RimInsertColor`, below), `wheel_inner` / `wheel_floating_poly` / `single_pass_wheel`
         (program 1; `wheel_floating_poly` and `single_pass_wheel` are one pass); since 2026-12-13 also
         `tex_overlay_chrome_wheel_hi_lod`, `default_shiny_rim(_no_alpha)` and the bikes' `sprocket` (vu1.md "Inherited pass
-        state" and the three paragraphs after it). Their interims: `default_shiny_rim`'s fold (below); `default_shiny_rim`'s Ad is taken as pass 1's alpha clamped to 1 (texels above 0x80 would add more; checked
-        2026-12-21: the CLUTs of all 145 `default_shiny_rim` %0 textures in `rim.ppf` peak at exactly 0x80, so the clamp
-        never changes a value); when the view has not drawn the map, the three fall back to their pass-1 texture (what the game's bound map
-        holds then is not traced).
+        state" and the three paragraphs after it). (Resolved 2026-12-21: `default_shiny_rim`'s fold, below.) (Resolved
+        2026-12-21: `default_shiny_rim`'s Ad. Pass 1 (program 11's lit branch 0x172..0x1AE, `colorwrite rgba`) sends the
+        alpha lane min(rig.w, 1) × mem 42.w, with mem 28..30.w = 0 and mem 31.w = 1 (FUN_002AE2F8) and mem 42.w = 0x80
+        (basecolor alpha 255 → (255 + 1) >> 1), so As = (At · 128) >> 7 = At; AFAIL FB_ONLY (`failalpha rgbaonly`)
+        writes RGBA where the GEQUAL test fails, so the frame holds At everywhere pass 1 draws, and FBA_1 is never set.
+        The CLUTs of all 145 `default_shiny_rim` %0 textures in `rim.ppf` peak at exactly 0x80, so Ad ≤ 1 and the
+        port's a₁ is the GS's Ad exactly.) (Resolved 2026-12-21: the no-map fallback is unreachable in the game. The
+        pass loop FUN_0024A810 runs a pass when its bit is in DAT_00615B0C, a static 0x07FF whose only writer,
+        FUN_001A9C38 at 0x1AA2A4..0x1AA2BC, toggles only the pass-4 bit (value 4), so pass 8 runs in every view before passes 0x20,
+        0x100 and 0x400; its begin FUN_00562730 (0x24A95C) and end FUN_00562F68 (0x24AB58) run whenever the city
+        manager's +0x1D0 is set, which 0x257984..0x2579A8 creates with the city when it is null (FUN_003B1480(0x28F0) →
+        FUN_00561378 → FUN_00561540), and the loop reads DAT_00615B40 +0x1D0 without a null test of the manager
+        (0x24A94C). So every car and train draw follows its view's map. The port draws the map whenever a city or the
+        garage is loaded (main.rs `frame_from`); the pass-1-texture fallback (and the trains' left-out pass 2) runs
+        only with no city loaded, a PC-only case. Inference: an allocation failure at FUN_003B1480 is not considered.)
       - Resolved 2026-12-21: `sprocket`'s UV set. Its draw FUN_003BA780 reads `sprocketSpeed` from the draw's variable
         array (param 3) at the index its constructor FUN_003BA6F8 stores at +0x30 (FUN_002B3290 registers the name with
         default 0 in the template's registry list +0xC, FUN_002B31E8 returns its position), and sets pass 1's layer byte
@@ -2465,8 +2479,22 @@ values below are interim placeholders that keep the engine runnable; each must b
         (`ps2blend Cs 0 Ad Cd` added over pass 1's normal blend): the GS gives min(c₁a₁ + Cd(1 − a₁) + e·k·a₁, 1), the port
         min(c₁ + e·k, 1)·a₁ + Cd(1 − a₁), lower where c₁ + e·k > 1 and a₁ < 1. That happens: of the 117 `default_shiny_rim`
         pass-1 textures in the exports, 324,489 of 475,200 texels have alpha below 0x80 (80,667 at or above the alpharef
-        32). Interim: drawing it exactly needs a premultiplied blend (One, OneMinusSrcAlpha with the fragment × a₁),
-        which is min(min(X, 1) + Y, 1) = min(X + Y, 1); not ported (the per-pass fog of pass 2 is not traced either). `more_chrome_wheel` pass 1's vertex
+        32). Resolved 2026-12-21 (vu1.md "`default_shiny_rim` / `_no_alpha`"): the GEQUAL pipelines (`Pass::
+        TypeBlendGequal`, the rim pass's states `[3, 0] [4, 5] [5, 32] [12, 1]`) now blend premultiplied (One,
+        OneMinusSrcAlpha) with the fragment forming Cs·As (scene.wgsl `gequal_out`), which for an operand in [0, 1] is
+        the normal blend unchanged, and for `default_shiny(_rim)` sends (fog(c₁) + fog(e·k))·a₁: blended,
+        min(min(X, 1) + Y, 1) = min(X + Y, 1), the GS's sum. Pass 2's fog: program 11's shared tail (0x1F0..0x214) writes
+        F = clamp((w − mem 32.x) · mem 32.y, mem 32.z, mem 32.w) into each vertex's XYZF when mem 34.x bit 3 (state 2 <<
+        3) is set, and in the gu128_onoff `x_off` save's DMA list (`scratch/gu126lo/x_off_car.txt`) the Jetta's
+        `default_shiny` trim (the same states as `default_shiny_rim`) draws pass 1 with TEST 0x5110B, ALPHA 0x44, m34
+        0xCA and pass 2 (0x113E1C / 0x11461C) with TEST 0x51103, ALPHA 0x58 (Cs·Ad + Cd), ZBUF ZMSK, m34 0xF8 and
+        PRMODE 0x78 (FGE): both passes are fogged, so the term is fogged on its own before the add, as ported. Verified by
+        the test `shiny_rims_add_or_blend_the_map` (the GS's two passes against the premultiplied fragment), the cargo
+        suite and the goldens: all 8 pixel-identical to the previous build (the 350Z's `lit_textured` on the same
+        pipelines unchanged), and local Jetta / Cien garage renders identical: `default_shiny_rim` is the same
+        40-triangle inner barrel in all 77 car exports that use it, culled and hidden from these views. Remaining: the
+        body's `default_shiny` (a two-pass sweep template, exported without states) draws through `Pass::Default`, not
+        these pipelines, so its fold keeps the single clamp (GU-126's states for multi-pass body templates). `more_chrome_wheel` pass 1's vertex
         alpha is taken as 0x80, as masked_chrome's (checked 2026-12-21: pass 1 runs the base renderer, whose alpha is
         the +128 alpha byte / 255, and every `more_chrome_wheel`, `default_shiny_rim` and `_no_alpha` vertex in
         `rim.ppf`'s level-0 meshes holds 255, so the factor is 1 as taken, less `ftoi0`'s step listed below).
@@ -2487,7 +2515,13 @@ values below are interim placeholders that keep the engine runnable; each must b
         most 44 / 255), all within tolerance. No golden shows the rims' `_aa` class. Interim: the edge draw runs after
         the batch's interiors, where the GS draws each triangle's edges with that triangle. The coverage near a corner
         is the product of the edges' fractions, where the GS steps each edge separately. A triangle crossing the eye
-        plane gets no edge draw. The image has not been compared with PCSX2.
+        plane gets no edge draw. The image has not been compared with PCSX2. Checked 2026-12-21 against GU-126's
+        carpaint leftover (bce98037): it does not reach the rim classes. The wheel parts draw before the body's first
+        carpaint (the `x_off` save: the exhaust and wheel draws precede 0x10E2BC), each car starts from the defaults
+        (FUN_002CE830's FUN_002A4EF0 at 0x2CEC98) and each tyre's FUN_003BF000 restores them; the chrome rim templates
+        set their own alpha test (`_aa` / hi_lod / `tex_overlay` / `more_chrome_wheel` ALWAYS, `default_shiny_rim`
+        GEQUAL 32) and the others draw under the defaults' NOTEQUAL 0. The port keeps the defaults for the wheel
+        models (`after_carpaint` excludes them), as the game.
       - The rims take their car's rig, as every car's materials do (each opponent its own since 2026-12-20).
       - Resolved 2026-12-21: the instances' own colour arguments. The constructor FUN_003BDA28 (class 0x19; 0x1A / 0x1B
         alike) sets flag +0x40 = 1 and parses arguments [1..4] into +0x30..+0x3C when the template has five or more,
@@ -2546,7 +2580,8 @@ values below are interim placeholders that keep the engine runnable; each must b
         instance rig, `Renderer::set_object_rigs`; passes 3 and 1 on program 1's lit branch in one normal-blended
         fragment, `fs_train` / `lighting::train_body`). Pass 2 (ported 2026-12-13): the `train.shadert` class draw
         FUN_003B6558 binds the environment map and uploads mem 53 = (0.4, 0.5, 1, 1.5) itself (vu1.md "The trains"),
-        folded over pass 1 in `fs_train`; interim: with no map drawn the pass is left out. The fold's single clamp is
+        folded over pass 1 in `fs_train`; with no map drawn the pass is left out (a PC-only case since 2026-12-21: the
+        game's pass 8 draws the map in every view before pass 0x20, the no-map point above). The fold's single clamp is
         exact for this normal-over-normal pair up to the GS's 8-bit rounding of pass 1's frame colour (the clamp check
         above). Resolved 2026-12-21, the factory call: 0x62E528 is a factory vtable (+8 destructor 0x5C5D08, +0xC create
         by name FUN_003B3800, +0x10 FUN_003B4718, +0x14 placement fixup FUN_003B47B0, +0x18 FUN_003B50E8), built only by

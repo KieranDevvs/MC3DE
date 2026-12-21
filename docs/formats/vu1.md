@@ -315,7 +315,12 @@ pass 2 folded over pass 1 when the view drew the map.
 
 What the cars' `__envmap__` passes sample: the manager's 256 × 256 colour target (+0x28) and 16-bit depth (+0x2C),
 rebuilt for every view in phase 8 of the pass loop FUN_0024A80C (only phase 4 is gated, on a network session or one
-local player, DAT_00619B10 +0x4C = 1), so the cars of the same view (passes 0x100 / 0x400) see it.
+local player, DAT_00619B10 +0x4C = 1), so the cars of the same view (passes 0x100 / 0x400) see it. The game never draws
+a car or train without it (checked 2026-12-21, GU-127): the loop runs a pass when its bit is in DAT_00615B0C, a static
+0x07FF whose only writer (FUN_001A9C38, 0x1AA2A4..0x1AA2BC) toggles only the pass-4 bit (value 4); pass 8's begin FUN_00562730 and end
+FUN_00562F68 need only +0x1D0, which the city set-up creates when null (0x257984..0x2579A8: FUN_003B1480(0x28F0) →
+FUN_00561378 → FUN_00561540); and the loop reads DAT_00615B40 +0x1D0 without testing the manager (0x24A94C). The port's
+no-map fallbacks (the rims' pass-1 texture, the trains' left-out pass 2) are reached only with no city loaded (PC-only).
 
 - **Subject.** The view draw (0x5119F4..0x511A6C) points manager +0x48 at the view's car position (player +0x18 →
   +0x34; in the garage a copy of the garage car's) or at the static (10000, −10000, 0), then calls FUN_00562530.
@@ -662,7 +667,16 @@ is the rig-lit texture with its own states; pass 2 (`lighting none`, `texgen ref
 layer's `__envmap__` / `__specular__`) the texgen. `default_shiny_rim`: basecolor 64 64 64 127 under `modulate` → mem 42
 = (32.1, 64), colour 32 → the map × 32 / 128, `ps2blend Cs 0 Ad Cd`: added by pass 1's frame alpha (pass 1 `colorwrite
 rgba`, normal blend, alpharef 32 GEQUAL, `failalpha rgbaonly`), folded into pass 1's blend (`envmap::shiny_add`, flags
-bit 19). `_no_alpha`: pass 1 `ps2blend 0 0 As Cs`, `colorwrite rgb`; pass 2 basecolor 255 under `modulate` → the map ×
+bit 19). Pass 1's As is At exactly (alpha lane min(rig.w, 1) × mem 42.w, mem 28..30.w = 0, 31.w = 1, mem 42.w = 0x80
+from basecolor alpha 255; AFAIL FB_ONLY writes RGBA where the test fails; the `rim.ppf` CLUTs peak at 0x80), so Ad = a₁
+≤ 1. The GS clamps once after pass 2: min(fog(c₁)·a₁ + Cd(1 − a₁) + fog(e·k)·a₁, 1). Both passes are fogged: program
+11's shared tail (0x1F0..0x214) writes F = clamp((w − mem 32.x) · mem 32.y, mem 32.z, mem 32.w) into XYZF with mem 34.x
+bit 3, and the gu128_onoff `x_off` save's Jetta `default_shiny` trim (same states) sends pass 2 with TEST 0x51103,
+ALPHA 0x58, ZBUF ZMSK, PRMODE 0x78 (FGE) and m34 0xF8 (pass 1: TEST 0x5110B, ALPHA 0x44, m34 0xCA). Ported 2026-12-21
+(GU-127): the GEQUAL pipelines blend premultiplied (One, OneMinusSrcAlpha; scene.wgsl `gequal_out`), the fragment
+sending (fog(c₁) + fog(e·k))·a₁ for this template and clamp(fog(c))·As otherwise (the normal blend unchanged), which
+blends to the GS's sum exactly (`envmap::shiny_add_gs` / `shiny_add_premultiplied`). The body's `default_shiny`, drawn
+through `Pass::Default` (no exported states), keeps the single-clamp fold. `_no_alpha`: pass 1 `ps2blend 0 0 As Cs`, `colorwrite rgb`; pass 2 basecolor 255 under `modulate` → the map ×
 1 laid over by its alpha × ⌊128 · F⌋ / 128, F = clamp(n_c.w + 1, 0.2, 0.8) (`ps2blend Cs Cd As Cd`; `envmap::shiny_blend`,
 flags bits 19 + 20).
 

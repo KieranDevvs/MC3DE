@@ -220,6 +220,18 @@ pub fn shiny_add(c1: Vec3, env: Vec3) -> Vec3 {
     c1.clamp(Vec3::ZERO, Vec3::ONE) + env * (32.0 / 128.0)
 }
 
+/// `default_shiny(_rim)` as the GS draws it (GU-127): pass 1 normal-blended over `cd` (its As `a1` left in the frame,
+/// `colorwrite rgba`, AFAIL FB_ONLY), then pass 2's map × 32 / 128 added by that Ad, the sum clamped once (COLCLAMP).
+pub fn shiny_add_gs(c1: Vec3, a1: f32, env: Vec3, cd: Vec3) -> Vec3 {
+    (c1.clamp(Vec3::ZERO, Vec3::ONE) * a1 + cd * (1.0 - a1) + env * (32.0 / 128.0) * a1).min(Vec3::ONE)
+}
+
+/// The port's fragment for it (scene.wgsl `gequal_out`, drawn One / OneMinusSrcAlpha): (c₁ + map term) · a₁, clamped
+/// by the target. Blended, min(min(X, 1) + Cd(1 − a₁), 1) = min(X + Cd(1 − a₁), 1): [`shiny_add_gs`] exactly.
+pub fn shiny_add_premultiplied(c1: Vec3, a1: f32, env: Vec3) -> Vec3 {
+    (shiny_add(c1, env) * a1).min(Vec3::ONE)
+}
+
 /// `default_shiny_rim_no_alpha`'s pass 2: the map (basecolor 255 under `modulate`: × 1) laid over pass 1 by its
 /// alpha × `shiny_alpha` (`ps2blend Cs Cd As Cd`).
 pub fn shiny_blend(c1: Vec3, env: Vec4, n_c_w: f32) -> Vec3 {
@@ -564,6 +576,19 @@ mod tests {
         let (c1, a1, env, cd) = (Vec3::splat(0.2), 0.75, Vec3::splat(0.8), Vec3::splat(0.1));
         let two = c1 * a1 + cd * (1.0 - a1) + env * 0.25 * a1;
         assert!((shiny_add(c1, env) * a1 + cd * (1.0 - a1) - two).length() < 1e-6);
+        // GU-127: where c1 + the map term passes 1 under a1 < 1 the single-clamped fold drops light the GS keeps; the
+        // premultiplied fragment matches the GS's sum.
+        let (c1, a1, env, cd) = (Vec3::splat(0.9), 0.5, Vec3::ONE, Vec3::splat(0.6));
+        assert!((shiny_add_gs(c1, a1, env, cd) - Vec3::splat(0.875)).length() < 1e-6);
+        let folded = shiny_add(c1, env).min(Vec3::ONE) * a1 + cd * (1.0 - a1);
+        assert!((folded - Vec3::splat(0.8)).length() < 1e-6);
+        let blend = |x: Vec3| (x.min(Vec3::ONE) + cd * (1.0 - a1)).min(Vec3::ONE);
+        for (c1, a1) in [(0.9, 0.5), (0.2, 0.75), (1.0, 1.0), (0.7, 0.1), (1.0, 0.0)] {
+            let (c1, env) = (Vec3::splat(c1), Vec3::new(1.0, 0.4, 0.0));
+            let got = (shiny_add_premultiplied(c1, a1, env).min(Vec3::ONE) + cd * (1.0 - a1)).min(Vec3::ONE);
+            assert!((got - shiny_add_gs(c1, a1, env, cd)).length() < 1e-6, "{c1} {a1}");
+        }
+        assert!((blend(shiny_add_premultiplied(Vec3::ONE, 1.0, Vec3::ONE)) - Vec3::ONE).length() < 1e-6);
         // `_no_alpha`: basecolor 255 under modulate (× 128 / 255 → 128 = 1), blended by texel alpha × F.
         let c = shiny_blend(Vec3::ZERO, Vec4::new(1.0, 1.0, 1.0, 1.0), -0.5);
         assert!((c - Vec3::splat(0.5)).length() < 1e-6);
