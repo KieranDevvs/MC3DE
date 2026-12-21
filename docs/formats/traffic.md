@@ -168,7 +168,13 @@ exports each as `out/engine/<va>.glb` with its bound. The shells' vertex colours
 no morph stage and reads no vertex colour (vu1.md): the template's "deform by cpv info" comment notwithstanding, the
 traffic bodies do not deform (R-20); their damage shows as the loose parts below. Its
 `ps2blend Cd Cs 0 As 0` parses (operands fall back to Cs / As when unmatched, FUN_002AFFE0) to (Cd − Cs)·As + Cs,
-and with the shells' vertex alpha (0 or 0.0039) and modulate As ≈ 0, so the body is drawn opaque (R-08).
+and with the shells' vertex alpha (0 or 0.0039) and modulate As ≈ 0, so the body is drawn opaque (R-08). The four
+Tokyo shells (`va_bus_t`, `va_cargotruck_t`, `va_cop_t`, `va_taxi_t`) each have one vertex of alpha 1, which keeps
+them out of the exporter's opaque part, so they go out with the template's states (`[3, 0x10001], [4, 1], [5, 0],
+[9, 15]`). Since program 15 reads no vertex colour that vertex changes nothing, and since 2026-12-21 the engine
+resolves those states, as any (Cd − Cs)·As + Cs / ALWAYS / depth-write state, to `Pass::BaseColor` like the other
+shells (`gs::RenderState::pass`, GU-125); before, they drew in the default pass, whose GREATER 0x37 test drops every
+texel of a base alpha 0 (an opaque car).
 
 **Paint and draw distance (traced 2026-12-13, GU-113 / GU-114).** `ambient_body` is shader class 0x2E: its
 parameters `ambientBodyColorR/G/B/A` become the GS base colour (FUN_003B8BD8: R·255, G·255, B·255, ((int)(A·255) +

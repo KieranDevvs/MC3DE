@@ -2588,13 +2588,29 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-125 `.type` material state interims (`mc3_assets::gs`, R-08; opened 2026-12-13): the traffic and train
       materials draw with their templates' first-pass states over their renderer's (models.md "Material render
       states"), with these choices, closed 2026-12-20 with the last two traced (the changed images not compared with the PS2 game):
+      - GU-180 (texgen guard band) and GU-179 (program 21's halved RGB, the glow sprites) were checked against this note
+        on 2026-12-21: neither touches a render state, pass or draw order listed here, so neither resolves or changes
+        any part.
       - Base colour: the traffic begin sets basecolor 0x00FFFFFF (alpha 0) and only `ambient_body`'s draw leaves
         0x80FFFFFF behind, so on the PS2 the materials the first traffic car draws before its body (wheels set their
         own; `ambient_shadow` does not) have As = 0 that frame. The port draws every car with base alpha 0x80, as all
         later cars see it.
       - Multi-pass templates (`train.shadert` aside, which has Pass::Train) and states the engine has no pass for
         (another cutout reference, culled blends, AFAIL FB_ONLY, `add` / `sub` sets) keep the model's default pass
-        (normal blend, alpha test GREATER 0x37).
+        (normal blend, alpha test GREATER 0x37). A scan of every exported `.glb`'s `extras.mc3.states` (2026-12-21:
+        10 node lists, 15 material lists) found one shipped list without a pass: the four Tokyo shells' `ambient_body`
+        (`va_bus_t`, `va_cargotruck_t`, `va_cop_t`, `va_taxi_t`: `[3, 0x10001], [4, 1], [5, 0], [9, 15]`); every
+        other traffic, train and car list resolves. The remaining unmodelled states occur only in multi-pass templates.
+        (Resolved 2026-12-21: (Cd − Cs)·As + Cs, the `ps2blend Cd Cs 0 As 0` that the template parser FUN_002B0AC0
+        compiles to raw ALPHA 0x01, under ALWAYS with z write and no cull, resolves to `Pass::BaseColor`
+        (`gs::RenderState::pass`; culled it stays the default pass, since BaseColor has no culled pipeline). Those shells
+        have one vertex of alpha 1, so the exporter's `IsOpaque` left them out of the opaque part the other shells take
+        to BaseColor. VU program 15 reads no vertex colour (traffic.md "Models"), so As is the base colour's alpha (the
+        traffic fade, 0 = opaque), and the default pass's GREATER 0x37 test dropped the whole body. Unit tests
+        `traffic_materials_resolve_over_the_pass_0x20_begin`. Before / after render: Tokyo midnight, 350Z at 60 frames,
+        `--cam -190,40,88,1.57,-0.7`. The far bus drew only its wheels and lamps before and draws its painted body now.
+        The eight goldens are pixel-identical with and without the change, because none shows a Tokyo shell. Not
+        compared with a running PS2 game.)
       - Frame alpha: `colorwrite rgb` is modelled (`Batch::rgb_only`), and since 2026-12-21 the unblended passes'
         As (`train_people` / `train_inside`, `aa_trim` / `aa_chrome`, written as 1 before) and the folded car passes
         listed under GU-128; `colorwrite a` on the templates other than the water and `masked_chrome`, and AFAIL

@@ -126,7 +126,8 @@ impl RenderState {
         match self.cull {
             2 => match self.pass() {
                 Some(p) => (Some(p), false),
-                None => (RenderState { cull: 0, ..*self }.pass(), true),
+                // Pass::BaseColor has no culled pipeline: the model's default pass, culled.
+                None => (RenderState { cull: 0, ..*self }.pass().filter(|&p| p != Pass::BaseColor), true),
             },
             _ => (self.pass(), false),
         }
@@ -146,6 +147,15 @@ impl RenderState {
                 // `alpharef 5` → AREF 2 (wgsl TYPE_CUTOUT_REF).
                 (GREATER, 2, 0, 0, true) => Some(Pass::TypeCutout),
                 (GREATER, 2, 2, 2, true) => Some(Pass::TypeCutoutDepth),
+                _ => None,
+            };
+        }
+        // (Cd − Cs)·As + Cs (`ps2blend Cd Cs 0 As 0`: the traffic begin's raw 0x01, and `ambient_body`'s own) under
+        // ALWAYS with depth: Pass::BaseColor, whose As is the texture alpha × the base colour's (the Tokyo shells,
+        // whose one vertex of alpha 1 kept them out of the exporter's opaque part; program 15 reads no vertex colour).
+        if self.alphablend && matches!(self.alpha(), (1, 0, 0, 0, _)) {
+            return match (self.atst, self.cull, self.zwrite) {
+                (ALWAYS, 0, true) => Some(Pass::BaseColor),
                 _ => None,
             };
         }
@@ -174,6 +184,7 @@ mod tests {
 
     // The first-pass state streams of the templates the traffic and trains use (TemplateStates.States).
     const AMBIENT_WHEEL: &[(u8, u32)] = &[(3, 0), (4, 6), (5, 0), (9, 7), (12, 3)];
+    const AMBIENT_BODY: &[(u8, u32)] = &[(3, 0x10001), (4, 1), (5, 0), (9, 15)];
     const AMBIENT_SHADOW: &[(u8, u32)] = &[(3, 0), (7, 0), (9, 7)];
     const EMISSIVE_HEADLIGHT: &[(u8, u32)] = &[(3, 0), (4, 1)];
     const AMBIENT_EMISSIVE_BRAKELIGHT: &[(u8, u32)] = &[(3, 0)];
@@ -210,8 +221,15 @@ mod tests {
         assert_eq!(t(AMBIENT_SHADOW), Some(Pass::TypeBlendAlwaysNoZ));
         assert_eq!(t(EMISSIVE_HEADLIGHT), Some(Pass::TypeBlendAlways));
         assert_eq!(t(AMBIENT_EMISSIVE_BRAKELIGHT), Some(Pass::TypeBlendAlways));
-        // A template that sets no blend keeps the begin's (Cd − Cs)·As + Cs: no engine pass.
-        assert_eq!(t(&[(9, 7)]), None);
+        // A template that sets no blend keeps the begin's (Cd − Cs)·As + Cs: Pass::BaseColor.
+        assert_eq!(t(&[(9, 7)]), Some(Pass::BaseColor));
+        // `ambient_body` (`ps2blend Cd Cs 0 As 0`, `alphafunc always`, `colorwrite rgba`) as the Tokyo shells
+        // (va_bus_t, va_cargotruck_t, va_cop_t, va_taxi_t) export it.
+        assert_eq!(t(AMBIENT_BODY), Some(Pass::BaseColor));
+        // Without depth, with another test or culled it has no engine pass.
+        assert_eq!(t(&[(3, 0x10001), (7, 0)]), None);
+        assert_eq!(t(&[(3, 0x10001), (4, 6)]), None);
+        assert_eq!(RenderState::TRAFFIC.with(AMBIENT_BODY).with(&[(0, 2)]).pass_and_cull(), (None, true));
     }
 
     #[test]

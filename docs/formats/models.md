@@ -110,7 +110,7 @@ and leaves nothing behind (carpaint's FUN_003B6DC8 is the exception: it only mar
   only the lighting.
 
 Resolved per material (`mc3_assets::gs::RenderState`): `ambient_wheel` (normal, GREATER 0, rgb
-only on fail) blend and drop As = 0 texels; `ambient_shadow` (normal, `depthwrite 0`) blends every texel without
+only on fail) blend and drop As = 0 texels; `ambient_body` (`ps2blend Cd Cs 0 As 0`, ALWAYS, z write: (Cd − Cs)·As + Cs, the Tokyo shells; traffic.md "Models") is `Pass::BaseColor`; `ambient_shadow` (normal, `depthwrite 0`) blends every texel without
 depth in the traffic pass (ATST ALWAYS from the begin), drops As = 0 over the defaults; `emissive_*`,
 `ambient_emissive_*` and `default` blend every texel with depth; `train_inside` writes Cs where As > 2 / 128 and only
 depth elsewhere, back faces culled; `train_people` writes Cs where As > 2 / 128 and nothing elsewhere, no culling;
