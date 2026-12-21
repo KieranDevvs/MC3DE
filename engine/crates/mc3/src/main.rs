@@ -7422,6 +7422,14 @@ impl Game {
         }
     }
 
+    /// The control channel's `tp-racer`: opponent `i` put on the ground at `at` (port tooling, GU-94).
+    fn teleport_racer(&mut self, i: usize, at: Vec3, heading: f32) -> bool {
+        let (Some(world), Some(o)) = (&mut self.world, self.opponents.get_mut(i)) else { return false };
+        let ok = o.car.teleport(world, at, heading);
+        log::info!("teleport racer {i}: ({:.0}, {:.0}, {:.0}) {}", at.x, at.y, at.z, if ok { "placed" } else { "no ground" });
+        ok
+    }
+
     /// Replaces the prop bodies with the current variant's (`<variant>_props_physics.json`), when driving.
     /// The variant's prop library pack (FUN_00391DC0): `<stem>_garage_props.pck` in the garage, else `<stem>_props.pck`.
     fn prop_library(&self, stem: &str) -> String {
@@ -22371,6 +22379,10 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                 control::Command::Tp(at, heading) => {
                     let ok = self.game.teleport_to(Vec3::from(at), heading.to_radians(), "control");
                     reply(if ok { "ok".into() } else { "error: tp: no ground there".into() });
+                }
+                control::Command::TpRacer(i, at, heading) => {
+                    let ok = self.game.teleport_racer(i, Vec3::from(at), heading.to_radians());
+                    reply(if ok { "ok".into() } else { "error: tp-racer: no such racer or no ground there".into() });
                 }
                 control::Command::Quit => {
                     reply("ok".into());

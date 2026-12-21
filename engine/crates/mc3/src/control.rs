@@ -32,6 +32,9 @@ pub enum Command {
     State,
     /// `tp x,y,z,h`: the player's car teleported (heading in degrees).
     Tp([f32; 3], f32),
+    /// `tp-racer i x,y,z,h`: opponent `i`'s car teleported (heading in degrees), to place a view's racers for a
+    /// comparison with PCSX2 (GU-94).
+    TpRacer(usize, [f32; 3], f32),
     Quit,
 }
 
@@ -96,6 +99,15 @@ pub fn parse(line: &str) -> Result<Command, String> {
                 return Err("tp: want x,y,z,heading".into());
             }
             Command::Tp([v[0], v[1], v[2]], v[3])
+        }
+        "tp-racer" => {
+            let (i, rest) = args.split_first().ok_or("tp-racer: want i x,y,z,heading")?;
+            let i = i.parse::<usize>().map_err(|e| format!("tp-racer: {e}"))?;
+            let v: Vec<f32> = rest.join("").split(',').map(|x| x.trim().parse::<f32>()).collect::<Result<_, _>>().map_err(|e| format!("tp-racer: {e}"))?;
+            if v.len() != 4 {
+                return Err("tp-racer: want i x,y,z,heading".into());
+            }
+            Command::TpRacer(i, [v[0], v[1], v[2]], v[3])
         }
         "quit" => Command::Quit,
         _ => return Err(format!("unknown command {verb:?}")),
@@ -210,6 +222,8 @@ mod tests {
         assert_eq!(parse("shot C:/x y.png"), Ok(Command::Shot("C:/x y.png".into())));
         assert_eq!(parse("state"), Ok(Command::State));
         assert_eq!(parse("tp -150, 7, 208, 90"), Ok(Command::Tp([-150.0, 7.0, 208.0], 90.0)));
+        assert_eq!(parse("tp-racer 2 -150,7,208,90"), Ok(Command::TpRacer(2, [-150.0, 7.0, 208.0], 90.0)));
+        assert!(parse("tp-racer x 1,2,3,4").is_err());
         assert_eq!(parse("quit"), Ok(Command::Quit));
     }
 

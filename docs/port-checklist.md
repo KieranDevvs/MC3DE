@@ -2792,6 +2792,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       0x12AF1A0..0x12AF930, 55..250 m ahead along the road and heading the same way (inferred: the racers' cars).
       Placing racers at given spots needs a port debug option that does not exist yet, so this route stops here; the
       brightness question may be settled statically instead (the icon's rig light sum × the colour).
+      2026-12-21: the control channel's `tp-racer i x,y,z,h` now places opponent i (checked on
+      sd_circuit_easy_balboa_race01). Next: read the six racers' matrices at the state's first frame (PINE, no pad
+      input needed), place the player and racers there, and compare the icons in the same view.
 - [x] GU-95 The career's dynamic difficulty at the race set-up (`difficulty::career_preset`, G-04; opened
       2026-12-08): the checkpoint mediator's vt+0x34 FUN_003F6D60 sets the current race record's difficulty
       (+0x10 / +0x14 ratio through FUN_003F65B8, once, +0x07) and FUN_003F68F8 writes the throttle scale +0x3C
