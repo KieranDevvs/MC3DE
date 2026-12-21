@@ -175,7 +175,7 @@ impl App {
             s.pending_preview = target;
             s.preview_time = 0.;
         }
-        if self.loading.is_some() {
+        if self.loading.is_some() || self.background_load.is_some() {
             return;
         }
         // The shown car leaves first (FUN_00332090); the selection at its end is the one loaded (state 5).
@@ -286,7 +286,7 @@ impl App {
         s.camera_choice = Default::default();
         s.preview_loading = true;
         s.wait_release = true;
-        self.begin_loading(args, false);
+        self.begin_background_load(args);
     }
 
     fn showroom_error(&self, model: &str, cost: i32) -> Option<&'static str> {

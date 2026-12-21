@@ -1395,10 +1395,12 @@ While +0x734 is not 0 the movie's rows are shut (FUN_00335068).
 Port: `garage::DriveOut`, `GarageCamera::follow`, `Car::garage_nitro`, `App::preview_vehicle`. Accept and Back are
 ignored during it, and the row selected at its end is the one loaded. The leaving car's
 `garage/<class>` stream plays in the speech slot, in mix group 2 (`Player Car`) without the beep (FUN_002058B0 then
-FUN_00205A20(mgr, 1, 2); `Speech::garage_drive_out`); audio exported before 2026-12-20 lacks its name. The port still loads the next car behind its loading screen (`begin_loading`, a
-whole reload), where the game swaps it in place in state 5; porting that needs a car-only load path. The port's quiet load (`Loading::quiet`,
-used when the session is unchanged) is not one: it moves the city out of the running game (`Game::take_city`) and
-presents no frames until it ends, so the last picture would stand still for the whole load. That breaks the PC rule
-that the UI never looks frozen, so the swap keeps its loading screen until the next car can load in the background
-while the garage keeps drawing (checked 2026-12-20, main.rs `quiet` frame path). Seen live in San Diego (Bel Air, Scion tC); not compared with the PS2 game.
+FUN_00205A20(mgr, 1, 2); `Speech::garage_drive_out`); audio exported before 2026-12-20 lacks its name. Since 2026-12-21 the next car loads in the
+background (`App::begin_background_load`): the whole game load runs on its thread with a copy of the city
+(`Game::clone_city`) while the garage keeps updating and drawing. Once loaded it swaps in through the quiet load's
+path, with no loading screen and no state teardown, and keeps the city's model, as the game swaps the car in place in
+state 5. A load in another world still takes the loading screen. Interim (port-only): a car is a whole game load
+rather than the game's car-only swap, so shared state the load touches (the `rand()` draws) may interleave with the
+running garage's. Checked 2026-12-21 through the control channel in a disposable career (showroom, Scion → Eclipse):
+the drive-out, the background load and the swap within a second, the city kept, no loading screen in the frames. Seen live in San Diego (Bel Air, Scion tC); not compared with the PS2 game.
 

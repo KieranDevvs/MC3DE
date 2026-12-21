@@ -3377,6 +3377,12 @@ impl Game {
         })
     }
 
+    /// `take_city`'s city as a copy, the running game keeping its own (a load behind a running garage, GU-167).
+    fn clone_city(&self, args: &Args) -> Option<KeptCity> {
+        let key = (args.scene.clone(), args.garage);
+        (self.city_model.is_some() && self.city_key.as_ref() == Some(&key)).then(|| KeptCity { city: self.city.clone(), walla: self.walla.clone() })
+    }
+
     /// The game's state for a city scene before the rest of the load (also the placeholder while loading).
     fn base(args: &Args, city: Scene) -> Game {
         let save = args.profile.as_deref().and_then(load_profile);
@@ -15823,11 +15829,22 @@ impl App {
         self.begin_loading_as(args, restart, None);
     }
 
-    /// `begin_loading` with the front end's entry type (`Loading::start`'s `entry`).
-    fn begin_loading_as(&mut self, mut args: Args, restart: bool, entry: Option<loadscreen::LoadType>) {
-        // A variant still loading belongs to the game being replaced.
-        self.pending_switch = None;
-        self.session_city = None;
+    /// The garage's next car (GU-167): the load runs on its thread with a copy of the city while the garage keeps
+    /// updating and drawing, then swaps in as a quiet load (no loading screen, no state teardown), as the game swaps
+    /// the car in place in the drive-out's state 5 (customisation.md "Drive-out"). A load in another world takes the
+    /// loading screen as before.
+    fn begin_background_load(&mut self, mut args: Args) {
+        self.prepare_load(&mut args);
+        let Some(kept) = self.game.clone_city(&args) else {
+            self.begin_loading(args, false);
+            return;
+        };
+        log::info!("load: the garage's next car in the background");
+        self.background_load = Some(Loading::quiet(&args, Some(kept)));
+    }
+
+    /// The arguments every load fixes up first.
+    fn prepare_load(&mut self, args: &mut Args) {
         // Every load collides with its own city: the arguments may still hold the last city's collision (an arcade
         // race, the garage's city change or the race editor's load in another city).
         let collision = data::collision_for_load(&args.scene, args.collision.as_deref(), args.car.is_some()).filter(|c| std::path::Path::new(c).is_file());
@@ -15836,6 +15853,15 @@ impl App {
             args.collision = collision;
         }
         args.unlock_profile = self.career.as_ref().map(|c| c.kb.p.clone());
+    }
+
+    /// `begin_loading` with the front end's entry type (`Loading::start`'s `entry`).
+    fn begin_loading_as(&mut self, mut args: Args, restart: bool, entry: Option<loadscreen::LoadType>) {
+        // A variant still loading belongs to the game being replaced, and so does a car loading behind the garage.
+        self.pending_switch = None;
+        self.background_load = None;
+        self.session_city = None;
+        self.prepare_load(&mut args);
         let kept = self.game.take_city(&args);
         // FUN_001A6798: with the session unchanged it unloads only states 4..8 (the garage, a movie, the race editor and
         // the front end) and shows no loading screen; the Instant Replay (argument 0) compares the session with itself.
@@ -19338,6 +19364,9 @@ struct App {
     args: Args,
     game: Game,
     loading: Option<Loading>,
+    /// The garage's next car loading on its thread while the garage runs on (GU-167; port-only, the game swaps the
+    /// car in place in the drive-out's state 5): moved to `loading`, as a quiet load, once it has loaded.
+    background_load: Option<Loading>,
     /// A free-roam variant switch's scene loading on a worker thread (the W-01 hotkeys; port-only), applied when it
     /// arrives (`poll_switch`).
     pending_switch: Option<(std::sync::mpsc::Receiver<Result<Option<Scene>>>, (String, String, String), Instant)>,
@@ -20348,8 +20377,22 @@ impl App {
     /// took 0.2..0.3 s on the drawing thread, a visible freeze. Runs under the boot movies too, so that the front end
     /// is ready when they end.
     fn poll_loading(&mut self) {
+        let Some(g) = &self.gfx else { return };
+        if let Some(l) = &mut self.loading {
+            Self::poll_load(g, l);
+        }
+        // The garage's next car (GU-167): once loaded it takes the quiet load's swap.
+        if let Some(l) = &mut self.background_load {
+            Self::poll_load(g, l);
+            if l.loaded.is_some() && self.loading.is_none() {
+                log::info!("load: the garage's next car swaps in");
+                self.loading = self.background_load.take();
+            }
+        }
+    }
+
+    fn poll_load(g: &Gfx, l: &mut Loading) {
         use std::sync::mpsc::TryRecvError;
-        let (Some(g), Some(l)) = (&self.gfx, &mut self.loading) else { return };
         if l.loaded.is_some() {
             return;
         }
@@ -24815,7 +24858,7 @@ fn main() -> Result<()> {
         let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
         controlmap::PadMap::load(&root.join("tune").join("controller").join("pc_controls_mouse.map")).map_err(|e| log::warn!("mouse map: {e:#}")).ok()
     }).flatten();
-    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, !args.hidden, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_wipe: None, movie_wiped: false, boot_over: false, movie_prev_pad: 0, fe_music: false, garage_music: false, quit: false, wheel: 0.0, script_start: Instant::now(), movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, open_garage_movie: false, garage_movie: None, navsys: None, pause_font: None, sub_fonts: None, typed: Vec::new(), menu_prev_pad: 0, paused_by: 0, local_prev_pad: Vec::new(), menu_prev_mouse: 0, mouse_at: (0.5, 0.5), mouse_moved: false, race_ctrl: None, career: None, career_movie: false, career_session: false, garage_return: None, test_drive: None, career_tokyo: false, session_city: None, replay_paused: false, replay_advance: false, replay_pending: None, replay_idle: 0.0, replay_keys: 0, car_choices: None, control: None, control_waits: Vec::new(), frames: 0, loading: Some(loading), pending_switch: None, args };
+    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, !args.hidden, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_wipe: None, movie_wiped: false, boot_over: false, movie_prev_pad: 0, fe_music: false, garage_music: false, quit: false, wheel: 0.0, script_start: Instant::now(), movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, open_garage_movie: false, garage_movie: None, navsys: None, pause_font: None, sub_fonts: None, typed: Vec::new(), menu_prev_pad: 0, paused_by: 0, local_prev_pad: Vec::new(), menu_prev_mouse: 0, mouse_at: (0.5, 0.5), mouse_moved: false, race_ctrl: None, career: None, career_movie: false, career_session: false, garage_return: None, test_drive: None, career_tokyo: false, session_city: None, replay_paused: false, replay_advance: false, replay_pending: None, replay_idle: 0.0, replay_keys: 0, car_choices: None, control: None, control_waits: Vec::new(), frames: 0, loading: Some(loading), background_load: None, pending_switch: None, args };
     if let Some(m) = pad2_map {
         app.input.set_pad2_map(m);
     }

@@ -1176,7 +1176,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       2026-12-20: the Paint Shop finds its menus by name, so vehicles other than the 350Z's kind open the right colours;
       exhaust and trim colours are in (customisation.md).
       2026-12-20: the shown car drives out before the next one loads, after the game's 0.5 s hold (customisation.md
-      "Drive-out"), with its class's stream (audio.md). Open in it: the loading screen the port shows for the swap.
+      "Drive-out"), with its class's stream (audio.md). 2026-12-21: the next car loads on its thread behind the running
+      garage and swaps in without a loading screen (`App::begin_background_load`), as the game swaps it in place.
       See customisation.md for evidence, interim behaviour and native save checks.
 - [x] GU-166 The career map screen (U-04, `navsys.rs`, `App::navsys_open` / `navsys_update`; opened 2026-12-15;
       frontend.md "Career map (navsys)"). Interim: Select in a career cruise or race (race state 4) opens the
