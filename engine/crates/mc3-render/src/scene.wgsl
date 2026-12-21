@@ -888,7 +888,9 @@ fn shade(in: VertexOut) -> vec4<f32> {
         // (1, 1, 1, Fresnel) × mem 42 (rgb 0xFF: × 255 / 128 under modulate), TCC 1, normal blend: the map's texel
         // × 255 / 128 laid over the paint with As = its alpha × the Fresnel term.
         if (camera.time.z > 0.5) {
-            let e = textureSample(env_tex, env_sampler, 0.2 * in.clip_xy + in.clip_n.xy + 0.5);
+            // GU-173: program 13 runs every texgen set through the one texture matrix at VU mem 16..18 (vu1.md
+            // "`carpaint_3pass_dc`"), the +0x1C record the class draw rescales: lod 1 × the view's factor.
+            let e = textureSample(env_tex, env_sampler, camera.view.x * (0.2 * in.clip_xy + in.clip_n.xy) + 0.5);
             let reflection = min(e.rgb * (255.0 / 128.0), vec3<f32>(1.0));
             rgb = mix(rgb, reflection, clamp(e.a * in.fresnel, 0.0, 1.0));
         }

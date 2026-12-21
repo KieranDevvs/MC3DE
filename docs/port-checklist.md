@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 407 / 431 items checked (94%)**
+**Progress: 408 / 431 items checked (95%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1034,7 +1034,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       templates' program-9 second passes is not traced. Interim: the engine draws a cutscene actor's first pass alone,
       with the template's basecolor (`skinned_actor` without `RiderInputs`). To resolve: trace FUN_00460350's batch
       draw and port what it runs.
-- [ ] GU-173 The car shader classes' reflection scale (R-11; opened 2026-12-21, found with F-19). FUN_003B5F50(lod,
+- [x] GU-173 The car shader classes' reflection scale (R-11; opened 2026-12-21, found with F-19). FUN_003B5F50(lod,
       texture-matrix record), which sets a layer's `scales` / `scalet` to lod · (0.35 + 0.65 · (fov − 25) / 40), is
       called by 36 class draws (0x3B6DC8 … 0x3C3520), the car classes' included (e.g. `default_shiny_rim`'s
       FUN_003BB378). The engine draws the car classes' texgen passes at their templates' constant scales, which match
@@ -1069,12 +1069,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       right as it is: it is `car_decal`'s (`Material::is_decal`), whose class draw FUN_003BACE0 makes no call.
       Carbon fibre's passes 2 / 3 too (2026-12-21; inference: the instance's only
       texture-matrix record is +0x1C, compiled 0.5, the scale those passes cite; the golden cars carry no carbon, so the
-      images are unchanged). Still at the compiled scale: carpaint's pass 3 (its layer has no record in the scan; which
-      matrix it reads is not traced; tried 2026-12-21 with the +0x1C record's factor, as carbon's: the paint's
-      reflection changes enough to fail three garage goldens (up to 1.67 % of pixels), so it stays at 1 until the
-      program-13 pass's matrix is traced or compared in PCSX2) and `tire` (lod 0.5; the engine draws no tyre texgen pass). Not yet ported: the engine's car texgen
-      passes (scene.wgsl `texgen.y`, the 0.5 literals of the masked / chrome / rubber / glass paths, carpaint's 1) keep
-      the compiled scale.
+      images are unchanged). Carpaint's pass 3 too (resolved 2026-12-21): program 13 runs both texgen sets through the one
+      texture matrix at VU mem 16..18 and its three passes share the coordinates (vu1.md "`carpaint_3pass_dc`"), so
+      pass 3 reads the +0x1C record the class rescales; the three garage goldens were re-stored one at a time after
+      checking that every changed pixel lies on the car (the paint's reflection, up to 1.67 % of pixels). Not drawn: `tire` (lod 0.5; the engine draws no tyre texgen pass).
 - [x] GU-172 Car shaders' undrawn second passes (R-11; opened 2026-12-20, found while closing GU-12). The engine
       draws only the first pass of these templates' two (shaderlib, PS2 section), so the layer the second lays over the
       car is missing:
