@@ -2033,6 +2033,16 @@ values below are interim placeholders that keep the engine runnable; each must b
         0.209): looking along −z, 15.2° down), but it is not shown to be the render view: the far rail / horizon sits
         at about the same row in both frames, which a 15° difference in pitch would move by well over 100 pixels.
         Still to find: the PS2's actual view and projection (the matrix the city draw uploads to VU1).
+        Correction (2026-12-21): the framing does match. Cross-correlating row-brightness gradients between the PS2
+        draw buffer and the port's parked-racer shot (scaled to 512 × 448) gives a shift of 0 rows for the far bridge
+        and buildings, the car (roof to bumper) and the lamp post; the "car lower in the port" reading was by eye and
+        wrong, so the view needs no change and the 0x19F314 matrix is not used. Region means at that alignment, PS2 /
+        port (ratio of sums): car body box (48, 26, 25) / (53, 28, 27) 0.92; boot (34, 13, 12) / (28, 15, 15) 1.03;
+        lower body (28, 9, 9) / (40, 15, 15) 0.65; road left (43, 41, 39) / (47, 45, 45) 0.89; road right 0.89; sky
+        (23, 20, 19) / (23, 21, 19) 0.99; buildings (29, 29, 26) / (25, 25, 23) 1.16. So the earlier "PS2 car 1.3×"
+        came from misaligned regions; against the PS2's own frame the scene agrees within about ±15 % with no single
+        global factor. The largest gap left is the car's lower body (port brighter: its lower panels and the shadowed
+        sill), a car-shading detail for GU-126 / GU-127 rather than this glow entry.
       - The same matched frame shows the player's Jetta from behind: PCSX2's paint reads brighter and redder (boot
         lid (50, 44, 43) vs the port's (35, 32, 32); rear panel (47, 21, 21) vs (29, 15, 15)) with its camera a little
         closer. Not a fair paint check yet: the port loaded the stock `vp_jetta_03`, while the state's car may carry
