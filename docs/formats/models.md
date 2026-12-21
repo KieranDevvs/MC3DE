@@ -175,7 +175,8 @@ Ported: the exporter writes each car material's bucket as `extras.mc3.sweep` (`M
 instances agree); a model with swept materials is drawn by the engine's car steps after the city's blend slot and
 the props with `alpha` (`Renderer`, `Draws::CarBody` / `CarGlass`), its batches ordered by (sweep, primitive) with the
 wheel models (no sweep) first, sweeps 5 / 6 in the second step. The cull: `gs::RenderState::CARS` is the defaults
-with cull 2, and a swept material resolves to its unculled pass drawn through the renderer's back-culled pipelines
+with cull 2, and a swept material (or one of the wheel parts, which the parts draw culls the same way: its eleventh
+argument is always 1) resolves to its unculled pass drawn through the renderer's back-culled pipelines
 (`RenderState::pass_and_cull`, `Material::cull`; a template's own `cull none` wins). The cull keeps the faces the
 mesh programs keep (vu1.md "Back-face cull"): the strip triangles are wound by the batch's vertex parity, not the
 strip's (`PckMesh.StripTriangles`, mesh-pck.md).

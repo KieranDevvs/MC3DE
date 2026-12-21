@@ -845,13 +845,26 @@ impl Scene {
     /// Resolves every material's `states` over `base` (the drawing renderer's state, `gs::RenderState`) into its
     /// `pass` (R-08).
     pub fn resolve_material_states(&mut self, base: gs::RenderState) {
-        for m in &mut self.materials {
+        // The wheel parts (tyre, rim, brake): the parts draw FUN_00304278 sets cull 2 before each, by its eleventh
+        // argument, which its only caller FUN_002FD818 passes as 1 (0x2FE700).
+        let wheel: std::collections::HashSet<usize> = self
+            .instances
+            .iter()
+            .filter(|i| is_wheel_part(&i.name))
+            .flat_map(|i| self.meshes[i.mesh].primitives.iter().map(|p| p.material))
+            .collect();
+        for (k, m) in self.materials.iter_mut().enumerate() {
             let (pass, cull) = base.with(&m.states).pass_and_cull();
             m.pass = pass.filter(|_| !m.states.is_empty());
-            // The cull of a material drawn by a sweep (the car's own materials; the wheel models' draws are separate).
-            m.cull = cull && m.sweep.is_some();
+            // The cull of a material drawn by a sweep (the car's own materials) or by the wheel parts draw.
+            m.cull = cull && (m.sweep.is_some() || wheel.contains(&k));
         }
     }
+}
+
+/// A wheel part's instance: a tyre, rim or brake library model (`tire.ppf#`, `rim.ppf#`, `brake.ppf#`).
+pub fn is_wheel_part(name: &str) -> bool {
+    ["tire.ppf#", "rim.ppf#", "brake.ppf#"].iter().any(|k| name.contains(k))
 }
 
 fn collect_instances(node: &gltf::Node, parent: Mat4, out: &mut Vec<Instance>) {
@@ -1315,14 +1328,22 @@ mod data_tests {
     }
 
     #[test]
-    fn only_swept_materials_take_the_sweeps_cull() {
+    fn swept_materials_and_wheel_parts_take_the_cull() {
         let mat = |states: Vec<(u8, u32)>, sweep| Material { name: "m".into(), base: None, base_color: [1.0; 4], layer: Layer::None, uv_scroll: [0.0; 2], tex_matrix: None, slot: None, states, pass: None, sweep, cull: false, rim: false, rim_insert: false, brake: None };
         let window = vec![(3, 0), (4, 1), (9, 15)];
-        let mut s = Scene { materials: vec![mat(window.clone(), Some(5)), mat(Vec::new(), Some(0)), mat(Vec::new(), None)], ..Default::default() };
+        let mesh = |material| Mesh { name: "m".into(), primitives: vec![Primitive { vertices: vec![], indices: vec![], material }] };
+        let inst = |mesh, name: &str| Instance { pass: Pass::Opaque, mesh, transform: Mat4::IDENTITY, name: name.into(), lod: None, rim_look: 0, parts: vec![], sphere: None, pvs: None, reflected: false, states: vec![], bone: None };
+        let mut s = Scene {
+            materials: vec![mat(window.clone(), Some(5)), mat(Vec::new(), Some(0)), mat(Vec::new(), None), mat(Vec::new(), None)],
+            meshes: vec![mesh(2), mesh(3)],
+            instances: vec![inst(0, "resources/vehicle/rim.ppf#12"), inst(1, "grill")],
+            ..Default::default()
+        };
         s.resolve_material_states(gs::RenderState::CARS);
         let got: Vec<_> = s.materials.iter().map(|m| (m.pass, m.cull)).collect();
-        // car_window blends culled; carpaint (no states) keeps the default pass, culled; a wheel (no sweep) is not culled.
-        assert_eq!(got, vec![(Some(Pass::TypeBlendAlways), true), (None, true), (None, false)]);
+        // car_window blends culled; carpaint (no states) keeps the default pass, culled; a wheel part (no sweep) is
+        // culled by the parts draw; another unswept material is not.
+        assert_eq!(got, vec![(Some(Pass::TypeBlendAlways), true), (None, true), (None, true), (None, false)]);
         // The traffic's materials cull nothing.
         let mut t = Scene { materials: vec![mat(window, None)], ..Default::default() };
         t.resolve_material_states(gs::RenderState::TRAFFIC);

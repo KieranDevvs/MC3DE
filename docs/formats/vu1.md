@@ -448,7 +448,8 @@ when v · the wheel matrix's x row (`pfVar8[0..2]`) < −0.05 the value is 1, or
 is set, and with 3 the rim (+0xCC) and the caliper (+0xD0) are not drawn at all; the tyre always is. The only caller
 (FUN_002FD818, 0x2FE700 → 440(sp) → 16(sp)) passes the constant 1, which also selects cull 2 for every wheel part
 (DAT_70000060 = 2; 0 would draw them unculled). Which wheel side the skip hides depends on the x row's direction per
-wheel (not traced; inferred: the side facing away from the camera). Not ported. The tyre and the
+wheel (not traced; inferred: the side facing away from the camera). The skip is not ported; the cull is
+(`mc3_assets::is_wheel_part`). The tyre and the
 caliper always ask for level 0. FUN_003033A0 writes a into the rim's, tyre's and caliper's `rimSpeed`.
 The blur pick FUN_003BD4E8 belongs to `more_chrome_wheel`, `single_pass_wheel` and `wheel_floating_poly`. The packs
 store it resolved: instance +0x38 / +0x3C / +0x40 the `_m` / `_m_b1` / `_m_b2` textures, +0x44 / +0x48 the thresholds
