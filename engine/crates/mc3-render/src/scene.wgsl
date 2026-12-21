@@ -189,8 +189,12 @@ fn scene_vertex(v: VertexIn) -> VertexOut {
     // through the hook DAT_00615D08 before its draw, e.g. a train car, FUN_00213DD0).
     let r = u32(max(v.rig, 0.0) + 0.5);
     var lit = rig_row(r, 6u).rgb;
+    // FUN_002ADC28 uploads the light directions as −d_k · r_j / 128 over the model matrix's rows r_j, scale and all,
+    // so the dot −d_k · (n · M) grows with the instance's scale (vu1.md "Lighting"): the unit normal through the model
+    // matrix, not renormalised. Cars are unscaled; the distance-scaled world icons (FUN_002FF480) saturate (GU-94).
+    let n_lit = out.normal;
     for (var k = 0u; k < 3u; k++) {
-        lit += max(-dot(rig_row(r, k).xyz, n), 0.0) * rig_row(r, 3u + k).rgb;
+        lit += max(-dot(rig_row(r, k).xyz, n_lit), 0.0) * rig_row(r, 3u + k).rgb;
     }
     out.rig_color = lit;
     out.rig_ambient = vec4<f32>(rig_row(r, 6u).rgb, rig_row(r, 7u).x);

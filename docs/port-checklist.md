@@ -2862,6 +2862,15 @@ values below are interim placeholders that keep the engine runnable; each must b
       FUN_0052EE80 and the windows FUN_001C2FC0 call neither FUN_002AE2F8 nor FUN_002AE1D0, and the chrome classes
       restore the ambient after their passes (vu1.md). Still open: the last rig the city draw leaves (pedestrians,
       FUN_00460350's hook, come after the cars?) and whether the icon's GS draw has TME set (texture %0 empty).
+      Settled 2026-12-21: an unset %0 binds the texture `none` (FUN_002AFC18 looks up the name at 0x647783; city.md:
+      an 8 × 8 white texture), so the icon is textured MODULATE and the (24, 37, 123) bound above was wrong: it is
+      S × the full colour, the port's scale. The flat, full colour in PCSX2 comes from FUN_002FF480's own
+      FUN_002ADC28(0x70000000) (0x2FF9C8, when state byte 0x70000130 is set): the light directions are −d_k · r_j / 128
+      over the icon matrix's rows, which carry its distance scale (about 2.9 at 200 m), so the dots grow by it and the
+      sum clamps at 1. The port renormalised the world normal; scene.wgsl now takes the model matrix's normal as is for
+      the rig dots (no change for the unscaled cars: goldens 8 / 8 ok). In the same placement the icon is now (78, 86,
+      230) (was (63, 66, 166)) against PCSX2's (116, 131, 255). Left: the rest of that gap (the background under the
+      additive icon and the glow differ between the two frames: the racers had moved on).
 - [x] GU-95 The career's dynamic difficulty at the race set-up (`difficulty::career_preset`, G-04; opened
       2026-12-08): the checkpoint mediator's vt+0x34 FUN_003F6D60 sets the current race record's difficulty
       (+0x10 / +0x14 ratio through FUN_003F65B8, once, +0x07) and FUN_003F68F8 writes the throttle scale +0x3C

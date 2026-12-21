@@ -173,7 +173,8 @@ pass 2 folded over pass 1 when the view drew the map.
   directions at 0x6BE4F8.. and uploads mem 28..31 = (colour 0, 0), (colour 1, 0), (colour 2, 0), (ambient, 1)
   (`UNPACK` 0x6C04001C; FUN_002AE1D0 re-uploads saved colours with another ambient). Per model, FUN_002ADC28(model
   matrix, rows r0..r2) uploads mem 24..26 with quad j = (−d0·r_j, −d1·r_j, −d2·r_j, 0) / 128 (`UNPACK` 0x6C030018),
-  so with the integer normal n the program's dot k is −d_k · (n · M) / 128 = −d_k · n_world, clamped at 0; the colour
+  so with the integer normal n the program's dot k is −d_k · (n · M) / 128 = −d_k · n_world, clamped at 0 (n_world
+  not renormalised: a scaled model matrix scales the dots, e.g. the distance-scaled world icons, GU-94); the colour
   is clamp(Σ dot_k · colour_k + ambient, ≤ 1) × mem 42. Mem 42 (state replay FUN_002AD1D8, 0x2AD948..0x2ADAC0) is
   the product of state 8 (`basecolor`, 0x70000080) and state 0x0E (0x70000098, the instance colour): rgb · rgb >> 8,
   alpha · alpha >> 7, except that a neutral 0x80FFFFFF on either side takes the other as is (0x2AD974 / 0x2AD984;
