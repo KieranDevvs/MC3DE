@@ -1903,6 +1903,12 @@ values below are interim placeholders that keep the engine runnable; each must b
         one capture: next, the hat's texel under this view (its UVs) and the title capture's variant, to see which
         capture the trace fits, and whether a later full-frame step lifts the sky (frame alpha 0x40 into the glow's
         step 2 halves it, below the 54 threshold, so not the glow).
+        A HUD check in the same frames points to a global factor: the timer's gold digits (the HUD colour, the same
+        hue in both) read median (168, 118, 6) in PCSX2 and (132, 93, 5) in the port, 1.27×, the sky's ratio; the white
+        `POS` label saturates in both. The font (`spaceout-bold`, white texels up to 253) is drawn MODULATE with the
+        box's colour bytes (`text_color`), so the GS gives texel × colour >> 7 (about twice the colour for a white
+        texel). Next: the Jetta's `HudColor` bytes (decal.pck root +0x84 entry) to see which side's 2D path is off;
+        if it is the port's, the same factor may run through every layer (the display path), not the sky or glow.
       - Frame alpha (the source weight with `m_useFbAlpha`, 19 of 39 files): the port writes each draw's own As where
         the GS writes As (blending never touches it; the clear writes 0, the sky hat and single-texture city / prop
         draws their texel × vertex alpha, `city_window` its base texture's alpha, `city_road` its grain's, the decal
