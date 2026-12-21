@@ -128,6 +128,9 @@ public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnly
     /// `__envmap__`: pass 1 the rig-lit texture, pass 2 the map through program 11's texgen. Exported as
     /// `extras.mc3.shiny` ("add" / "blend") and `extras.mc3.shinyMap` (R-13).</summary>
     public IReadOnlyDictionary<string, (bool NoAlpha, bool Specular)> ShinyRim { get; init; } = new Dictionary<string, (bool, bool)>();
+    /// <summary>`default_shiny` keys whose pass 2 lays a texture instead of a map (the pumpkin head's
+    /// `fx_rider_vinyl_dot`), value = that texture's key. Exported as `extras.mc3.shinyTexture`.</summary>
+    public IReadOnlyDictionary<string, string> ShinyTexture { get; init; } = new Dictionary<string, string>();
     /// <summary>Cars: per material key, the render states of its shader instances' first pass (the pack's compiled
     /// list, <see cref="CarDefinition.ReadShaderStates"/>, ids 0, 3, 4, 5, 7, 9, 11, 12) for keys whose instances all
     /// run a single-pass template and agree; exported as the material's `extras.mc3.states` (R-08).</summary>
@@ -681,7 +684,7 @@ public sealed class ModelLoader
     private static readonly HashSet<string> RigPrograms = ["cpv_distort_vtx_dc", "noise_cn_lighttexgen_dc", "noise_cn_pointlight_dc",
         "noise_pointlight_dc", "specular2_dc", "carbon_fiber_dc", "distort_dc", "skinned_fresnel", "texgen_fresnel_dc", "light_texgen_dc", BuiltinDir];
 
-    public Model LoadCar(string packagePath, bool rimsOnly = false, bool tipsOnly = false)
+    public Model LoadCar(string packagePath, bool rimsOnly = false, bool tipsOnly = false, bool headsOnly = false)
     {
         var pkg = Package(packagePath);
         string carName = Path.GetFileNameWithoutExtension(packagePath);
@@ -707,6 +710,8 @@ public sealed class ModelLoader
         var maskedLit = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var rimOverlayKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var shinyKeys = new Dictionary<string, (bool, bool)>(StringComparer.OrdinalIgnoreCase);
+        var shinyTextureKeys = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var headMorphKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var brakeKeys = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var packTextures = CarDefinition.ReadPackTextures(data);
         var glass = CarDefinition.ReadGlassColours(data);
@@ -990,6 +995,80 @@ public sealed class ModelLoader
                 return key;
             }
             return part with { MaterialTextures = part.Mesh.Materials.Select(Key).ToList() };
+        }
+
+        // A novelty head (G-12 `getheadj..m`, F-19; cheats.md): `shared_tex.ppf` slot 17 + DAT_00619D68, one rigid model
+        // drawn by the rider draw FUN_002E97A8 through the model's vt+0x20 at the rider's `head` bone. Its templates:
+        // `default_shiny` (the happy face: pass 2 `__envmap__`; the pumpkin: pass 2 `fx_rider_vinyl_dot`, the shared
+        // texture), `chrome` with its own four arguments (the pumpkin's glow; binding `none`) and `lit_textured`
+        // (program 15; the snowman's batches carry morph vectors, which the draw scales by FUN_002F4410's table).
+        ModelPart? HeadPart(int slot)
+        {
+            if (LoadSlot(HeadPath, slot).Parts.FirstOrDefault() is not { } part) return null;
+            var pack = Ppf(HeadPath);
+            if (RebasedSlot(pack, slot) is not { } sdata || CarDefinition.ReadShaderBindings(sdata) is not { } binds) return part;
+            var hstates = CarDefinition.ReadShaderStates(sdata);
+            var named = pack.Textures(slot).Where(t => t.Name is not null).GroupBy(t => t.Name!, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+            string? Named(string name)
+            {
+                if (named.TryGetValue(name, out var tex))
+                {
+                    string key = $"{HeadPath}#{slot}@{tex.ObjectOffset:x}";
+                    if (!_slotTextures.ContainsKey(key))
+                        _slotTextures[key] = new Texture { Width = tex.Tex0.Width, Height = tex.Tex0.Height, Format = TexFormat.PA8, Flags = 0, Flags2 = 0, Palette = [], Mips = [], Rgba = pack.DecodeRgba(tex) };
+                    return key;
+                }
+                // A shared texture registered by name (FUN_003B5700: `texture/<name>.tex`).
+                string path = $"texture/{name}.tex";
+                if (!Exists(path)) return null;
+                if (!_slotTextures.ContainsKey(path)) _slotTextures[path] = Texture.Read(ReadFile(path));
+                return path;
+            }
+            string StatesOf(int si) => hstates.TryGetValue(si, out var ps)
+                ? string.Join(",", ps.Where(e => StateIds.Contains(e.Key)).OrderBy(e => e.Key).Select(e => $"{e.Key}={e.Value}")) : "";
+            void Register(string key, (string? Program, string TexCombine, int R, int G, int B, int A) pass, string template, string states)
+            {
+                (keyPasses.TryGetValue(key, out var set) ? set : keyPasses[key] = []).Add(pass);
+                (keyTemplates.TryGetValue(key, out var ts) ? ts : keyTemplates[key] = []).Add(template);
+                (keyStates.TryGetValue(key, out var ks) ? ks : keyStates[key] = []).Add(states);
+            }
+            var keys = part.Mesh.Materials.Select((m, k) =>
+            {
+                if (m.ShaderIndex >= binds.Count) return part.MaterialTextures[k];
+                var (template, names) = binds[m.ShaderIndex];
+                var pass = TemplateFirstPass(template);
+                if (hstates.TryGetValue(m.ShaderIndex, out var st) && st.TryGetValue(8, out uint bc))
+                    (pass.R, pass.G, pass.B, pass.A) = ((int)(bc & 0xFF), (int)(bc >> 8 & 0xFF), (int)(bc >> 16 & 0xFF), (int)(bc >> 24) * 2);
+                // `chrome` with its own arguments (FUN_003BC230: instance +0x54): basecolor (r, g, b) × 255, alpha 0x80, the
+                // rig's ambient lifted by the fourth; the binding `none` draws no texture (white).
+                if (template == "chrome" && CarDefinition.ChromeSetup(sdata, template, m.ShaderIndex) is { } chrome)
+                {
+                    string key = $"colour:head_chrome~{chrome.Color.R},{chrome.Color.G},{chrome.Color.B}";
+                    _slotTextures.TryAdd(key, new Texture { Width = 1, Height = 1, Format = TexFormat.PA8, Flags = 0, Flags2 = 0, Palette = [], Mips = [], Rgba = [255, 255, 255, 255] });
+                    texgenKeys[key] = chrome.Texgen;
+                    (pass.R, pass.G, pass.B, pass.A) = chrome.Color;
+                    Register(key, pass, template, StatesOf(m.ShaderIndex));
+                    return key;
+                }
+                string? own = names is [var first, ..] ? Named(first) : null;
+                if (own is null) return part.MaterialTextures[k];
+                if (template == "default_shiny" && CarDefinition.SecondLayerTextures(sdata, m.ShaderIndex) is [var map, ..])
+                {
+                    string key = $"{own}@default_shiny#{map}";
+                    _slotTextures[key] = _slotTextures[own];
+                    shinyKeys[key] = (false, map == "__specular__");
+                    if (map is not ("__envmap__" or "__specular__") && Named(map) is { } mapKey) shinyTextureKeys[key] = mapKey;
+                    Register(key, pass, template, StatesOf(m.ShaderIndex));
+                    return key;
+                }
+                string litKey = $"{own}@{template}";
+                _slotTextures[litKey] = _slotTextures[own];
+                if (pass.Program == "cpv_distort_vtx_dc") headMorphKeys.Add(litKey);
+                Register(litKey, pass, template, StatesOf(m.ShaderIndex));
+                return litKey;
+            }).ToList();
+            return part with { MaterialTextures = keys };
         }
 
         ModelPart? RimPart(int slot, int matrix, int look = 0)
@@ -1440,8 +1519,14 @@ public sealed class ModelLoader
             for (int slot = 0; slot < Ppf(ExhaustPath).Slots.Count; slot++)
                 if (TipPart(slot) is { } part) parts.Add(part with { MeshPath = $"exhaust.ppf#{slot}", Transform = Matrix4x4.Identity });
         }
-        var source = rimsOnly || tipsOnly
-            ? new Model(tipsOnly ? "vehicle:exhausts" : "vehicle:rims", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings)
+        if (headsOnly)
+        {
+            parts.Clear();
+            for (int head = 0; head < Heads; head++)
+                if (HeadPart(FirstHeadSlot + head) is { } part) parts.Add(part with { MeshPath = $"head#{head}", Transform = Matrix4x4.Identity });
+        }
+        var source = rimsOnly || tipsOnly || headsOnly
+            ? new Model(headsOnly ? "vehicle:heads" : tipsOnly ? "vehicle:exhausts" : "vehicle:rims", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings)
             : new Model($"{packagePath}:car", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings) {
             SpawnShift = CarDefinition.ReadSpawnShift(data),
             DrivingRumble = CarDefinition.ReadDrivingRumble(data),
@@ -1458,8 +1543,10 @@ public sealed class ModelLoader
             LodRule = CarDefinition.ReadLodDistances(data) is { } dist && CarDefinition.ReadLodSphere(data) is { } sphere ? [.. dist, .. sphere] : null,
         };
         return source with {
+            // Program 15's batch entry (0x06 → 0x129) runs the same morph stage (0x13B..0x15A); only the heads' snowman
+            // carries morph vectors, the car parts' +128 being the STROW fill.
             Morph = keyPasses.Where(kv => kv.Value.Count == 1 && kv.Value.First().Program == "specular2_dc").Select(kv => kv.Key)
-                .ToHashSet(StringComparer.OrdinalIgnoreCase),
+                .Concat(headMorphKeys).ToHashSet(StringComparer.OrdinalIgnoreCase),
             VertexColour = keyPasses.Where(kv => kv.Value.Count == 1 && kv.Value.First().Program == BuiltinDir).Select(kv => kv.Key)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase),
             Slots = slotKeys,
@@ -1478,6 +1565,7 @@ public sealed class ModelLoader
             MaskedLit = maskedLit,
             RimOverlay = rimOverlayKeys,
             ShinyRim = shinyKeys,
+            ShinyTexture = shinyTextureKeys,
             Brakes = brakeKeys,
             RimChrome = rimKeys,
             RimInsert = rimInsertKeys,
@@ -2097,6 +2185,9 @@ public sealed class ModelLoader
 
     private const string BrakePath = "resources/vehicle/brake.ppf";
     private const string ExhaustPath = "resources/vehicle/exhaust.ppf";
+    /// <summary>The novelty heads' pack (FUN_002CADB0's pack 7) and their slots: 17 + DAT_00619D68 (cheats.md).</summary>
+    private const string HeadPath = "resources/vehicle/shared_tex.ppf";
+    public const int FirstHeadSlot = 17, Heads = 4;
 
     private (int Slot, ModelPart Part)? LoadBrake(int model)
     {

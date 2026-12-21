@@ -475,6 +475,24 @@ exhausts.SetAction(r =>
     Console.WriteLine($"Exported {model.Parts.Count} exhaust tips.");
 });
 
+// The novelty heads (G-12 `getheadj..m`, F-19): shared_tex.ppf slots 17..20 as head_0..3.glb, by DAT_00619D68.
+var headsOut = new Argument<DirectoryInfo>("outdir") { Description = "Output directory." };
+var heads = new Command("heads", "Export the riders' novelty heads (shared_tex.ppf slots 17-20) as head_N.glb.") { archiveArg, headsOut };
+heads.SetAction(r =>
+{
+    using var archive = GameArchive.Open(r.GetValue(archiveArg)!.FullName);
+    var loader = new ModelLoader(archive) { BakeCityLayers = false };
+    var model = loader.LoadCar("vp_350z_04.dat", headsOnly: true);
+    var dir = r.GetValue(headsOut)!;
+    dir.Create();
+    foreach (var part in model.Parts)
+    {
+        string index = part.MeshPath.Split('#')[1];
+        GltfExporter.Export(model with { Parts = [part] }, loader, Path.Combine(dir.FullName, $"head_{index}.glb"));
+    }
+    Console.WriteLine($"Exported {model.Parts.Count} heads.");
+});
+
 // mc3de riders <archive> <outdir>: the 70 skinned rider models (rider.ppf) as rider_NN.glb, bind pose
 var ridersOut = new Argument<DirectoryInfo>("outdir") { Description = "Output directory." };
 var riders = new Command("riders", "Export the rider models (resources/vehicle/rider.ppf) as skinned glTF (.glb).") { archiveArg, ridersOut };
@@ -1172,6 +1190,8 @@ setup.SetAction(r =>
     rc |= Step("exhausts", Path.Combine(outDir.FullName, "exhausts"), "exhausts", assetsDat, Path.Combine(outDir.FullName, "exhausts"));
     // Bike riders (F-19): the 70 skinned rider models (rider.ppf slots, bind pose, per-shader textures) as riders/rider_NN.glb.
     rc |= Step("riders", Path.Combine(outDir.FullName, "riders"), "riders", assetsDat, Path.Combine(outDir.FullName, "riders"));
+    // The riders' novelty heads (G-12 `getheadj..m`): shared_tex.ppf slots 17..20 as heads/head_N.glb.
+    rc |= Step("heads", Path.Combine(outDir.FullName, "heads"), "heads", assetsDat, Path.Combine(outDir.FullName, "heads"));
     rc |= Step("peds", Path.Combine(outDir.FullName, "peds"), "peds", assetsDat, Path.Combine(outDir.FullName, "peds"));
     Console.WriteLine($"Exports took {sw.Elapsed.TotalSeconds:N0} s.");
     Console.WriteLine(rc == 0 ? $"Setup complete: run the engine with {Path.Combine(outDir.FullName, "atlanta_midnight_clear.glb")}" : "Setup finished with errors (see above).");
@@ -1217,7 +1237,7 @@ play.SetAction(r =>
     return p.ExitCode;
 });
 
-var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car, ppf, flash, slots, streams, banks, citytex, gltf, rims, exhausts, tires, riders, peds, collision, propPhysics, racePropPhysics, propWindows, world, audio, strings, setup, inventory, hud, screens, movies, play };
+var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car, ppf, flash, slots, streams, banks, citytex, gltf, rims, exhausts, tires, riders, heads, peds, collision, propPhysics, racePropPhysics, propWindows, world, audio, strings, setup, inventory, hud, screens, movies, play };
 rootRef = root;
 return root.Parse(args).Invoke();
 

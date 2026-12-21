@@ -172,6 +172,9 @@ public static class GltfExporter
                 // carpaint_novinyl's pass 2: the environment map by a Fresnel alpha (Model.PaintFresnel).
                 if (model.PaintFresnel.Contains(key)) slotMc3["paintFresnel"] = true;
             }
+            // A texgen without a runtime slot (the pumpkin head's `chrome` binding `none`): its class's ambient lift.
+            if (key is not null && !model.Slots.ContainsKey(key) && model.Texgen.TryGetValue(key, out var otg) && mat["extras"]?["mc3"] is JsonObject otgMc3)
+                otgMc3["texgen"] = new JsonArray(otg.X, otg.Y, otg.Z, otg.W);
             // `car_window`'s second pass: the environment map through program 10's texgen (CarDefinition.ReadWindowFresnel).
             if (key is not null && model.WindowFresnel.TryGetValue(key, out var wf) && mat["extras"]?["mc3"] is JsonObject wfMc3)
                 wfMc3["fresnel"] = new JsonArray(wf.X, wf.Y, wf.Z, wf.W);
@@ -193,6 +196,7 @@ public static class GltfExporter
             {
                 shMc3["shiny"] = shiny.NoAlpha ? "blend" : "add";
                 shMc3["shinyMap"] = shiny.Specular ? "__specular__" : "__envmap__";
+                if (model.ShinyTexture.TryGetValue(key, out var stKey) && TextureFor(stKey) is { } stIndex) shMc3["shinyTexture"] = stIndex;
             }
             // colored_glass's pass 2: the map by a Fresnel alpha (Model.GlassMap, GU-172).
             if (key is not null && model.GlassMap.Contains(key) && mat["extras"]?["mc3"] is JsonObject glMc3)

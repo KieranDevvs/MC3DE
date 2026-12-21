@@ -143,6 +143,8 @@ pub struct Rider {
     pub launch: Option<Vec3>,
     /// Instances the reset dropped (FUN_002EADE0), for the owner to take out of the world.
     pub dropped: Vec<crate::ragdoll::Ragdoll>,
+    /// How many resets have run: the novelty head's melt clock (+0x180, zeroed by the reset) lives with its draw.
+    pub resets: u32,
 }
 
 impl Rider {
@@ -170,6 +172,7 @@ impl Rider {
             ragdoll: None,
             launch: None,
             dropped: Vec::new(),
+            resets: 0,
         };
         r.reset();
         r
@@ -179,6 +182,7 @@ impl Rider {
     /// request 0 with no pending one, the lean rate 5, then the `reset` state clip (T state 6) once when the pack has
     /// one.
     pub fn reset(&mut self) {
+        self.resets = self.resets.wrapping_add(1);
         self.dropped.extend(self.ragdoll.take());
         self.launch = None;
         self.frame = 0;
@@ -873,6 +877,41 @@ fn overlay(out: &mut [f32], v: &[f32], channels: usize) {
     }
 }
 
+/// The novelty heads (G-12 `getheadj..m`, DAT_00619D68 = 0..3: happy face, pumpkin, bunny ears, snowman), drawn by
+/// FUN_002E97A8 after the body: `shared_tex.ppf` slot 17 + index at the copy of the `head` bone's matrix (+0xE0).
+pub const HEADS: u8 = 4;
+/// The snowman, whose draw melts it (FUN_002F4410).
+pub const SNOWMAN: u8 = 3;
+
+/// DAT_00649EB4 by head index, read by FUN_002E9060: whether the head hides the rider's own (all but the bunny ears).
+pub const HEAD_HIDES: [bool; 5] = [true, true, false, true, true];
+
+/// The end of the pose update FUN_002E5BC0 (0x2E8D3C..0x2E9004) when the head hides the rider's own: the `head` bone's
+/// matrix scaled by 0 (FUN_002408F8), then each child (bone +0x18, siblings +0x14) and each child's child scaled by 0
+/// with its translation set to the head's. Deeper bones are left alone.
+pub fn hide_head(pose: &mut [glam::Mat4], parents: &[i32], head: usize) {
+    let Some(at) = pose.get(head).map(|m| m.w_axis) else { return };
+    let collapsed = glam::Mat4::from_cols(glam::Vec4::ZERO, glam::Vec4::ZERO, glam::Vec4::ZERO, at);
+    let child = |p: usize| parents.iter().enumerate().filter(move |&(_, &q)| q == p as i32).map(|(i, _)| i);
+    pose[head] = collapsed;
+    let children: Vec<usize> = child(head).collect();
+    for &c in &children {
+        pose[c] = collapsed;
+        for g in child(c).collect::<Vec<_>>() {
+            pose[g] = collapsed;
+        }
+    }
+}
+
+/// The snowman's melt (0x2E9CAC..0x2E9CE0, each draw): +0x180 += the frame time DAT_00618E20, and the draw's morph
+/// table (FUN_002F4410, VU mem 792..807) is (0, 0, 1, t / 255) in every entry, t = clamp(+0x180 / 60, 0, 1): each vertex
+/// moves by (its +128 vector − 127.5) · t / 255, the whole melt taking a minute of drawn frames from the rider's reset.
+pub const MELT_SECONDS: f32 = 60.0;
+
+pub fn melt(time: f32) -> f32 {
+    (time / MELT_SECONDS).clamp(0.0, 1.0)
+}
+
 /// FUN_002E9638: the rider's LOD by the distance to the camera (× 0.333 in the Instant Replay, app state
 /// DAT_00619958 +4 = 3): below 15 m 0,
 /// 35 m 1, 50 m 2, else 4; the draw FUN_002E97A8 skips LOD 3 and above.
@@ -1015,6 +1054,26 @@ mod tests {
         // Upside down: the duck request with fade 6.
         r.throw(Mat3::from_cols(Vec3::X, -Vec3::Y, -Vec3::Z), None, &mut rand);
         assert_eq!((r.pending, r.fade_rate), (4, 6.0));
+    }
+
+    #[test]
+    fn the_head_hides_two_levels_below_it() {
+        // root → neck → head → (visor, hair_01 → hair_02 → tip), the head at (0, 2, 0).
+        let parents = [-1, 0, 1, 2, 2, 4, 5];
+        let mut pose: Vec<glam::Mat4> = (0..7).map(|i| glam::Mat4::from_translation(glam::Vec3::new(i as f32, i as f32, 0.0))).collect();
+        pose[2] = glam::Mat4::from_translation(glam::Vec3::new(0.0, 2.0, 0.0));
+        let tip = pose[6];
+        hide_head(&mut pose, &parents, 2);
+        let collapsed = glam::Mat4::from_cols(glam::Vec4::ZERO, glam::Vec4::ZERO, glam::Vec4::ZERO, glam::Vec4::new(0.0, 2.0, 0.0, 1.0));
+        assert_eq!(&pose[2..6], &[collapsed; 4]);
+        assert_eq!(pose[6], tip);
+        assert_eq!(pose[1], glam::Mat4::from_translation(glam::Vec3::new(1.0, 1.0, 0.0)));
+        assert_eq!(HEAD_HIDES[..HEADS as usize], [true, true, false, true]);
+    }
+
+    #[test]
+    fn the_snowman_melts_over_a_minute() {
+        assert_eq!((melt(0.0), melt(30.0), melt(60.0), melt(90.0)), (0.0, 0.5, 1.0, 1.0));
     }
 
     #[test]

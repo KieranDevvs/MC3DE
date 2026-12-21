@@ -116,7 +116,9 @@ public sealed class PpfPack
 
     /// <summary>
     /// The address the slot was loaded at when its objects were serialised (pointers inside the slot are
-    /// relative to it), derived from a named entry whose name string follows it. Null if the slot has none.
+    /// relative to it), derived from a named entry whose name string follows it, else from the model block: a block
+    /// header whose first word is the stored address of the model object 0x20 past it (vtable 0x007AA728; the
+    /// `shared_tex.ppf` heads 19 and 20, whose textures bind no named entry). Null if the slot has neither.
     /// </summary>
     public uint? SlotBase(int slot)
     {
@@ -124,6 +126,19 @@ public sealed class PpfPack
         for (int o = SlotHeader; o + 16 <= s.Length; o += 16)
             if (BinaryPrimitives.ReadUInt32LittleEndian(s[o..]) == NamedTextureVtable)
                 return BinaryPrimitives.ReadUInt32LittleEndian(s[(o + 8)..]) - (uint)(o + 16);
+        return ModelBlockBase(slot);
+    }
+
+    /// <summary>The model object's vtable (a slot's model block + 0x20).</summary>
+    public const uint ModelVtable = 0x007AA728;
+
+    /// <summary>The model block's base, as <see cref="SlotBase"/> takes it, ignoring named entries.</summary>
+    public uint? ModelBlockBase(int slot)
+    {
+        var s = Slot(slot);
+        for (int o = 0; o + 0x24 <= s.Length; o += 16)
+            if (BinaryPrimitives.ReadUInt32LittleEndian(s[(o + 0x20)..]) == ModelVtable)
+                return BinaryPrimitives.ReadUInt32LittleEndian(s[o..]) - (uint)(o + 0x20);
         return null;
     }
 

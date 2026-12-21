@@ -742,11 +742,17 @@ fn shade(in: VertexOut) -> vec4<f32> {
     // 11's texgen (`envmap::shiny_add` / `shiny_blend`; class mem 53 = (0.8, 0.2, 0.8, 1)), the map at texgen.y ·
     // (texgen.x · clip.xy + n_c.xy) + texgen.z. "add": × 32 / 128 added by pass 1's frame alpha (`ps2blend Cs 0 Ad Cd`,
     // folded into pass 1's normal blend); "no_alpha": laid over pass 1 by its alpha × ⌊128 · F⌋ / 128.
-    if ((material.flags & 524288u) != 0u && camera.time.z > 0.5) {
+    // Bit 1: the pass's texture is the layer texture (the pumpkin head's `fx_rider_vinyl_dot`), drawn whether or not
+    // the view drew the map.
+    let shiny_own = (material.flags & 2u) != 0u;
+    if ((material.flags & 524288u) != 0u && (camera.time.z > 0.5 || shiny_own)) {
         let suv = material.texgen.y * (material.texgen.x * in.clip_xy + in.clip_n.xy) + material.texgen.z;
         var e = textureSampleLevel(env_tex, env_sampler, suv, 0.0);
         if ((material.flags & 131072u) != 0u) {
             e = textureSampleLevel(specular_tex, env_sampler, suv, 0.0);
+        }
+        if (shiny_own) {
+            e = textureSampleLevel(layer_tex, tex_sampler, suv, 0.0);
         }
         let c1 = clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0));
         if ((material.flags & 1048576u) != 0u) {

@@ -143,7 +143,9 @@ pub enum RigPasses {
     /// clip.xy + n_c.xy) + 0.5 × (1, 1, 1, F) × mem 42. `no_alpha` false (`extras.mc3.shiny` = "add"): basecolor 64
     /// under `modulate`, the map × 32 / 128 added by pass 1's frame alpha (`ps2blend Cs 0 Ad Cd`); true ("blend"):
     /// basecolor 255, the map laid over by its alpha × ⌊128 · F⌋ / 128 (`ps2blend Cs Cd As Cd`).
-    Shiny { no_alpha: bool, specular: bool },
+    /// `texture`: the novelty pumpkin head's `default_shiny`, whose pass 2 lays a texture (`fx_rider_vinyl_dot`,
+    /// `extras.mc3.shinyTexture`) at the same texgen in place of the map.
+    Shiny { no_alpha: bool, specular: bool, texture: Option<usize> },
     /// `carpaint_novinyl`'s pass 2 (GU-12; program 7 `noise_cn_pointlight_dc`, `lighting none`, the second layer's
     /// `__envmap__` through pass 1's texgen, `modulate2x`, basecolor 255, normal blend): the map × 255 / 128 laid over
     /// pass 1 by its alpha × ⌊128 · F⌋ / 128, F = clamp((n_c.w + 1) · 0.99, 0.2, 0.9) (mem 53 = the class's registry
@@ -556,6 +558,7 @@ impl Scene {
                     Layer::Specular { texture, tint } => Layer::Specular { texture: map(&mut textures, texture), tint },
                     Layer::CarPaint { paint, vinyl, params } => Layer::CarPaint { paint: paint.map(|t| map(&mut textures, t)), vinyl: vinyl.map(|t| map(&mut textures, t)), params },
                     Layer::Rig { scale, morph, texgen, tinted, opaque, extra: RigPasses::Caliper { dot } } => Layer::Rig { scale, morph, texgen, tinted, opaque, extra: RigPasses::Caliper { dot: map(&mut textures, dot) } },
+                    Layer::Rig { scale, morph, texgen, tinted, opaque, extra: RigPasses::Shiny { no_alpha, specular, texture: Some(st) } } => Layer::Rig { scale, morph, texgen, tinted, opaque, extra: RigPasses::Shiny { no_alpha, specular, texture: Some(map(&mut textures, st)) } },
                     other => other,
                 };
                 mat
@@ -576,6 +579,7 @@ impl Scene {
                 Layer::Specular { texture, tint } => Layer::Specular { texture: texture + t, tint },
                 Layer::CarPaint { paint, vinyl, params } => Layer::CarPaint { paint: paint.map(|i| i + t), vinyl: vinyl.map(|i| i + t), params },
                 Layer::Rig { scale, morph, texgen, tinted, opaque, extra: RigPasses::Caliper { dot } } => Layer::Rig { scale, morph, texgen, tinted, opaque, extra: RigPasses::Caliper { dot: dot + t } },
+                Layer::Rig { scale, morph, texgen, tinted, opaque, extra: RigPasses::Shiny { no_alpha, specular, texture: Some(st) } } => Layer::Rig { scale, morph, texgen, tinted, opaque, extra: RigPasses::Shiny { no_alpha, specular, texture: Some(st + t) } },
                 other => other,
             };
             mat
@@ -1168,7 +1172,7 @@ fn material(m: gltf::Material) -> Result<Material> {
                     overlay: mc3["rimOverlay"].as_bool().unwrap_or(false),
                 }
             } else if let Some(shiny) = mc3["shiny"].as_str() {
-                RigPasses::Shiny { no_alpha: shiny == "blend", specular: mc3["shinyMap"] == "__specular__" }
+                RigPasses::Shiny { no_alpha: shiny == "blend", specular: mc3["shinyMap"] == "__specular__", texture: mc3["shinyTexture"].as_u64().map(|t| t as usize) }
             } else if let Some(dot) = mc3["dot"].as_u64() {
                 RigPasses::Caliper { dot: dot as usize }
             } else if mc3["glassMap"].as_bool().unwrap_or(false) {
@@ -1362,8 +1366,8 @@ mod data_tests {
         assert!(m[0].rim);
         assert!(matches!(m[1].layer, Layer::Rig { extra: RigPasses::Masked { lit: true, overlay: false, .. }, .. }));
         assert!(!m[1].rim);
-        assert!(matches!(m[2].layer, Layer::Rig { extra: RigPasses::Shiny { no_alpha: false, specular: false }, texgen: None, .. }));
-        assert!(matches!(m[3].layer, Layer::Rig { extra: RigPasses::Shiny { no_alpha: true, specular: true }, .. }));
+        assert!(matches!(m[2].layer, Layer::Rig { extra: RigPasses::Shiny { no_alpha: false, specular: false, texture: None }, texgen: None, .. }));
+        assert!(matches!(m[3].layer, Layer::Rig { extra: RigPasses::Shiny { no_alpha: true, specular: true, texture: None }, .. }));
         // The overlay's chrome takes the car's rim colour and lift like the other rim chrome.
         let mut o = m[0].clone();
         o.set_rim_chrome([1.0, 0.5, 0.0, 0.6]);

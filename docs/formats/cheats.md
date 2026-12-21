@@ -101,7 +101,38 @@ the bike fire effect and the novelty heads on the riders (F-19), and the code en
   | `getheadl` | 2 | 19 | `head_bunnyears` |
   | `getheadm` | 3 | 20 | `head_snowman` |
 
-  The skull and space helmet props are not reachable by a code.
+  The skull and space helmet props are not reachable by a code. FUN_004BD970 returns DAT_00619D68 itself
+  (0x4BD970: `lw v0, 0x619D68`), so every rider takes the head, the opponents' included.
+
+  The slots' shaders (read with the car pack readers, `CarDefinition.ReadShaderBindings` / `ReadShaderStates` /
+  `ChromeSetup`; `PpfPack.SlotBase` finds slots 19 and 20, which carry no named entries, by their model block at 0x900
+  / 0xB00 with the model vtable 0x007AA728 at +0x20):
+
+  | Slot | Templates (texture %0, second layer) |
+  |---|---|
+  | 17 | `default_shiny` (`fx_happyface`, `__envmap__`; basecolor 0x80FFFFFF) |
+  | 18 | `default_shiny` (`head_pumpkin`, `fx_rider_vinyl_dot`); `chrome` (`none`) with its own arguments (0.8, 0.8, 0.25, lift 1): the glowing face |
+  | 19 | `lit_textured` (`head_bunnyears`; program 15) |
+  | 20 | `lit_textured` (`head_snowman`; program 15) |
+
+  The snowman's batches carry morph vectors at +128 (208 distinct); the other heads' +128 is (255, 255, 255, 255) or
+  (127..128, …, 255), zone 15. The draw (FUN_002E97A8 after the body, 0x2E9C94..0x2E9D54): FUN_003B2248 makes the
+  entry resident, then the model's vt+0x20(model, rider +0x114, rider +0xE0, sweep 0..6, LOD +0x17C, 0, 0) — +0xE0
+  being the copy of the `head` bone's world matrix the pose update FUN_002E5BC0 makes at its end (0x2E8D5C..0x2E8DF4)
+  before, for a head whose DAT_00649EB4 byte is set (FUN_002E9060: 1, 1, 0, 1, 1), it scales the `head` bone by 0
+  (FUN_002408F8) and then each child (+0x18, siblings +0x14) and each child's child by 0 with the translation set to the
+  head's (+0x104..+0x10C) — two levels, not the whole subtree. The snowman first adds the frame time DAT_00618E20 to
+  +0x180 (zeroed by the reset FUN_002E4CF0) and calls FUN_002F4410(clamp(+0x180 / 60, 0, 1)): its melt. The other
+  heads draw under the morph table the bike's own draw left (FUN_002FD2E8 at 0x2FD7A4 in FUN_002FD4A8, restored after
+  the parts draw at 0x306C34; nothing else writes it before the rider draw at 0x2FF1BC): the bike's dents.
+
+  **Ported 2026-12-21** (F-19): `mc3de heads` / `setup` export `heads/head_0..3.glb` (`ModelLoader.LoadCar(headsOnly)`,
+  `HeadPart`); the engine draws the head at the rider's `head` bone under the rider rig (`draw_head`), collapses the
+  rider's own head (`rider::hide_head`), melts the snowman on the CPU (`rider::melt`) and gives the others the bike's
+  dent table. The pumpkin's `default_shiny` pass 2 lays its texture where the others lay the map
+  (`RigPasses::Shiny { texture }`). `--cheat CODE` (PC-only, for checks) applies a code at load. Checked by unit tests
+  and the four heads rendered on the 999R (front and back, the snowman at 4 s and 70 s), not compared with the PS2
+  game.
 - **DAT_0061489E** (`mdktjr`): FUN_003750A8 builds the online news URL
   `http://online.rockstargames.com/mc3/<x>/news[_preview].txt`; the flag adds `_preview`. Online services are out
   of scope for the PC port.

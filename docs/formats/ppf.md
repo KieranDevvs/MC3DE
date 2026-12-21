@@ -109,6 +109,12 @@ PSMT4) are used by no model. So the port's use of the `.tex` twins draws the gam
 `Shared_texture_slots_hold_the_tex_twins`). `psx2icon/*.xbpmap` (`pageno, offset, name, type, size`) is the **Xbox**
 layout of the same packs: its sizes are DXT sizes + 256 (8,448 = a 128x128 DXT1 + 256), not PS2 ones.
 
+A slot's base (the address its pointers are relative to) comes from a named entry (vtable `NamedTextureVtable`) when
+it has one, else from its model block: a block whose first word is the stored address of the model object 0x20 past
+it (vtable 0x007AA728). Both agree on every named slot of shared_tex (4), rim (183), tire (98), exhaust (64),
+brake (18) and rider (70); `shared_tex.ppf` slots 19 and 20 (the bunny ears and snowman heads, cheats.md
+"DAT_00619D68") have only the model block, at 0xB00 / 0x900 (`PpfPack.ModelBlockBase`).
+
 City packs (`TEXTURE.DAT resources/city/*.ppf`) have **no** object area in their slots: their
 descriptors live in the resident city files. Not decoded yet.
 

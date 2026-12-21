@@ -453,6 +453,7 @@ impl ModelBuilder {
                     Layer::Water => (3, None, [1.0; 4], [1.0; 2]),
                     Layer::Specular { texture, tint } => (4, Some(texture), tint, [1.0; 2]),
                     Layer::Rig { scale, extra: mc3_assets::RigPasses::Caliper { dot }, .. } => (0, Some(dot), scale, [1.0; 2]),
+                    Layer::Rig { scale, extra: mc3_assets::RigPasses::Shiny { texture: Some(t), .. }, .. } => (0, Some(t), scale, [1.0; 2]),
                     Layer::Rig { scale, .. } => (0, None, scale, [1.0; 2]),
                     Layer::BaseColor => (0, None, [1.0; 4], [1.0; 2]),
                     Layer::CarPaint { paint: None, vinyl: None, .. } => (0, None, [1.0; 4], [1.0; 2]),
@@ -476,7 +477,9 @@ impl ModelBuilder {
                     // `_no_alpha`'s pass 2 (program 11's texgen; texgen = (mem 53.x, scale, slide, 0)).
                     Layer::Rig { texgen, tinted, opaque, extra, .. } => (
                         m.base,
-                        8 | (texgen.is_some() as u32) << 5
+                        // Bit 1 (with bit 19): `Shiny`'s pass 2 lays the layer texture, not the map.
+                        8 | (matches!(extra, mc3_assets::RigPasses::Shiny { texture: Some(_), .. }) as u32) << 1
+                            | (texgen.is_some() as u32) << 5
                             | (tinted as u32) << 6
                             | (opaque as u32) << 7
                             | ((texgen.is_some() && m.slot.as_deref() == Some("__envmap__")) as u32) << 10

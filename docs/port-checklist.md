@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 402 / 428 items checked (94%)**
+**Progress: 403 / 428 items checked (94%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -3240,7 +3240,7 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       +0x3094; the side exhaust also needs `UseSideExhaust`, car +0x11EC; the blowers, `BlowerIdx` − 1 over table
       +0x2CDC, and the pop-up headlights, table +0x2DD4 always drawn at rest, GU-109; mudflaps and louvers are inside
       the one-shot kits and grills; closed 2026-12-13 with GU-108..110 open and the garage's live changes under C-05)
-- [ ] F-19 Bikes and choppers (two-wheel assembly, `rider/` models and shared rider animations) (from V-05: the bikes'
+- [x] F-19 Bikes and choppers (two-wheel assembly, `rider/` models and shared rider animations) (from V-05: the bikes'
       wheelies / stoppies, the bike arcade object FUN_00308F60 (vtable 0x628100, update FUN_00309070, flags 0x180000)
       the two-wheelers get in place of vehCarSim's, vehicle-arcade.md "Bitmask summary") (from G-12: the
       novelty head `Cheats::head` → `shared_tex.ppf` slots 17..20, and the bike fire toggle `Cheats::bike_fire`, cheats.md, with its sound, the vehAudio +0x7C bike loop (from A-05, audio.md "Cheat-only bike loop"); traced 2026-12-13: the rider model. FUN_002E53E8 (the rider object's setup) takes record [profile +0x1214]
@@ -3465,11 +3465,12 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       FUN_002E53E8 sets +0xD8 = the skeleton's bone named `head` (FUN_0058DEC8, string 0x649E51), and the rider update
       FUN_002E5BC0 copies that bone's 0x30-byte matrix ((+0xB0) +8, index bone +0x38) to +0xE0..+0x10C, calling
       FUN_002E9060 first when a novelty head is set. FUN_002E9060 = the byte [+0xD4] of the table 0x649EB4 (1, 1, 0, 1, 1): when set, FUN_002E5BC0
-      collapses the rider's own head — FUN_002408F8(0, matrix) on the `head` bone and every bone under it (child
-      +0x18, sibling +0x14), each moved to the head's position — so the happy face, pumpkin and snowman replace the
+      collapses the rider's own head — FUN_002408F8(0, matrix) on the `head` bone and two levels under it (child
+      +0x18, sibling +0x14; settled 2026-12-21 from 0x2E8DF8..0x2E8EE0), each moved to the head's position — so the happy face, pumpkin and snowman replace the
       head and the bunny ears (2) sit on it. FUN_002F4410(t) uploads VU1 mem 0x34 = (0, 1, 0, 0) and the 16-entry
       morph table at 0x318 (mem 792, damage.md "Deformation") = (0, 0, 1, t / 255) each: the snowman draws through
-      the morph stage with every zone's weight rising over 60 s (its melt). Not ported (the head swap).
+      the morph stage with every zone's weight rising over 60 s (its melt). Ported 2026-12-21 (cheats.md
+      "DAT_00619D68").
       **Ported 2026-12-14** (`rider.rs`, `mc3_assets::packclip`): the bike pack's clips and table T
       (`packclip::read_all` / `read_table`), the rider set-up for every two-wheeler (`rider_setup`: the carcfg's
       `RiderIdx`, else the constructor's 0; decal.pck root +0x40 record i streams `rider.ppf` slot i, handles
@@ -3489,7 +3490,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       GU-141, R-18 closed); the riders' second passes are in (2026-12-21: every rider shader class's draw, both passes
       folded into one fragment, `mc3_render::rider`, vu1.md "`skinned_fresnel` (program 9) and the rider shader
       classes"; checked by unit tests and riders 0, 9 and 24 rendered on the 999R, not compared with the PS2 game);
-      still left is the head swap (no engine code yet).
+      the head swap is in (2026-12-21: `heads/head_N.glb`, `draw_head`, `rider::hide_head` / `melt`, cheats.md
+      "DAT_00619D68"; the four heads rendered on the 999R front and back, the snowman melted at 70 s). Closed
+      2026-12-21; the cutscene actors' passes (GU-174) and the car classes' fov scale (GU-173) stay open on their own.
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:
       all 42 `va_*` `.type` models export (setup: `out/engine/<va>.glb` with bounds), and `mc3_assets::traffic` reads
       the 41 `.vehicle` tunes, 16 `.mcambientwindow` files and 12 city `.density` files (constructor defaults for the

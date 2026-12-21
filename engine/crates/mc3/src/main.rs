@@ -359,6 +359,8 @@ struct Args {
     /// `--cheat-codes TEXT` (with --main-menu --options and --shot): MenuCheats (screen 0x32) with TEXT typed and,
     /// when not empty, accepted (`_` types a space). `R2:TEXT` types TEXT and opens the R2 hotkey column instead.
     cheat_codes: Option<String>,
+    /// `--cheat CODE` (PC-only, for checks): applies the cheat CODE (`cheats::lookup`) at load, as if entered.
+    cheat: Vec<String>,
     /// `--nickname TEXT` (with --career and --shot): MenuNickname (screen 0x3E) over the career menu, the keyboard
     /// holding the profile's nickname with TEXT typed after it (`_` types a space).
     nickname: Option<String>,
@@ -663,6 +665,7 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
         manual_save: false,
         name_keyboard: None,
         cheat_codes: None,
+        cheat: Vec::new(),
         nickname: None,
         stats_display: None,
         stats_record: None,
@@ -812,6 +815,7 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
             "--manual-save" => out.manual_save = true,
             "--name-keyboard" => out.name_keyboard = Some(value()?),
             "--cheat-codes" => out.cheat_codes = Some(value()?),
+            "--cheat" => out.cheat.push(value()?),
             "--nickname" => out.nickname = Some(value()?),
             "--stats-display" => out.stats_display = Some(value()?),
             "--stats-record" => out.stats_record = Some(value()?),
@@ -1031,6 +1035,21 @@ struct CutsceneActor {
     lit_scales: Vec<Vec3>,
     /// Each material's rig ambient lift (`rider_chrome`, `mc3_render::rider::lifted_ambient`; 0 for none).
     lifts: Vec<f32>,
+    /// A bike rider's novelty head (G-12 `getheadj..m`), loaded on its first draw with one set.
+    head: Option<RiderHead>,
+}
+
+/// A rider's novelty head (`rider::HEADS`; the `heads` export of `shared_tex.ppf` slots 17..20): a rigid model drawn
+/// at the `head` bone, lit by the rider's rig.
+struct RiderHead {
+    index: u8,
+    scene: Scene,
+    model: Option<ModelId>,
+    /// The melt clock (rider +0x180) and the rider's reset count it was started at.
+    time: f32,
+    resets: u32,
+    /// The melt last written to the vertices (the snowman's).
+    drawn: Option<f32>,
 }
 
 /// The run-time inputs of a rider's shader classes (F-19): its `decal.pck` record and the car's body chrome colour.
@@ -1070,18 +1089,47 @@ fn skinned_actor(name: &str, glb: &std::path::Path, tune_root: &std::path::Path,
         None => mc3_assets::overlay::read_to_string(lib.join(&m.name)).map_or(Vec3::ONE, |t| cutscene::first_pass_lit_scale(&t)),
     }).collect();
     let lifts = scene.materials.iter().map(|m| m.rider.as_ref().map_or(0.0, |r| mc3_render::rider::shade(r, r.modulate2x).ambient_lift)).collect();
-    Ok(CutsceneActor { name: name.to_string(), scene, skin, model: None, lit_scales, lifts })
+    Ok(CutsceneActor { name: name.to_string(), scene, skin, model: None, lit_scales, lifts, head: None })
+}
+
+/// A rider's novelty head draw: which (`Cheats::head`, DAT_00619D68), the exported heads' folder, the rider rig's
+/// object-rig index, the bike's dent table and the frame time.
+struct HeadDraw<'a> {
+    index: Option<u8>,
+    dir: &'a std::path::Path,
+    rig: u32,
+    dent: Option<u8>,
+    dt: f32,
 }
 
 /// Poses and places a rider's model (FUN_00458C88's fast path from the rider's channels, skinned on the CPU), lit by
-/// `rig` through the skinned entry when there is one.
-fn draw_rider(renderer: &mut Renderer, device: &wgpu::Device, queue: &wgpu::Queue, actor: &mut CutsceneActor, rider: &rider::Rider, m: glam::Mat4, rig: Option<lightrig::Rig>, visible: bool) {
+/// `rig` through the skinned entry when there is one, then its novelty head (`draw_head`).
+fn draw_rider(renderer: &mut Renderer, device: &wgpu::Device, queue: &wgpu::Queue, actor: &mut CutsceneActor, rider: &rider::Rider, m: glam::Mat4, rig: Option<lightrig::Rig>, visible: bool, head: HeadDraw) {
     let id = *actor.model.get_or_insert_with(|| renderer.add_model(device, queue, &actor.scene));
     renderer.set_visible(id, visible);
+    let head_index = head.index.filter(|&i| i < rider::HEADS);
+    if actor.head.as_ref().is_some_and(|h| Some(h.index) != head_index) {
+        if let Some(id) = actor.head.take().and_then(|h| h.model) {
+            renderer.set_visible(id, false);
+        }
+    }
     if !visible {
+        if let Some(id) = actor.head.as_ref().and_then(|h| h.model) {
+            renderer.set_visible(id, false);
+        }
         return;
     }
-    let Ok(pose) = actor.skin.pose(&rider.channels) else { return };
+    let Ok(mut pose) = actor.skin.pose(&rider.channels) else { return };
+    // FUN_002E5BC0's end: +0xE0 = the `head` bone's matrix (found by name, FUN_0058DEC8 in FUN_002E93C0), then, for a
+    // head that hides the rider's own, the bone and two levels below it collapsed onto its position.
+    let bone = actor.skin.joints.iter().position(|j| j.name == "head");
+    let head_matrix = bone.map(|b| pose[b]);
+    if let (Some(i), Some(b)) = (head_index, bone) {
+        if rider::HEAD_HIDES[i as usize] {
+            let parents: Vec<i32> = actor.skin.joints.iter().map(|j| j.parent).collect();
+            rider::hide_head(&mut pose, &parents, b);
+        }
+    }
     let rows = [m.x_axis.truncate(), m.y_axis.truncate(), m.z_axis.truncate()];
     for (mi, mesh) in actor.scene.meshes.iter().enumerate() {
         for (pi, prim) in mesh.primitives.iter().enumerate() {
@@ -1105,6 +1153,65 @@ fn draw_rider(renderer: &mut Renderer, device: &wgpu::Device, queue: &wgpu::Queu
         }
     }
     renderer.set_instances(queue, id, &vec![m; actor.scene.instances.len()]);
+    if let (Some(index), Some(local)) = (head_index, head_matrix) {
+        draw_head(renderer, device, queue, actor, rider, index, m * local, &head);
+    }
+}
+
+/// FUN_002E97A8 after the body (0x2E9C94..0x2E9D54): the head entry's model (`shared_tex.ppf` slot 17 + index; +0xD0)
+/// drawn through its vt+0x20 for sweeps 0..6 at +0xE0, the world matrix of the `head` bone, under the rider's rig.
+/// The snowman first advances its melt (`rider::melt`): its vertices move by their +128 vectors − 127.5 times t / 255
+/// (written here on the CPU when t changes). The others draw under the table the bike's draw left (FUN_002FD2E8 at
+/// 0x2FD7A4, restored by the parts draw at 0x306C34): the bike's dents, the bunny ears' program-15 morph taking them.
+fn draw_head(renderer: &mut Renderer, device: &wgpu::Device, queue: &wgpu::Queue, actor: &mut CutsceneActor, rider: &rider::Rider, index: u8, world: glam::Mat4, draw: &HeadDraw) {
+    if actor.head.is_none() {
+        let path = draw.dir.join("heads").join(format!("head_{index}.glb"));
+        match Scene::load(&path) {
+            Ok(scene) => actor.head = Some(RiderHead { index, scene, model: None, time: 0.0, resets: rider.resets, drawn: None }),
+            Err(e) => {
+                log::warn!("rider head {index}: {e:#}");
+                return;
+            }
+        }
+    }
+    let Some(head) = actor.head.as_mut() else { return };
+    let id = *head.model.get_or_insert_with(|| renderer.add_model(device, queue, &head.scene));
+    renderer.set_visible(id, true);
+    if index == rider::SNOWMAN {
+        // FUN_002E4CF0 (the rider's reset) zeroes +0x180.
+        if head.resets != rider.resets {
+            (head.time, head.resets) = (0.0, rider.resets);
+        }
+        head.time += draw.dt;
+        let t = rider::melt(head.time);
+        if head.drawn != Some(t) {
+            head.drawn = Some(t);
+            for (mi, mesh) in head.scene.meshes.iter().enumerate() {
+                for (pi, prim) in mesh.primitives.iter().enumerate() {
+                    let verts: Vec<_> = prim
+                        .vertices
+                        .iter()
+                        .map(|v| {
+                            let mut v = *v;
+                            if 0.5 < v.dent[3] {
+                                for k in 0..3 {
+                                    v.position[k] += (v.dent[k] - 127.5) * t / 255.0;
+                                }
+                            }
+                            v
+                        })
+                        .collect();
+                    renderer.update_vertices(queue, id, mi, pi, &verts);
+                }
+            }
+        }
+        renderer.set_model_dent(id, None);
+    } else {
+        renderer.set_model_dent(id, draw.dent);
+    }
+    let n = head.scene.instances.len();
+    let transforms: Vec<glam::Mat4> = head.scene.instances.iter().map(|i| world * i.transform).collect();
+    renderer.set_instances_rigged(queue, id, &transforms, &vec![draw.rig; n]);
 }
 
 /// A rider model's actor name, by its `RiderIdx`.
@@ -3173,6 +3280,14 @@ impl Game {
         game.city_kept = city_kept;
         game.session_key = session_key(args);
         game.walla = walla;
+        for code in &args.cheat {
+            match cheats::lookup(code) {
+                Some(c) => {
+                    game.apply_cheat(c);
+                }
+                None => log::warn!("--cheat {code}: not a cheat"),
+            }
+        }
         Ok(game)
     }
 
@@ -12114,7 +12229,17 @@ impl Game {
             }
             if let (Some(actor), Some(r)) = (&mut self.player_rider, &car.rider) {
                 let m = self.world.as_ref().and_then(|w| car.rider_matrix(w)).unwrap_or(m);
-                draw_rider(renderer, device, queue, actor, r, m, rig.map(|r| lightrig::rider_rig(&r)), shown && rider::lod(eye.distance(pos), self.replaying) < 3);
+                let rider_rig = rig.map(|r| lightrig::rider_rig(&r));
+                // The head's rig: the rider's, as one of the objects' rigs (0, the car's, without one).
+                let rig_index = match rider_rig.filter(|_| self.cheats.head.is_some()) {
+                    Some(r) if object_rigs.len() < mc3_render::OBJECT_RIGS => {
+                        object_rigs.push(Some(r.tuple()));
+                        object_rigs.len() as u32
+                    }
+                    _ => 0,
+                };
+                let head = HeadDraw { index: self.cheats.head, dir: &self.scene_dir, rig: rig_index, dent: Some(0), dt: self.frame_dt };
+                draw_rider(renderer, device, queue, actor, r, m, rider_rig, shown && rider::lod(eye.distance(pos), self.replaying) < 3, head);
             }
         }
         if let Some(world) = &self.world {
@@ -12123,8 +12248,22 @@ impl Game {
                 let (Some(actor), Some(r)) = (&mut o.rider_draw, &o.car.rider) else { continue };
                 let body = &world.physics.bodies[o.car.chassis];
                 let m = o.car.rider_matrix(world).unwrap_or_else(|| glam::Mat4::from_rotation_translation(*body.rotation(), body.translation()));
-                draw_rider(renderer, device, queue, actor, r, m, rig.map(|r| lightrig::rider_rig(&r)), rider::lod(eye.distance(body.translation()), self.replaying) < 3);
+                let rider_rig = rig.map(|r| lightrig::rider_rig(&r));
+                let rig_index = match rider_rig.filter(|_| self.cheats.head.is_some()) {
+                    Some(r) if object_rigs.len() < mc3_render::OBJECT_RIGS => {
+                        object_rigs.push(Some(r.tuple()));
+                        object_rigs.len() as u32
+                    }
+                    _ => 0,
+                };
+                // FUN_004BD970 hands every rider the one value, the opponents' included.
+                let head = HeadDraw { index: self.cheats.head, dir: &self.scene_dir, rig: rig_index, dent: dent_slot(o.id), dt: self.frame_dt };
+                draw_rider(renderer, device, queue, actor, r, m, rider_rig, rider::lod(eye.distance(body.translation()), self.replaying) < 3, head);
             }
+        }
+        // The heads' rigs, past the objects' (uploaded with the frame).
+        if self.cheats.head.is_some() {
+            renderer.set_object_rigs(&object_rigs);
         }
         // The HUD's 3D arrow (FUN_0029C2D0, each HUD draw): toward the race's point for the player (race vt+0xF0).
         self.hud_arrow_matrix = None;

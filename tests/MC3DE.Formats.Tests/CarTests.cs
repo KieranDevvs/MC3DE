@@ -17,6 +17,24 @@ public class CarTests(ITestOutputHelper output)
             model.Parts.SelectMany(p => p.MaterialTextures).Distinct().Order(StringComparer.Ordinal));
     }
 
+    /// <summary>F-19: the novelty heads (shared_tex.ppf slots 17..20) with their templates; the snowman's program-15
+    /// key morphs (its melt), the pumpkin's shiny pass lays `fx_rider_vinyl_dot` and its glow is `chrome`'s own colour.</summary>
+    [GameFact]
+    public void Novelty_heads_export_with_their_materials()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        var model = new ModelLoader(assets).LoadCar("vp_350z_04.dat", headsOnly: true);
+        Assert.Equal(["head#0", "head#1", "head#2", "head#3"], model.Parts.Select(p => p.MeshPath));
+        Assert.Equal([
+            ["resources/vehicle/shared_tex.ppf#17@a50@default_shiny#__envmap__"],
+            ["resources/vehicle/shared_tex.ppf#18@a50@default_shiny#fx_rider_vinyl_dot", "colour:head_chrome~204,204,63"],
+            ["resources/vehicle/shared_tex.ppf#19@c50@lit_textured"],
+            ["resources/vehicle/shared_tex.ppf#20@a50@lit_textured"]], model.Parts.Select(p => p.MaterialTextures.ToArray()));
+        Assert.Equal("texture/fx_rider_vinyl_dot.tex", model.ShinyTexture["resources/vehicle/shared_tex.ppf#18@a50@default_shiny#fx_rider_vinyl_dot"]);
+        Assert.Contains("resources/vehicle/shared_tex.ppf#20@a50@lit_textured", model.Morph);
+        Assert.Equal(new System.Numerics.Vector4(0.8f, 0.5f, 0.5f, 1f), model.Texgen["colour:head_chrome~204,204,63"]);
+    }
+
     [GameFact]
     public void Wheel_positions_are_found_for_cars()
     {
