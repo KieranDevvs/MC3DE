@@ -1936,7 +1936,11 @@ values below are interim placeholders that keep the engine runnable; each must b
         `single_pass_wheel`): its lit colour takes the +128 alpha byte / 255 into the alpha, which the renderer now
         reads from `_DENT`.w (every rim vertex of those templates holds 255, test
         `Base_renderer_rim_templates_are_lit_by_program_1`); the car path multiplies in floats and does not model
-        `ftoi0`'s dropped step (I = 0x3B807FED: 128 → 127 for a white vertex), which the trains' `fs_train` does.
+        `ftoi0`'s dropped step (I = 0x3B807FED: 128 → 127 for a white vertex), which the trains' `fs_train` does. Scope (2026-12-21): I
+        is 1/255 · (1 − 2.4e-5), so `ftoi0` loses a step only where the product is a whole number of PS2 units (a 255 byte
+        under a saturated rig and mem 42 = 128 gives 127.997 → 127); other products floor as they would anyway. The
+        port's car rig layer works in floats with no per-stage floor, so matching it means `fs_train`'s integer chain
+        (⌊min(rig, 1) · q · 128⌋, then (T · C) >> 7) on the car's base-renderer templates; at most 1 / 128 darker.
         `davin_speed_reflector_insert` (2026-12-13): the car update FUN_002FC880 writes car +0x1330 (FUN_002C6640)
         through FUN_002F7D90 into the rim's `rim_insert_color_r..a` (indices resolved at render object +0xA4..+0xAA by
         FUN_003027F0); the colour apply FUN_002C6678 (0x2C7070..0x2C70E8) fills +0x1330 from `RimInsertColor` into
