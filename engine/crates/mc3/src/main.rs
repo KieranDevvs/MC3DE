@@ -5932,7 +5932,19 @@ impl Game {
                 }
                 v.update(view_index, eye, &occlusion::frustum_planes(proj * view), occluders, env.as_ref());
                 v.advance(view_index, self.frame_dt);
-                let reflected = env.is_some().then(|| v.env_mask(view_index, &self.city.instances));
+                let garage = self.garage;
+                let reflected = env.is_some().then(|| {
+                    let mut m = v.env_mask(view_index, &self.city.instances);
+                    // In the garage (DAT_00619B00 = 5) FUN_00563C58 also draws every placed garage prop, untested.
+                    if garage {
+                        for (k, i) in self.city.instances.iter().enumerate() {
+                            if i.name.contains("_garage_props.pck#prop") {
+                                m[k] = true;
+                            }
+                        }
+                    }
+                    m
+                });
                 renderer.set_env_mask(city, reflected.as_deref());
                 ranks = Some(v.ranks(view_index, &self.city.instances));
                 Some(v.mask(view_index, &self.city.instances))

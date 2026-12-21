@@ -1955,6 +1955,10 @@ impl Renderer {
                     (Pass::TemplateDecalBlend, vec![city("envmap-template-blend", "fs_template_pass", Some(normal), true)]),
                     (Pass::TemplateCutoutDecal, vec![city("envmap-cutout", "fs_cutout_pass", None, true), city("envmap-cutout-fail", "fs_cutout_fail", None, false)]),
                     (Pass::Water, vec![city("envmap-water", "fs_water", Some(normal), true)]),
+                    // In the garage FUN_00563C58 also draws every placed garage prop in passes 2 and 0x20 (FUN_0038EC00
+                    // → FUN_00396DA8, no states of their own): `ground` and unflagged props, under these states.
+                    (Pass::PropGround, vec![city("envmap-prop-ground", "fs_decal", None, true)]),
+                    (Pass::PropDefault, vec![city("envmap-prop", "fs_decal", None, true)]),
                 ]
             },
             buffer: env_buffer,
@@ -3390,7 +3394,8 @@ impl Renderer {
     /// draws the city objects of `set_env_mask` with their textures' thumbnails (DAT_006BE588 = manager +0xC = 1), FUN_00562F68
     /// writes the intensity into its alpha (a `none` sprite with colour alpha +0xB8, colour mask 8: the clear here),
     /// draws the sky hat's second mesh from the environment camera and adds the backdrop over the whole target.
-    /// Interim (GU-126): FUN_00563C58's garage props and the glows of FUN_005641E8 are not drawn.
+    /// In the garage the mask also holds every garage prop (FUN_00563C58's passes 2 and 0x20). Interim (GU-126): the
+    /// glows of FUN_005641E8 are not drawn.
     fn draw_env_map(&self, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, main: &FrameUniform, env: &envmap::EnvMap) {
         let u = FrameUniform { view_proj: env.view_proj.to_cols_array(), sky_view_proj: env.sky_view_proj.to_cols_array(), fog_color: [0.0, 0.0, 0.0, 1.0], fog: [0.0, 1.0, 0.0, 0.0], time: [main.time[0], main.time[1], env.scroll, env.intensity], ..*main };
         queue.write_buffer(&self.env.buffer, 0, bytemuck::bytes_of(&u));

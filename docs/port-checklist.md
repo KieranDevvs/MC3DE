@@ -1904,7 +1904,11 @@ values below are interim placeholders that keep the engine runnable; each must b
         its lod-flag pass only (2 `ground`, 0x20 unflagged). FUN_00396DA8 sets no GS state and the prop renderer's
         begin FUN_0038BE98 / fade FUN_0038C520 do not run, so the props draw under FUN_00563C58's states: base colour
         0x00FFFFFF, ALPHA 0x0A (Cs) with ABE off, ATST always, z GEQUAL with z write, every placed prop (no frustum
-        test): the garage floor (`ground`, texture alpha 3..26) is drawn solid into the map. Not ported yet) and the glows (FUN_005641E8 → FUN_00254130, mcGlow's flag-0x40 list). The map's depth is 32-bit
+        test): the garage floor (`ground`, texture alpha 3..26) is drawn solid into the map. Ported 2026-12-21
+        (`Renderer` env steps `PropGround` / `PropDefault` with `fs_decal`, the garage props added to the env mask in
+        the garage): the chrome and paint in the garage now reflect the room and its grey floor (texture RGB about
+        (135, 132, 122)), so the rims are much brighter than before (an empty, dark map); the goldens have no garage
+        interior. Not compared with PCSX2) and the glows (FUN_005641E8 → FUN_00254130, mcGlow's flag-0x40 list). The map's depth is 32-bit
         float, the game's 16-bit.
       - (Resolved 2026-12-21: the backdrop repeats, as the port samples it. FUN_00562F68 binds it through the texture
         object (+0x34 → the current-texture slot, vtable +0x2C at 0x5636B4), whose CLAMP_1 FUN_0052BDD0 builds from
