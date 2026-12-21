@@ -1974,6 +1974,12 @@ values below are interim placeholders that keep the engine runnable; each must b
         (0.05, 0.0078, 0.0078). The stock `vp_jetta_03.carcfg` the port loads has the same type 1 / preset 17, and the
         port resolves it to the same colour (`paint::tests::stock_jetta_paint_matches_pcsx2`). So the paint is the
         same and PCSX2's brighter, redder body is in the shading (lights, reflection, paint map), not the choice.
+        The same dump has the player's rig on the render object (city.md "car rig"): slot 0 direction +0x2AC (0.765,
+        −0.206, 0.611), colour +0x2B8 (0.167, 0.166, 0.175); slot 2 (midnight: FUN_002FADA8's strongest headlight)
+        direction +0x2E4 (−0.98, 0, 0.199), colour +0x2F0 0.82 grey, i.e. a car about 5 m away shining almost straight
+        at it (s = 0.906). The port has that term (`lightrig::headlight`), but its traffic is not the PS2's (the two
+        frames show different cars ahead), so a body-colour match needs the same nearby cars; the car is not a clean
+        check of the shading until then.
       - Frame alpha (the source weight with `m_useFbAlpha`, 19 of 39 files): the port writes each draw's own As where
         the GS writes As (blending never touches it; the clear writes 0, the sky hat and single-texture city / prop
         draws their texel × vertex alpha, `city_window` its base texture's alpha, `city_road` its grain's, the decal
