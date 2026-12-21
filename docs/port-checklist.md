@@ -2103,6 +2103,15 @@ values below are interim placeholders that keep the engine runnable; each must b
         half-size 3.15. Left to check: how the P8 `fx_glowstar` (64 × 64, CLUT) and the `fx_hlight_glow` texels and
         their CLUT alpha reach the GS against the export, or a live PINE read of this lamp's queued entry (mcGlow
         +0x2D0 + 0xB0·n: colour 0, +0x340, +0x36C) and the frame block.
+        Correction (2026-12-21): the "neutral to blue" texture colours above came from stale exports. Every
+        out/png texture dated from 2026-11-30, before `Texture.ToRgba` began reading the .tex palettes as BGRA
+        (d6bd2b8a, 2026-12-07), so the loose PNGs the engine loads (the glow, envmap backdrop, neon, shadow and
+        smoke textures, main.rs) had red and blue swapped. Re-exported with `MC3DE.Tool textures` (README): the true
+        centres are `fx_glowstar` (245, 234, 225) and `fx_hlight_glow` (126, 121, 121), slightly warm. Both palettes
+        hold alpha 255 (FUN_00524870 scales it to 0x80), so As is the vertex alpha on the PS2 as in the port. With the
+        fresh exports the lamp halo's hue matches the PS2 (r 4: (147, 126, 136) against (98, 84, 89)); the port is
+        about 1.6× brighter there, which is the flare's share still to explain. Golden scenes 8/8 ok unchanged.
+        (Re-run the export after any texture-conversion change; out/ is not versioned.)
       - The same matched frame shows the player's Jetta from behind: PCSX2's paint reads brighter and redder (boot
         lid (50, 44, 43) vs the port's (35, 32, 32); rear panel (47, 21, 21) vs (29, 15, 15)) with its camera a little
         closer. Not a fair paint check yet: the port loaded the stock `vp_jetta_03`, while the state's car may carry
