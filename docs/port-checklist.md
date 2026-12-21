@@ -1033,7 +1033,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       runs the rider shader classes' draws (vt+0x28: the record colours, mem 53, the reflection scale) and the
       templates' program-9 second passes is not traced. Interim: the engine draws a cutscene actor's first pass alone,
       with the template's basecolor (`skinned_actor` without `RiderInputs`). To resolve: trace FUN_00460350's batch
-      draw and port what it runs.
+      draw and port what it runs. Narrowed 2026-12-21: after the rig hook (PTR_FUN_00615D08) FUN_00460350 draws the
+      mesh by FUN_00458C88(ped +0x158, model +0x38, 1) when FUN_0045F918 is set, else FUN_005B6090(the animation's
+      first frame, model +0x38, its count), then calls the model's vt+0x28 → +0x10; whether either reaches the shader
+      classes' vt+0x28 draws is the next step.
 - [x] GU-173 The car shader classes' reflection scale (R-11; opened 2026-12-21, found with F-19). FUN_003B5F50(lod,
       texture-matrix record), which sets a layer's `scales` / `scalet` to lod · (0.35 + 0.65 · (fov − 25) / 40), is
       called by 36 class draws (0x3B6DC8 … 0x3C3520), the car classes' included (e.g. `default_shiny_rim`'s
