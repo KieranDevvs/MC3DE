@@ -448,7 +448,10 @@ when v · the wheel matrix's x row (`pfVar8[0..2]`) < −0.05 the value is 1, or
 is set, and with 3 the rim (+0xCC) and the caliper (+0xD0) are not drawn at all; the tyre always is. The only caller
 (FUN_002FD818, 0x2FE700 → 440(sp) → 16(sp)) passes the constant 1, which also selects cull 2 for every wheel part
 (DAT_70000060 = 2; 0 would draw them unculled). Which wheel side the skip hides depends on the x row's direction per
-wheel (not traced; inferred: the side facing away from the camera). The skip is not ported; the cull is
+wheel. In the exported cars (vp_350z_04, 2026-12-21) every tyre, rim and brake's x axis points to the car's centre line
+on both sides (the right side turned, the caliper there mirrored); read so, P is on the wheel's inner side and the
+skip fires when the camera is inboard of it, looking at the wheel from inside the car (inferred: the export's axis
+convention against the PS2's is not checked here). The skip is not ported; the cull is
 (`mc3_assets::is_culled_part`). The tyre and the
 caliper always ask for level 0. FUN_003033A0 writes a into the rim's, tyre's and caliper's `rimSpeed`.
 The blur pick FUN_003BD4E8 belongs to `more_chrome_wheel`, `single_pass_wheel` and `wheel_floating_poly`. The packs
