@@ -52,12 +52,36 @@ fn fs_sun_mark() -> @location(0) vec4<f32> {
     return vec4<f32>(0.0, 0.0, 0.0, 1.0);
 }
 
+// The GS's bilinear in bytes (as fbglow.wgsl, glow.md "GS rounding"): the coordinate to 1 / 16 texel, the texels
+// around (u − ½, v − ½) clamped, a + ((b − a) · f >> 4) along u, then along v, each step floored.
+fn gs_lerp(a: f32, b: f32, f: f32) -> f32 {
+    return a + floor((b - a) * f / 16.0);
+}
+
+fn gs_grid(uv: vec2<f32>) -> vec2<i32> {
+    return vec2<i32>(floor(uv * 16.0 + 0.001)) - 8;
+}
+
+fn src_alpha(p: vec2<i32>) -> f32 {
+    let q = clamp(p, vec2<i32>(0), vec2<i32>(textureDimensions(src)) - 1);
+    return floor(textureLoad(src, q, 0).a * 255.0 + 0.5);
+}
+
+// The alpha byte of a GS bilinear sample of `src` at `uv` (texels).
+fn src_alpha_bilinear(uv: vec2<f32>) -> f32 {
+    let g = gs_grid(uv);
+    let b = g >> vec2<u32>(4u);
+    let f = vec2<f32>(g & vec2<i32>(15));
+    let top = gs_lerp(src_alpha(b), src_alpha(b + vec2<i32>(1, 0)), f.x);
+    let bottom = gs_lerp(src_alpha(b + vec2<i32>(0, 1)), src_alpha(b + vec2<i32>(1, 1)), f.x);
+    return gs_lerp(top, bottom, f.y);
+}
+
 // FUN_0024F198's first quad: the work texture over the result rectangle (UVs (x, y) at −x−y .. (x + w, y + h) at
 // +x+y), colour 0x807F7F7F: As = texel × 0x80 >> 7, written as the frame alpha (1.0 = 0x80).
 @fragment
 fn fs_sun_disc_alpha(in: QuadOut) -> @location(0) vec4<f32> {
-    let uv = mix(sun.disc_uv.xy, sun.disc_uv.zw, in.uv) / 256.0;
-    let a = floor(textureSampleLevel(src, samp, uv, 0.0).a * 255.0 + 0.5);
+    let a = src_alpha_bilinear(mix(sun.disc_uv.xy, sun.disc_uv.zw, in.uv));
     return vec4<f32>(0.0, 0.0, 0.0, min(a / 128.0, 1.0));
 }
 
@@ -111,25 +135,23 @@ fn frame_alpha(i: i32, j: i32) -> f32 {
             sum += textureLoad(src, p, 0).a;
         }
     }
-    return sum / f32(n.x * n.y) * 128.0;
+    return floor(sum / f32(n.x * n.y) * 128.0 + 0.5);
 }
 
 // FUN_0024DEC8's copy (+0x2BC, the frame, into (5, 5)..(69, 69)): bilinear around (u − ½, v − ½), colour
 // 0x80FFFFFF halved (the alpha kept: × 0x80 >> 7), alpha only.
 @fragment
 fn fs_sun_copy(in: WorkOut) -> @location(0) vec4<f32> {
-    let g = sprite_uv(in.pos.xy, in.sprite) - 0.5;
-    let b = vec2<i32>(floor(g));
-    let f = g - floor(g);
-    let top = mix(frame_alpha(b.x, b.y), frame_alpha(b.x + 1, b.y), f.x);
-    let bottom = mix(frame_alpha(b.x, b.y + 1), frame_alpha(b.x + 1, b.y + 1), f.x);
-    return vec4<f32>(0.0, 0.0, 0.0, floor(mix(top, bottom, f.y)) / 255.0);
+    let g = gs_grid(sprite_uv(in.pos.xy, in.sprite));
+    let b = g >> vec2<u32>(4u);
+    let f = vec2<f32>(g & vec2<i32>(15));
+    let top = gs_lerp(frame_alpha(b.x, b.y), frame_alpha(b.x + 1, b.y), f.x);
+    let bottom = gs_lerp(frame_alpha(b.x, b.y + 1), frame_alpha(b.x + 1, b.y + 1), f.x);
+    return vec4<f32>(0.0, 0.0, 0.0, gs_lerp(top, bottom, f.y) / 255.0);
 }
 
 // A halving: the previous level (read from the scratch copy) bilinear, the same colour.
 @fragment
 fn fs_sun_down(in: WorkOut) -> @location(0) vec4<f32> {
-    let uv = sprite_uv(in.pos.xy, in.sprite) / 256.0;
-    let a = floor(textureSampleLevel(src, samp, uv, 0.0).a * 255.0 + 0.5);
-    return vec4<f32>(0.0, 0.0, 0.0, a / 255.0);
+    return vec4<f32>(0.0, 0.0, 0.0, src_alpha_bilinear(sprite_uv(in.pos.xy, in.sprite)) / 255.0);
 }

@@ -110,6 +110,31 @@ pub fn tap(texel: u32, c: u8) -> u32 {
     modulate(texel, (c >> 1) as u32)
 }
 
+/// One step of the GS's bilinear (fbglow.wgsl / sun.wgsl `gs_lerp`): a + ((b − a) · f >> 4) with a 4-bit fraction f,
+/// floored. Matched against PCSX2's software renderer (GU-128, glow.md "GS rounding"): the chain's copy, blur and
+/// composite reproduce the PS2's work buffer and frame exactly with this and not with a rounded float blend.
+pub fn gs_lerp(a: i32, b: i32, f: i32) -> i32 {
+    a + (((b - a) * f) >> 4)
+}
+
+/// A GS bilinear sample (TEX1 0x120) of `texel(x, y)` (the caller clamps or wraps) at the sprite coordinate (u, v)
+/// in 1 / 16 texels: the texels around (u − 8, v − 8) / 16, along u for both rows, then along v.
+pub fn gs_bilinear(texel: impl Fn(i32, i32) -> i32, u: i32, v: i32) -> i32 {
+    let (gu, gv) = (u - 8, v - 8);
+    let (x, y, fx, fy) = (gu >> 4, gv >> 4, gu & 15, gv & 15);
+    let top = gs_lerp(texel(x, y), texel(x + 1, y), fx);
+    let bottom = gs_lerp(texel(x, y + 1), texel(x + 1, y + 1), fx);
+    gs_lerp(top, bottom, fy)
+}
+
+/// Whether a blur tap at offset `off` (texels) covers destination row / column `p` (fbglow.wgsl `fb_tap_covers`): the
+/// horizontal packet (FUN_001C8318) trims each sprite to the 128 buffer on both sides (x from max(off, 0) to
+/// 128 + min(off, 0)); the vertical one (FUN_001C8608) trims only the start, so a tap with off < 0 covers every row
+/// with its V running from −off to 128 − off, past the buffer into the clamp (CLAMP 5: the last row).
+pub fn tap_covers(p: f32, off: f32, horizontal: bool) -> bool {
+    p >= off && (p < 128.0 + off || (!horizontal && off < 0.0))
+}
+
 /// The composite's addition: texel × 0xFF >> 7 added to the frame, clamped.
 pub fn composite(frame: u32, texel: u32) -> u32 {
     (frame + modulate(texel, 0xFF)).min(255)
@@ -293,6 +318,37 @@ mod tests {
         // texel 100 → 100·255 >> 7 = 199 added.
         assert_eq!(composite(10, 100), 209);
         assert_eq!(composite(200, 100), 255);
+    }
+
+    #[test]
+    fn gs_bilinear_floors_each_4_bit_step() {
+        // Halfway between 0 and 255 is 127 (a rounded blend gives 128); a downward step floors below the midpoint.
+        assert_eq!(gs_lerp(0, 255, 8), 127);
+        assert_eq!(gs_lerp(255, 0, 8), 127);
+        assert_eq!(gs_lerp(0, 3, 5), 0, "15 >> 4");
+        assert_eq!(gs_lerp(3, 0, 5), 2, "3 + (−15 >> 4)");
+        // A 2 × 2 checker at its centre: both rows 127, then 127 (the float blend reads 127.5 → 128).
+        let checker = |x: i32, y: i32| if (x.clamp(0, 1) + y.clamp(0, 1)) % 2 == 0 { 0 } else { 255 };
+        assert_eq!(gs_bilinear(checker, 16, 16), 127);
+        // On a texel centre (u = 8 + 16 · i) the sample is the texel; at the pixel's integer u it is the mean of two.
+        let ramp = |x: i32, _y: i32| x.clamp(0, 7) * 10;
+        assert_eq!(gs_bilinear(ramp, 8 + 16 * 3, 8), 30);
+        assert_eq!(gs_bilinear(ramp, 16 * 3, 8), 25);
+        // Three quarters of the way (f = 12): 20 + (10 · 12 >> 4) = 27.
+        assert_eq!(gs_bilinear(ramp, 8 + 16 * 2 + 12, 8), 27);
+    }
+
+    #[test]
+    fn vertical_taps_above_the_centre_run_into_the_clamp() {
+        // x = −9 (FUN_001C8318 / FUN_001C8608 with int(x · 16) = −144): horizontally pixels 0..118, vertically all 128.
+        assert!(tap_covers(118.0, -9.0, true) && !tap_covers(119.0, -9.0, true));
+        assert!(tap_covers(127.0, -9.0, false));
+        // x = +9: from 9 in both directions, to the end.
+        assert!(!tap_covers(8.0, 9.0, true) && tap_covers(9.0, 9.0, true) && tap_covers(127.0, 9.0, false));
+        assert!(!tap_covers(8.0, 9.0, false));
+        // Half-texel taps (R = 20): x = 0.5 starts at pixel 1, x = −9.5 ends at 118 across.
+        assert!(!tap_covers(0.0, 0.5, true) && tap_covers(1.0, 0.5, true));
+        assert!(tap_covers(118.0, -9.5, true) && !tap_covers(119.0, -9.5, true));
     }
 
     #[test]

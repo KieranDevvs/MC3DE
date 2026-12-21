@@ -21,9 +21,31 @@ fn vs_glow(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
     return vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0);
 }
 
-// Bytes of a bilinear sample at the GS coordinate `uv` (texels) of a `size` texture.
+// The GS's bilinear in bytes (GU-128, matched against PCSX2's software renderer, glow.md "GS rounding"): the
+// coordinate to 1 / 16 texel, the four texels around (u − ½, v − ½) clamped to the texture (CLAMP 5), then
+// a + ((b − a) · f >> 4) along u for both rows and along v between them, each step floored (`fbglow::gs_bilinear`).
+fn gs_lerp(a: vec4<f32>, b: vec4<f32>, f: f32) -> vec4<f32> {
+    return a + floor((b - a) * f / 16.0);
+}
+
+fn src_byte(p: vec2<i32>, size: vec2<f32>) -> vec4<f32> {
+    let q = clamp(p, vec2<i32>(0), vec2<i32>(size) - 1);
+    return floor(textureLoad(src, q, 0) * 255.0 + 0.5);
+}
+
+// The 1 / 16-texel grid point at `uv` less half a texel: the top-left texel and the 4-bit fractions.
+fn gs_grid(uv: vec2<f32>) -> vec2<i32> {
+    return vec2<i32>(floor(uv * 16.0 + 0.001)) - 8;
+}
+
+// Bytes of a GS bilinear sample at the coordinate `uv` (texels) of the bound `size` texture.
 fn texel(uv: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
-    return floor(textureSampleLevel(src, samp, uv / size, 0.0) * 255.0 + 0.5);
+    let g = gs_grid(uv);
+    let b = g >> vec2<u32>(4u);
+    let f = vec2<f32>(g & vec2<i32>(15));
+    let top = gs_lerp(src_byte(b, size), src_byte(b + vec2<i32>(1, 0), size), f.x);
+    let bottom = gs_lerp(src_byte(b + vec2<i32>(0, 1), size), src_byte(b + vec2<i32>(1, 1), size), f.x);
+    return gs_lerp(top, bottom, f.y);
 }
 
 // One PS2 frame pixel (i, j) of the scene: the scene itself when it is the PS2 frame's size, else the mean of the
@@ -43,6 +65,10 @@ fn frame_pixel(i: i32, j: i32) -> vec4<f32> {
     return sum / f32(n.x * n.y);
 }
 
+fn frame_byte(i: i32, j: i32) -> vec4<f32> {
+    return floor(frame_pixel(i, j) * 255.0 + 0.5);
+}
+
 // Step 1 (packet 0x68BD40): the frame into the 256 × 256 copy, u = 2x, v = 1.75y, texel × 0x7F >> 7, alpha kept.
 @fragment
 fn fs_glow_copy(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
@@ -52,13 +78,13 @@ fn fs_glow_copy(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     if (all(glow.scene.xy == vec2<f32>(512.0, 448.0))) {
         t = texel(uv, glow.scene.xy);
     } else {
-        // Bilinear between the four PS2 frame pixels around (u − ½, v − ½).
-        let g = uv - 0.5;
-        let b = vec2<i32>(floor(g));
-        let f = g - floor(g);
-        let top = mix(frame_pixel(b.x, b.y), frame_pixel(b.x + 1, b.y), f.x);
-        let bottom = mix(frame_pixel(b.x, b.y + 1), frame_pixel(b.x + 1, b.y + 1), f.x);
-        t = floor(mix(top, bottom, f.y) * 255.0 + 0.5);
+        // The GS bilinear between the four PS2 frame pixels (as bytes) around (u − ½, v − ½).
+        let g = gs_grid(uv);
+        let b = g >> vec2<u32>(4u);
+        let f = vec2<f32>(g & vec2<i32>(15));
+        let top = gs_lerp(frame_byte(b.x, b.y), frame_byte(b.x + 1, b.y), f.x);
+        let bottom = gs_lerp(frame_byte(b.x, b.y + 1), frame_byte(b.x + 1, b.y + 1), f.x);
+        t = gs_lerp(top, bottom, f.y);
     }
     return vec4<f32>(floor(t.rgb * 127.0 / 128.0), t.a) / 255.0;
 }
@@ -79,13 +105,20 @@ fn fs_glow_down(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     return vec4<f32>(c / 255.0, 1.0);
 }
 
+// Whether a tap's sprite covers destination row / column `p` (`fbglow::tap_covers`).
+fn fb_tap_covers(p: f32, off: f32, horizontal: bool) -> bool {
+    return p >= off && (p < 128.0 + off || (!horizontal && off < 0.0));
+}
+
 // Step 5: the kept taps, each the source shifted by its offset where the shifted sprite covers the pixel, × (c >> 1)
 // >> 7, summed with the GS clamp (all terms are positive, so one clamp at the end is the same).
 fn blur(p: f32, q: f32, horizontal: bool) -> vec4<f32> {
     var acc = vec3<f32>(0.0);
     for (var k = 0u; k < glow.params.y; k++) {
         let off = glow.taps[k].x;
-        if (p < off || p >= 128.0 + off) {
+        // The horizontal packet (FUN_001C8318) trims each sprite to the buffer on both sides, the vertical one
+        // (FUN_001C8608) only above: a tap with x < 0 covers every row, its V running past 128 into the clamp.
+        if (!fb_tap_covers(p, off, horizontal)) {
             continue;
         }
         var uv = vec2<f32>(p - off, q);
@@ -130,20 +163,20 @@ fn fs_glow_composite(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32
 // destination alpha test DATE / DATM 1, TEST 0xC000: only where the frame alpha has bit 7, i.e. ≥ 0x80 = 1.0 here),
 // both from the frame alpha before them. Written first into a scene-sized texture (the scene cannot be read while it
 // is drawn) as the colour to add and the new alpha, then drawn into the scene (`fs_glow_alpha`).
-fn reflect_texel(i: i32, j: i32) -> vec4<f32> {
-    return textureLoad(reflect, vec2<i32>(i & 255, j & 255), 0);
+fn reflect_byte(i: i32, j: i32) -> vec4<f32> {
+    return floor(textureLoad(reflect, vec2<i32>(i & 255, j & 255), 0) * 255.0 + 0.5);
 }
 
 @fragment
 fn fs_glow_phase4(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let a = textureLoad(src, vec2<i32>(floor(pos.xy)), 0).a;
     let p = (floor(pos.xy) + 0.5) * vec2<f32>(512.0, 448.0) / glow.scene.xy - 0.5;
-    let g = p * vec2<f32>(256.0 / 512.0, 256.0 / 448.0) - 0.5;
-    let b = vec2<i32>(floor(g));
-    let f = g - floor(g);
-    let top = mix(reflect_texel(b.x, b.y), reflect_texel(b.x + 1, b.y), f.x);
-    let bottom = mix(reflect_texel(b.x, b.y + 1), reflect_texel(b.x + 1, b.y + 1), f.x);
-    let t = mix(top, bottom, f.y);
+    let g = gs_grid(p * vec2<f32>(256.0 / 512.0, 256.0 / 448.0));
+    let b = g >> vec2<u32>(4u);
+    let f = vec2<f32>(g & vec2<i32>(15));
+    let top = gs_lerp(reflect_byte(b.x, b.y), reflect_byte(b.x + 1, b.y), f.x);
+    let bottom = gs_lerp(reflect_byte(b.x, b.y + 1), reflect_byte(b.x + 1, b.y + 1), f.x);
+    let t = gs_lerp(top, bottom, f.y) / 255.0;
     // Bytes: the texel, Ad (the port's frame alpha is 1.0 = 0x80) and (Cs · Ad) >> 7.
     let cs = floor(t.rgb * 255.0 + 0.5);
     let ad = floor(a * 128.0 + 0.5);

@@ -1,6 +1,7 @@
 # Frame-buffer glow (`tune/hdr/*.mcfbglowparams`)
 
-Status: **chain traced and ported** (below; `mc3_render::fbglow`, fbglow.wgsl, 2026-12-13), with the frame-alpha
+Status: **chain traced and ported** (below; `mc3_render::fbglow`, fbglow.wgsl, 2026-12-13) and matched against the
+PS2's own work buffers under PCSX2's software renderer ("Checked against the PS2", 2026-12-21), with the frame-alpha
 interims of GU-128. The sun (FUN_0024FFB0, "Sun" below) is traced and ported (`mc3_render::sun`, sun.wgsl, 2026-12-13).
 
 ## File
@@ -104,7 +105,11 @@ callers' decompiles drop it), with an 11th "no halving" flag; without it the RGB
    +0x20, then vertical into +0x1C (packets above): per kept tap a sprite whose destination starts at max(x_tap, 0)
    and ends at 128 + min(x_tap, 0) with the source from max(−x_tap, 0), i.e. dest(p) = B(p − x_tap) where that lies
    in the buffer, x in 1 / 16 px; each × ((int(w · m_horizAlpha · 255) & 0xFF) >> 1) >> 7, the first a copy (0xA8)
-   and the rest added (0x68), clamped. The vertical packet's eight strips are 16-pixel columns.
+   and the rest added (0x68, FIX 0x80), clamped. The vertical packet's eight strips are 16-pixel columns. The two
+   builders trim differently: FUN_001C8318 (horizontal) puts a tap with x < 0 at X 0 .. 128 + x with U from −x, one
+   with x ≥ 0 at X x .. 128; FUN_001C8608 (vertical) puts a tap with x < 0 at Y 0 .. 128 with V from −x to 128 − x,
+   past the buffer, so its last −x rows read the clamped last row (read back from the packets 0x690080 / 0x68CE00 in
+   EE memory, 2026-12-21: tap 0 UV (9, 0)..(128, 128) at X 0..119 across, UV (0, 9)..(16, 137) at Y 0..128 down).
 6. Composite (packet 0x68BFC0, FUN_001C81E8: 32 scissored 16-pixel strips): one sprite over the frame's (0, 0) ..
    (509, 445) (0x1FD0 / 0x1BD0 in 1/16) from +0x1C's texels (3, 3) .. (128, 128), colour 0x80FFFFFF **not** halved
    (texel × 0xFF >> 7, ≈ 2), added to the frame (Cs + Cd); the last three columns and rows of the frame get none.
@@ -112,11 +117,37 @@ callers' decompiles drop it), with an 11th "no halving" flag; without it the RGB
 (Σ (c_k >> 1) / 128)² · 255 / 128 times the thresholded B: about 2.35 for Atlanta / Detroit midnight clear (R 19,
 `m_horizAlpha` 0.135), 0.94 for the R 20, 0.1 files, so a bright surface whose frame alpha is 0x80 saturates.
 
+### GS rounding and the check against the PS2 (2026-12-21, GU-128)
+
+Every chain sprite samples bilinearly as PCSX2's software renderer does (the agreed hardware reference): the sprite's
+coordinate at the pixel's integer position in 1 / 16 texel, the four texels around (u − ½, v − ½) clamped, then
+a + ((b − a) · f >> 4) with the 4-bit fraction f along u for the top and bottom rows and along v between them, each
+step floored (`fbglow::gs_bilinear`, fbglow.wgsl `texel`); the modulate (texel × colour >> 7) and the blends work in
+bytes. The sun's chain and phase 4's sprites use the same bilinear.
+
+Checked against the PS2 (scratch tooling, not in the repo): GU-94's night state (`rival_icons`, San Diego midnight
+clear, the player at rest) under the software renderer, saved over PINE with the view draw's calls after the glow
+(0x511C30..0x511D68: fog, glow lists, particles, rain, snow, explosions, sparks, trails, sun, vt+0xA8) replaced by
+nops so the frame and the work buffers hold the chain's own result, the glow toggled through glow object +0xC6
+(FUN_001CD4E8's gate at 0x1CD51C) and its block's `m_useFbAlpha` (+0x30, read each frame at 0x1C9528) and
+`m_minLevels` (+0x10..+0x18, read at 0x1C95D0) changed to make it draw: with the shipped values (threshold 54) this
+frame's glow is empty on the PS2 (+0x1C all zero; the unpatched frames differ by the frame noise only), as the model
+predicts. With `m_useFbAlpha` 0, and with `m_minLevels` 0:
+- step 1: the +8 copy (TEX0 TBP 0x2120, its pages not overwritten later) equals the model from the frame on 99.3 % of
+  11,000 texels (a rounded float bilinear: 26 %);
+- steps 2..5: +0x1C (TBP 0x1D20, 128 × 128, PSMCT32) computed from the PS2's own +8 equals the buffer on every texel
+  whose sources are intact (320 and 960 texels, both settings; the rounded float model 24 % / 95 %);
+- step 6: the frame minus a glow-off save equals the composite of the saved +0x1C on 70 % / 87 % of the pixels whose
+  scene did not change between saves, against a save-to-save floor of 84 % / 97 % (float: 16 % / 23 %); the last
+  three columns and rows take nothing.
+The frame alpha at the glow (the +8 copy's alpha, the same as the glow-off save's) on the player's Jetta in that frame:
+body 11, rear window 16, plate 13, tail lights 12 (0x80 = 1).
+
 **Port** (`mc3_render::fbglow`, `Frame::fb_glow`, `mc3::glow::fb_glow_params`): the variant's `hdrparam0` gives the
 taps (int(x · 16), colour byte) and threshold bytes; the renderer ends the view's scene pass after the colour filter,
 runs steps 1..5 into 256 × 256 / 128 × 128 work textures (each pass a full-target triangle computing the GS
-sprite's coordinate at its pixel's integer position, bilinear, byte arithmetic: `fbglow::source`, `threshold`,
-`tap`, `composite`), and resumes with the composite (additive, colour only) and then the draws traced after
+sprite's coordinate at its pixel's integer position, the GS bilinear above, byte arithmetic: `fbglow::source`,
+`threshold`, `tap`, `tap_covers`, `composite`), and resumes with the composite (additive, colour only) and then the draws traced after
 0x511C18 (`Renderer::set_after_glow`, the pickup model's step). Only for a single view. Interims: GU-128.
 
 ### Frame alpha (what the glow's step 2 reads)
@@ -326,7 +357,10 @@ renderer draws the two occlusion quads (alpha only) after the after-glow layers,
 into a 256 × 256 texture (the copy reads the frame alpha as PS2 pixels, each halving reads a copy of the texture so
 far, bilinear, bytes), resumes with the disc's alpha and colour and the billboard, then the layers marked
 `set_after_sun` (the pickups) and the pickup model. The reflection joins the car lights' list (`reflection_layer`).
-Interims: GU-128.
+The sun's draws set no alpha test of their own and inherit the glow copy's ATST ALWAYS (FUN_001C9398; only savers run
+between it and 0x511D48), so they are drawn untested; the sun is drawn only for one view, under the glow's own test
+(0x511D14: local player count +0x50 = 1), as the port does (GU-128, 2026-12-21). The chain's bilinear is the GS's
+("GS rounding" above). Interims: GU-128.
 
 ## The road reflection list (pass 4; traced and ported 2026-12-13)
 

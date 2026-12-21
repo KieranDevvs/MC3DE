@@ -2028,6 +2028,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       rows) is not separately visible in a PS2 frame yet (`coneMultiply` alpha 0.04 at San Diego midnight).
 - [ ] GU-128 Frame-buffer glow interims (R-15; opened 2026-12-13): the chain FUN_001CD4E8 is drawn as glow.md "Pass
       chain" traces it (`mc3_render::fbglow`, fbglow.wgsl; one view only), with these choices, closed 2026-12-20 with the last two traced (the changed images not compared with the PS2 game):
+      - Resolved 2026-12-21: the frame-buffer glow comparison, the GS rounding and the sun's alpha test (each below).
+        Left open: the frame-alpha templates (the "Frame alpha" item's interims), which need the lit programs' colour
+        alpha traced or the port's frame alpha compared with a PS2 frame that shows those materials (wheels, rotors,
+        bikes, trains, pedestrians, particles), i.e. a new capture with pad input; and the sun's other choices below.
       - A PCSX2 comparison (tried 2026-12-21 with GU-94's night state `rival_icons.p2s`, sd_midnight_clear): PCSX2's
         game picture is x 10..1057, y 62..656 of its 1066 × 705 window (the PS2 frame stretched to 16:9), so the port
         is rendered at 640 × 480 and stretched to match. Teleporting the player each frame leaves the chase camera
@@ -2245,6 +2249,24 @@ values below are interim placeholders that keep the engine runnable; each must b
         at a quarter of its size, the port's flare matches the PS2 halo across r 0..20 (interim GU-179; resolved the
         same day: program 21's RGB halving, the flare at ± w and the inset UVs, within 3..5 levels at r 0..20). The halo now
         matches; what remains of this entry is the frame-buffer glow comparison itself.
+        Resolved 2026-12-21 (the chain against the PS2's own buffers, glow.md "GS rounding and the check against the
+        PS2"): the same state under the software renderer (`-datapath scratch/pcsx2sw`), saved over PINE with the view
+        draw's calls after 0x511C18 (0x511C30..0x511D68) replaced by nops so the frame and the work buffers keep the
+        chain's result, the glow switched by glow object +0xC6 (FUN_001CD4E8's gate, 0x1CD51C) and its parameter block's
+        `m_useFbAlpha` (+0x30) / `m_minLevels` (+0x10..+0x18) written to make it draw. With the shipped values this
+        frame's glow is empty on the PS2 (+0x1C all zero) as the model predicts, so this view's "the port adds at most 2
+        levels" was right. With `m_useFbAlpha` 0 / `m_minLevels` 0: the +8 copy (TBP 0x2120) matches the model on 99.3 %
+        of its intact texels; +0x1C (TBP 0x1D20) computed from the PS2's own +8 matches on every texel with intact
+        sources (320 / 960); the frame's gain over a glow-off save matches the composite of the saved +0x1C on 70 % /
+        87 % of the stable pixels against a save-to-save floor of 84 % / 97 %. Two port changes came out of it: the GS
+        bilinear (next item) and the vertical blur's trimming (FUN_001C8608 draws a tap with x < 0 over all 128 rows
+        with V past the buffer into the clamp, where FUN_001C8318 trims across; read from the packets 0x690080 /
+        0x68CE00 in EE memory; `fbglow::tap_covers`). Tests `gs_bilinear_floors_each_4_bit_step`,
+        `vertical_taps_above_the_centre_run_into_the_clamp`. Golden scenes against a build without the change (all
+        darker, glow areas only): tokyo_garage_street 102,982 pixels changed (1,925 by more than 8, max 14),
+        tokyo_dusk_rainy_fly 62,033 (max 10), detroit_garage_street 58,414 (max 10), the other five 18,526..75,899 (max
+        2..3); 8/8 ok, not re-stored. (With the patch the frame alpha after the composite read 0x80 everywhere, unlike
+        the unpatched saves; not relied on, as nothing after the glow is compared here.)
       - The same matched frame shows the player's Jetta from behind: PCSX2's paint reads brighter and redder (boot
         lid (50, 44, 43) vs the port's (35, 32, 32); rear panel (47, 21, 21) vs (29, 15, 15)) with its camera a little
         closer. Not a fair paint check yet: the port loaded the stock `vp_jetta_03`, while the state's car may carry
@@ -2341,8 +2363,12 @@ values below are interim placeholders that keep the engine runnable; each must b
         alpha above 0x80 is clamped at 0x80 (the frame is 8-bit unorm with 1.0 = 0x80).
       - A scene that is not 512 × 448 (any but the PS2 look) is copied as the PS2 frame would be: each PS2 pixel is
         the mean of the scene pixels it covers, and the composite maps the scene's pixel centres onto the PS2 frame's.
-      - The GS's bilinear weights (4-bit fractions) and its per-step byte rounding are approximated in float with
-        the result floored to a byte at each step (the sun's chain likewise).
+      - Resolved 2026-12-21: the GS's bilinear weights and per-step byte rounding. PCSX2's software renderer (the
+        agreed reference) samples at 1 / 16 texel and blends a + ((b − a) · f >> 4) along u, then along v, floored:
+        that model reproduces the PS2's +8 and +0x1C exactly (above), where a float bilinear rounded to the nearest
+        byte (as the port's GPU sampling was) matched 24..95 %. Ported to every chain sprite (fbglow.wgsl `texel`, the copy from a scene of
+        another size, phase 4's two sprites) and the sun's chain (sun.wgsl `src_alpha_bilinear`, `fs_sun_copy`);
+        `fbglow::gs_lerp` / `gs_bilinear` mirror it.
       - Draw order around the glow: the glow lists, sparks, particle fog and the race's vt+0xA8 draw (the pickups)
         are traced to the view draw after 0x511C18 and drawn after it; (resolved 2026-12-21) the tyre smoke, traffic glass,
         window glass and body bits are particle-library emitters (FUN_001D9980; emitter vtable 0x624428, draw vt+0x0C
@@ -2363,8 +2389,11 @@ values below are interim placeholders that keep the engine runnable; each must b
         FUN_001D0420) ; FUN_001D7BA0 (ATST = DAT_0069E394) is reached from FUN_001D7690 ← FUN_001D6478, a renderer
         callback (vtable 0x623FC0 +0xC, laid out as the debris renderer's 0x623F4C; it runs FUN_001D7690 when the
         race DAT_00618AE0 exists), so it draws in the scene loop, before the glow. So with one view the sun inherits
-        the glow copy's ATST 1 (ALWAYS), i.e. untested, as the port draws it (resolved 2026-12-21); with two views (no glow) it would be 7 from 0x511AE0 (not
-        modelled; the port has one view's sun). Its depth tests take the port's depth buffer as the GS's: the sky hat
+        the glow copy's ATST 1 (ALWAYS), i.e. untested, as the port draws it (resolved 2026-12-21). Resolved
+        2026-12-21 for every view count: the view draw calls the sun (0x511D48) only under the same test as the glow
+        (0x511D14..0x511D18: local player count DAT_00619B10 +0x50 = 1), so with two views no sun is drawn and the
+        0x511AE0 value is never inherited; the port likewise draws the sun only for a single view
+        (`Renderer::draw_view`, `frame.sun.filter(|_| single && viewport.is_none())`). Its depth tests take the port's depth buffer as the GS's: the sky hat
         writes no depth there (resolved 2026-12-21: the scene loop FUN_0024A810 calls each renderer's vt+0xC begin, vt+0x14 draw
         and vt+0x10 end (0x24AA10..0x24AA38); the sky renderer's vtable 0x625268 has begin FUN_0025BDD8 (z write
         +0x7C = 0 at 0x25BE94, fog +0x68 = 0), draw FUN_0025BF50 (blend set 5, then FUN_0025C1E8 at 0x25BFBC, which
