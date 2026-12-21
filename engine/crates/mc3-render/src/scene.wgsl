@@ -845,9 +845,11 @@ fn shade(in: VertexOut) -> vec4<f32> {
     // × 127 / 128, ALPHA 0x44 (normal) with As = texel alpha × the vertex's ⌊128 · F⌋ / 128. Each result clamped (GS).
     if ((material.flags & 8192u) != 0u && camera.time.z > 0.5) {
         let ad = min(base.a * material.tint.w, 255.0 / 128.0);
-        let sp = textureSampleLevel(specular_tex, env_sampler, 0.5 * (0.2 * in.clip_xy + in.clip_n.xy) + 0.5, 0.0);
+        // GU-173: the instance's only texture-matrix record (+0x1C, compiled 0.5) is rescaled to lod 1 × the view's factor
+        // (FUN_003B8430 → FUN_003B5F50).
+        let sp = textureSampleLevel(specular_tex, env_sampler, camera.view.x * (0.2 * in.clip_xy + in.clip_n.xy) + 0.5, 0.0);
         rgb = min(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)) + sp.rgb * vec3<f32>(90.0, 90.0, 50.0) / 128.0 * ad, vec3<f32>(1.0));
-        let e = textureSampleLevel(env_tex, env_sampler, 0.5 * (0.8 * in.clip_xy + in.clip_n.xy) + 0.5, 0.0);
+        let e = textureSampleLevel(env_tex, env_sampler, camera.view.x * (0.8 * in.clip_xy + in.clip_n.xy) + 0.5, 0.0);
         rgb = mix(rgb, e.rgb * (127.0 / 128.0), clamp(e.a * in.fresnel, 0.0, 1.0));
     }
     if (material.kind == 4u) {
