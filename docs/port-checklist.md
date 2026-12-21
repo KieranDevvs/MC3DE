@@ -2043,6 +2043,13 @@ values below are interim placeholders that keep the engine runnable; each must b
         came from misaligned regions; against the PS2's own frame the scene agrees within about ±15 % with no single
         global factor. The largest gap left is the car's lower body (port brighter: its lower panels and the shadowed
         sill), a car-shading detail for GU-126 / GU-127 rather than this glow entry.
+        The glow itself, against the PS2 frame: the street lamp head at (241, 101) of the 512 × 448 frame; means in
+        squares of half-size r, PS2 / port (glow on): r 2 (174, 167, 186) / (129, 133, 161); r 6 (108, 95, 102) /
+        (84, 84, 103); r 12 (71, 58, 60) / (55, 53, 63); r 20 (50, 40, 39) / (42, 38, 42); r 30 (40, 32, 30) / (36, 31,
+        32). So the PS2's halo is brighter and warmer (red above blue out to r 20, where the port's stays blue-white)
+        and wider, while the sky beyond (r 30 → background) meets. This is the open part of this entry: the halo's
+        colour and spread (the lamp's own sprite / flare colour, or the glow's tint and blur), to trace next against
+        glow.md "Pass chain" and the lamp's light-flare definition.
       - The same matched frame shows the player's Jetta from behind: PCSX2's paint reads brighter and redder (boot
         lid (50, 44, 43) vs the port's (35, 32, 32); rear panel (47, 21, 21) vs (29, 15, 15)) with its camera a little
         closer. Not a fair paint check yet: the port loaded the stock `vp_jetta_03`, while the state's car may carry
