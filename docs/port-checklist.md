@@ -1864,11 +1864,11 @@ values below are interim placeholders that keep the engine runnable; each must b
         draws inherit is not traced (ATE / ATST / AREF / AFAIL as the draws before 0x511D48 leave them; FUN_001D0878,
         run by FUN_001D0420 at 0x511D08, turns ATE on without restoring it, with ATST as the last FUN_0052EEC0 left
         it): the port draws them untested. Its depth tests take the port's depth buffer as the GS's: the sky hat
-        writes no depth there (the main view's FUN_0025C1E8 z-write state is not traced; narrowed 2026-12-21: FUN_0025C1E8 writes the
-        state block's cull +0x60, blend set +0x6C (0x10009), base colour +0x80, colour mask +0x84 (0xF), ABE +0x8C (1)
-        and constant colour +0x98, but neither the z test +0x78 nor the z write +0x7C, so it inherits them from its
-        caller FUN_0025BF54 (no direct caller; 0x25BFBC) and the draws before; no direct store to 0x7000007C was found
-        by a `lui 0x7000` + `sw ..,124(..)` scan, so the writer goes through another base; with the dome's ~100 m
+        writes no depth there (resolved 2026-12-21: the scene loop FUN_0024A810 calls each renderer's vt+0xC begin, vt+0x14 draw
+        and vt+0x10 end (0x24AA10..0x24AA38); the sky renderer's vtable 0x625268 has begin FUN_0025BDD8 (z write
+        +0x7C = 0 at 0x25BE94, fog +0x68 = 0), draw FUN_0025BF50 (blend set 5, then FUN_0025C1E8 at 0x25BFBC, which
+        sets no z state) and end FUN_0025BEC0 (z write 1, cull 2), so the main view's sky writes no depth, as the
+        port draws it; with the dome's ~100 m
         depth written, the sun at far − 20 would always fail GEQUAL). The rectangle is the port's view-projection
         mapped onto (0, 0, 512, 448), and the copy reads PS2 frame pixels as the glow's copy does (the mean of the
         scene pixels each covers), with rows past 447 (+0x2BC is 512 × 512 to the GS: TH = log2 ⌈448⌉) read as the

@@ -132,7 +132,9 @@ does not apply to alpha. Mask 0xF = RGBA (the defaults table), 7 = RGB only (alp
 - Frame clear: with the sky hat, the view clears (FUN_0052A3F8 at 0x511890) to `m_clearColor` (FUN_0025C0C0, plus
   the lightning flash) with **alpha 0** (no alpha byte is packed). The other branch (0x5118A8) clears to
   DAT_0061C4B0, set by FUN_00257A78 from env +0xA0..+0xAC = `refl_bk_color` with alpha (a·255 + 1) >> 1.
-- Sky hat (FUN_0025C1E8): colour mask 0xF and constant colour 0x98 = the caller's colour. The main view passes the sky
+- Sky hat (FUN_0025C1E8): no depth write in the main view (the sky renderer's begin FUN_0025BDD8 clears the z write
+  +0x7C at 0x25BE94; its end FUN_0025BEC0 sets it again; the scene loop calls begin, draw FUN_0025BF50, end);
+  colour mask 0xF and constant colour 0x98 = the caller's colour. The main view passes the sky
   object's +0x100 = (1, 1, 1, 0.5), alpha 0x40 (corrected 2026-12-20, city.md "Sky, fog and variants"; the mirrored
   and environment-map skies pass (1, 1, 1, 1), 0x80), so the sky writes half its texture alpha. In rainy weather (session
   DAT_00619B10 +0x8 = 2) it also sets the base colour 0x80 to v | v << 8 | v << 16 | 0x80000000 with
