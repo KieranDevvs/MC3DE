@@ -1022,6 +1022,16 @@ values below are interim placeholders that keep the engine runnable; each must b
       with DAT_0061C39D set (0 in the dump), so which switches the live registers were set with is not shown (PINE does
       not map 0x12000000; the GS registers read 0). Next: the writers of DAT_0061C3A4 / DAT_0061C39D, then port the
       merge under the PS2 look if it is on. PCSX2's default "PCRTC anti-blur" may hide it, so PCSX2 is no reference.
+      Further: the executable's initial data has DAT_0061C3A4 = 1, DAT_0061C3AC = 0x80, DAT_0061C380 = 2,
+      DAT_0061C3A8 = 2 and DAT_0061C39D = 1 (FUN_00527E3C clears the last at 0x528040; DAT_0061C3A4's only writer,
+      FUN_00528C9C at 0x528F44, clears it only when DAT_0061C380 = 0). So every call the set-up makes uses the
+      merging branch whenever the fade level is 1. The frame flip FUN_005280BC also rewrites DISPFB1 / DISPFB2 every
+      frame (0x528220..0x528238): it reads CSR FIELD (0x12001000 bit 0x2000) and either sets DISPFB2's DBY to
+      DISPFB1's + 1, or adds DAT_0061C388 / 2 to both and 1 more to DISPFB2's, so circuit 2 stays one line below
+      circuit 1 per field. The env's SMODE2 is 1 (INT 1, FFMD 0: field mode). Together this is the interlaced flicker
+      merge: each shown line is the 50 / 50 mix of two adjacent frame lines (the race's frame is 448 lines,
+      DAT_0061C388 in the dump). Still to show: the fade level and the present hook at the set-up's last call, to be
+      sure the merge branch (not EN1 alone) set PMODE.
 - [x] GU-177 The pause menu's controller in split-screen (M-01; opened and resolved 2026-12-21). The menus' pad
       reader hudKeyboardInput (FUN_004208C8, update FUN_00420EE8 → FUN_00421550) ors the buttons of every port its
       mask +0x48 enables, 0x33331 by default (DAT_00618CE8; FUN_0034E8D0 restores it). Only MenuDisconnect's
