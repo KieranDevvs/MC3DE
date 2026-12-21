@@ -1863,7 +1863,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       - The sun (since 2026-12-13, glow.md "Sun", `mc3_render::sun`): the immediate renderer's alpha test state its
         draws inherit is not traced (ATE / ATST / AREF / AFAIL as the draws before 0x511D48 leave them; FUN_001D0878,
         run by FUN_001D0420 at 0x511D08, turns ATE on without restoring it, with ATST as the last FUN_0052EEC0 left
-        it): the port draws them untested. Its depth tests take the port's depth buffer as the GS's: the sky hat
+        it): the port draws them untested. Narrowed 2026-12-21: FUN_001D0878 sets ATE 1 (FUN_0052EBF0(1)), depth
+        test 1 and no z write (FUN_0052EE80(0)) and restores none; the view draw sets ATST 1 (GS ALWAYS,
+        FUN_0052F360 packs DAT_0070E5AC raw) only around its clear (0x511828, restored at 0x511898); most of the 54
+        FUN_0052EEC0 callers save and restore DAT_0070E5AC (e.g. FUN_001D0420 0x1D0554, FUN_001D9558 0x1D9600,
+        FUN_001F5470 0x1F5514), so the value at the sun is the last unrestored setter's, which needs their order (or a
+        PCSX2 GS read at the sun draw). Its depth tests take the port's depth buffer as the GS's: the sky hat
         writes no depth there (resolved 2026-12-21: the scene loop FUN_0024A810 calls each renderer's vt+0xC begin, vt+0x14 draw
         and vt+0x10 end (0x24AA10..0x24AA38); the sky renderer's vtable 0x625268 has begin FUN_0025BDD8 (z write
         +0x7C = 0 at 0x25BE94, fog +0x68 = 0), draw FUN_0025BF50 (blend set 5, then FUN_0025C1E8 at 0x25BFBC, which
