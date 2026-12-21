@@ -2069,6 +2069,14 @@ values below are interim placeholders that keep the engine runnable; each must b
         `starMultiply` × intensity) is blue-white, and the port draws it that way (`propglow::record`, `glow::glowstar`).
         So neither the soft glow nor the flare tints this halo warm; left: the textures' own colours (`fx_hlight_glow`,
         `fx_glowstar`) and the cone (cone_color (1, 0.8, 1)), and the frame-buffer glow's spread around it.
+        Checked: `fx_hlight_glow` (128², mean (12, 12, 16), centre (121, 121, 126)), `fx_glowstar` (64², centre (225,
+        234, 245)) and `fx_glowcone` (64², alpha-weighted (79, 83, 88)) are all neutral to blue, and the port samples
+        their RGB (additive dynamic layers, scene.wgsl `shade`). The cone (FUN_00252520 pass 4, colour 2 = cone_color ×
+        `coneMultiply`) adds little: sd_midnight_clear.glowcondition has `coneMultiply` alpha 0.04, and cone_color has
+        red equal to blue. So no prop-glow input is warm; the PS2's warm, wider halo has to come from elsewhere: the
+        frame-buffer glow over the lamp's surroundings (the light's own `color` (0.84, 0.70, 1.0) is not warm either)
+        or something drawn near the lamp in the PS2 frame but not the port's. Next: compare the PS2 buffer and the
+        port around the lamp in a wider window for a warm source (a sign, the sodium-coloured smoke column).
       - The same matched frame shows the player's Jetta from behind: PCSX2's paint reads brighter and redder (boot
         lid (50, 44, 43) vs the port's (35, 32, 32); rear panel (47, 21, 21) vs (29, 15, 15)) with its camera a little
         closer. Not a fair paint check yet: the port loaded the stock `vp_jetta_03`, while the state's car may carry
