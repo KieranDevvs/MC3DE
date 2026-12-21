@@ -2795,6 +2795,13 @@ values below are interim placeholders that keep the engine runnable; each must b
       2026-12-21: the control channel's `tp-racer i x,y,z,h` now places opponent i (checked on
       sd_circuit_easy_balboa_race01). Next: read the six racers' matrices at the state's first frame (PINE, no pad
       input needed), place the player and racers there, and compare the icons in the same view.
+      2026-12-21, read live (PINE, `rival_icons.p2s` loaded with `-statefile`, 1.8 s after load, race clock 0:08.62,
+      one icon in view at about (547, 320) of the 1066 × 705 window over the white car ahead): the heap matrices at
+      0x12AF1A0 are not the racers. The racer list DAT_00618B68 (count 5 at +0, array +8, 0x470 each) → racer +0x24 →
+      +0x18 holds each car's 3 × 3 rows at +0x10 and position at +0x34 (race.md): 0: (-419.20, -0.05, -295.92) forward (-1.00, -0.09); 1: (-457.13, 0.56, -302.15) forward (-0.94, -0.29); 2: (-475.20, 2.33, -289.29) forward (-0.99, 0.07); 3: (-472.62, 1.99, -302.26) forward (-0.99, 0.01); 4: (-530.96, 6.93, -282.72) forward (-1.00, 0.06). The player (list
+      *0x61B1E0 +8 → +0x14 → +0x450) stands at (−681.34, 0.00, −252.63), forward (−0.98, 0.22), driving the VW Jetta.
+      Next: place them with `tp` / `tp-racer` (heading atan2 of the forward x, z) in the port's night San Diego with
+      the same car and compare the icon pixels.
 - [x] GU-95 The career's dynamic difficulty at the race set-up (`difficulty::career_preset`, G-04; opened
       2026-12-08): the checkpoint mediator's vt+0x34 FUN_003F6D60 sets the current race record's difficulty
       (+0x10 / +0x14 ratio through FUN_003F65B8, once, +0x07) and FUN_003F68F8 writes the throttle scale +0x3C
