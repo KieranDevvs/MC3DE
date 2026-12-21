@@ -90,10 +90,19 @@ impl Skin {
         if channels.len() < 3 + 3 * self.joints.len() {
             bail!("{} channels for {} bones", channels.len(), self.joints.len());
         }
+        let rots: Vec<Mat3> = (0..self.joints.len()).map(|i| euler(Vec3::new(channels[3 + 3 * i], channels[4 + 3 * i], channels[5 + 3 * i]))).collect();
+        self.pose_rotations(Vec3::new(channels[0], channels[1], channels[2]), &rots)
+    }
+
+    /// `pose` from the root's position and each bone's local rotation already built (the pedestrians' FUN_005B6E90).
+    pub fn pose_rotations(&self, root: Vec3, rots: &[Mat3]) -> Result<Vec<Mat4>> {
+        if rots.len() < self.joints.len() {
+            bail!("{} rotations for {} bones", rots.len(), self.joints.len());
+        }
         let mut model: Vec<Mat4> = Vec::with_capacity(self.joints.len());
         for (i, j) in self.joints.iter().enumerate() {
-            let rot = euler(Vec3::new(channels[3 + 3 * i], channels[4 + 3 * i], channels[5 + 3 * i]));
-            let t = if i == 0 { Vec3::new(channels[0], channels[1], channels[2]) } else { j.offset };
+            let rot = rots[i];
+            let t = if i == 0 { root } else { j.offset };
             let local = Mat4::from_cols(rot.x_axis.extend(0.0), rot.y_axis.extend(0.0), rot.z_axis.extend(0.0), t.extend(1.0));
             model.push(if j.parent < 0 { local } else { model[j.parent as usize] * local });
         }

@@ -176,7 +176,8 @@ FUN_00502D98 from 0x511FBC (d = car speed, else 50) and other callers; it is not
 **Engine** (2026-12-13): `mc3_assets::peds::PedPack` reads the mesh, the spawner's constants and the types;
 `mc3::peds::Peds` runs the steps above once per 60 Hz game step on the shared
 seed DAT_006D5550 (`engine_sound::Lcg`), with one view zone per player: the car's instance matrix, or the fly camera
-without a car. Each pedestrian is skinned on the CPU from its slot's clip frame (the `.cal` row's ANI1 file) with a
+without a car. Each pedestrian is skinned on the CPU from its slot's clip frame (the pack's own clip, anim.md "Pedestrian clips":
+the stored s16 values posed through the sine table in FUN_005B6E90's order, at int(frame)) with a
 Transformed clip's root x / z set to 0, which is what FUN_00460350's offset (FUN_00463460) amounts to, and drawn at its
 position, unless its LOD (FUN_004608C8: the squared x / z distance to the camera against DAT_006D9110 / 6D910C /
 6D9108 = 6400 / 196 / 196, set at 0x461F78; 3 beyond 80 m, 2 beyond 14 m, else 0, so 1 never) is 3, which

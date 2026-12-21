@@ -276,6 +276,39 @@ impl Zone {
 /// FUN_004608C8: the draw's LOD +0xBC from the squared x / z distance to the camera (scratchpad 0x70000610 +0x30 /
 /// +0x38) against DAT_006D9110 / 6D910C / 6D9108, set statically at 0x461F78 to 6400, 196 and 196: 3 beyond 80 m, 2
 /// beyond 14 m, else 0 (1 is never chosen, its threshold equalling 2's). FUN_00460350 draws nothing past LOD 2.
+/// The pose's sine table DAT_007085A8 (FUN_005B7528 at startup: entry i = sin(i · π · 1/256) for i < 641, so 512
+/// entries a turn and 128 ahead for the cosine).
+fn sine_table() -> &'static [f32; 641] {
+    static T: std::sync::OnceLock<[f32; 641]> = std::sync::OnceLock::new();
+    T.get_or_init(|| std::array::from_fn(|i| (i as f32 * std::f32::consts::PI * (1.0 / 256.0)).sin()))
+}
+
+/// A stored angle's sine and cosine (FUN_005B6E90): the table at the angle's top 9 bits (its s16 read as 65536ths of
+/// a turn), linearly towards the next entry by the low 7 bits / 128.
+fn sin_cos(a: i16) -> (f32, f32) {
+    let t = sine_table();
+    let u = a as u16 as usize;
+    let (i, f) = (u >> 7, (u & 0x7F) as f32 * 0.0078125);
+    (t[i] + (t[i + 1] - t[i]) * f, t[i + 0x80] + (t[i + 0x81] - t[i + 0x80]) * f)
+}
+
+/// A bone's local rotation from its stored x, y, z angles (FUN_005B6E90, the pedestrians' pose; not the ANI1 order of
+/// FUN_00240040): rows (cy·cz, sz, −cz·sy), (sx·sy − cx·sz·cy, cx·cz, cx·sz·sy + sx·cy),
+/// (sx·sz·cy + cx·sy, −sx·cz, cx·cy − sx·sz·sy), as columns here (the engine's column vectors, `skin::euler`'s way).
+pub fn bone_rotation(x: i16, y: i16, z: i16) -> glam::Mat3 {
+    let (sx, cx) = sin_cos(x);
+    let (sy, cy) = sin_cos(y);
+    let (sz, cz) = sin_cos(z);
+    glam::Mat3::from_cols(
+        Vec3::new(cz * cy, sz, -cz * sy),
+        Vec3::new(-cx * sz * cy + sx * sy, cx * cz, cx * sz * sy + sx * cy),
+        Vec3::new(sx * sz * cy + cx * sy, -sx * cz, -sx * sz * sy + cx * cy),
+    )
+}
+
+/// The root position's scale (FUN_005B6E90's 0.0015259255; FUN_005B7388 computes 50 / 32767).
+pub const ROOT_SCALE: f32 = 50.0 / 32767.0;
+
 pub fn lod(camera: Vec3, position: Vec3) -> u32 {
     const LOD_D2: [f32; 3] = [196.0, 196.0, 6400.0];
     let d2 = (camera.x - position.x) * (camera.x - position.x) + (camera.z - position.z) * (camera.z - position.z);
@@ -1245,6 +1278,7 @@ mod tests {
             }
         }
         PedPack {
+            groups: Vec::new(),
             vertices,
             polygons,
             edges,
@@ -1554,5 +1588,20 @@ mod tests {
         r.set_total(7);
         r.window();
         assert_eq!((0..7).filter(|&i| r.take(i)).count(), 7);
+    }
+
+    #[test]
+    fn bone_rotation_is_x_then_z_then_y() {
+        // FUN_005B6E90's rows are Rx · Rz · Ry (row vectors); the table's interpolation stays within 1e-4 of exact.
+        let a = |r: f32| (r / std::f32::consts::PI * 32768.0) as i16;
+        let (x, y, z) = (0.3f32, -0.5f32, 0.7f32);
+        let m = bone_rotation(a(x), a(y), a(z));
+        let rx = glam::Mat3::from_cols(Vec3::X, Vec3::new(0.0, x.cos(), x.sin()), Vec3::new(0.0, -x.sin(), x.cos()));
+        let ry = glam::Mat3::from_cols(Vec3::new(y.cos(), 0.0, -y.sin()), Vec3::Y, Vec3::new(y.sin(), 0.0, y.cos()));
+        let rz = glam::Mat3::from_cols(Vec3::new(z.cos(), z.sin(), 0.0), Vec3::new(-z.sin(), z.cos(), 0.0), Vec3::Z);
+        // Row-vector rows as the engine's columns: the transpose of the row-vector product.
+        let want = (rx.transpose() * rz.transpose() * ry.transpose()).transpose();
+        assert!(m.abs_diff_eq(want, 1e-3), "{m} vs {want}");
+        assert_eq!(sin_cos(0), (0.0, 1.0));
     }
 }

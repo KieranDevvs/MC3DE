@@ -61,6 +61,30 @@ rows (cy·cz, cy·sz, −sy), (sx·sy·cz − cx·sz, sx·sy·sz + cx·cz, sx·c
 for row vectors; model = local · parent. Checked visually: `steer_med` on the rider skeleton is the crouched riding
 pose (forward −z). Otherwise each bone reads its present translation then rotation channels in flag order.
 
+## Pedestrian clips in the city ped packs (traced 2026-12-21; `mc3_assets::peds::PedClipData`)
+
+`resources/city/<city>_peds.pck` root +0x88 → the animation groups (0x28 bytes each, count u16 +0x8C: → slots,
+u16 count, the name at +8, `mped01` / `fped01`); a slot is 16 bytes { → clip, u32 index, u8 Transformed, u8 Loop, u8
+Lateral, type 0x7A0350 } (peds.md). The clip is neither ANI1 nor the bike packs' sampled form:
+
+```
++0x00 u16 frames   +0x02 u16 channels (69)   +0x04 f32 the root's travel, first → last frame
++0x08 → frames × { u16 stored, u16 capacity, → s16 values }
++0x1C → u8 per channel: at 3t, triplet t's first value in the frame's array
++0x20 → bit per channel: set, the value is stored (and the triplet's next stored value follows); clear, 0
+```
+
+FUN_005B7228 reads triplet t (channels 3t..3t+2) of a frame that way. Triplet 0 is the root position, s16 · 50 / 32767
+(FUN_005B7388, the root delta; FUN_005B6E90's literal 0.0015259255); triplet k + 1 is bone k's x, y, z rotation as
+an angle in 65536ths of a turn (FUN_005B61D0 stores `(short)(v · 32767 / π)`). Every value checked is the `.cal`
+row's ANI1 value truncated that way (the San Diego walk, `sdmped01_walk01`). The draw FUN_00460350 → FUN_005B6090
+(clip, skeleton, int(frame): no blending between frames) → FUN_005B6E90 builds each bone's local matrix from a sine
+table DAT_007085A8 (FUN_005B7528 at startup: 641 entries, sin(i · π / 256)), indexed by the angle's top 9 bits and
+interpolated by its low 7 bits / 128 (cosine 128 entries on), as rows (cy·cz, sz, −cz·sy), (sx·sy − cx·sz·cy, cx·cz,
+cx·sz·sy + sx·cy), (sx·sz·cy + cx·sy, −sx·cz, cx·cy − sx·sz·sy): Rx · Rz · Ry for row vectors, not the ANI1 posing
+order Rx · Ry · Rz of FUN_00240040. Only the root bone takes a translation (triplet 0). A cutscene-driven
+pedestrian (+0x154 bit 0, FUN_0045F918) is posed from an ANI1-style clip +0x158 by FUN_00458C88 instead.
+
 ## `.sanim` (21 files, `cutscene/*/cscamera.sanim`)
 
 The cutscene script's `CAMERA` command (0x3125D0 → FUN_00312B88, extension `sanim`) streams the camera through

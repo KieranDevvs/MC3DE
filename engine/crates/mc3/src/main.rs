@@ -1033,7 +1033,12 @@ struct PedBodyAsset {
 }
 
 struct PedClip {
+    /// Each frame's root position (the stored triplet 0 · 50 / 32767, FUN_005B7388).
     frames: Vec<Vec<f32>>,
+    /// Each frame's stored s16 values (the pack's slot clip, `mc3_assets::peds::PedClipData`).
+    raw: Vec<Vec<i16>>,
+    /// The clip's +4: the root's travel first → last frame.
+    travel: f32,
     looping: bool,
     transformed: bool,
     /// The `.cal` row's Lateral column (the clip record's +10 byte, FUN_00461260's side-dependent dives).
@@ -6213,17 +6218,16 @@ impl Game {
                 anyhow::ensure!(!looks.is_empty(), "no looks exported for {city}_{body} (mc3de peds)");
                 bodies.push(looks);
             }
+            // The animation groups' slots (root +0x88, FUN_00463268), in the clip slots by index; FUN_00462C30 takes the
+            // first slot with an index. Their clips are the pack's own (the `.cal` rows' ANI1 files truncated to s16).
             let mut clips: Vec<Vec<Option<PedClip>>> = vec![Vec::new(), Vec::new()];
             for (g, group) in ["mped01", "fped01"].iter().enumerate() {
-                let cal = mc3_assets::overlay::read_to_string(assets.join("tune").join("ped").join(city).join(format!("{group}.cal")))?;
-                let rows: Vec<Vec<&str>> = cal.lines().skip(1).map(|l| l.split_whitespace().collect::<Vec<_>>()).filter(|w| w.len() >= 5).collect();
-                // Every row, at its slot index (FUN_00462C30, `peds::SLOT_INDEX`): the walk, the idle and the reactions'.
+                let slots = pack.groups.iter().find(|a| a.name == *group).map(|a| a.slots.as_slice()).unwrap_or_default();
                 clips[g] = (0..peds::SLOT_INDEX.len()).map(|_| None).collect();
-                for (row, w) in rows.iter().enumerate() {
-                    let file = assets.join("ped").join("anim").join(format!("{}.anim", w[1].to_ascii_lowercase()));
-                    let clip = mc3_assets::overlay::read(&file).ok().and_then(|b| mc3_assets::anim1::parse(&b).ok());
-                    if let Some(c) = peds::SLOT_INDEX.get(row).and_then(|&i| clips[g].get_mut(i)) {
-                        *c = clip.map(|anim| PedClip { frames: anim.frames, transformed: w[2] != "no", looping: w[3] != "no", lateral: w[4] == "yes" });
+                for slot in slots {
+                    if let Some(c) = clips[g].get_mut(slot.index as usize).filter(|c| c.is_none()) {
+                        let frames = slot.clip.frames.iter().map(|v| v.iter().take(3).map(|&q| q as f32 * peds::ROOT_SCALE).collect()).collect();
+                        *c = Some(PedClip { frames, raw: slot.clip.frames.clone(), travel: slot.clip.travel, transformed: slot.transformed, looping: slot.looping, lateral: slot.lateral });
                     }
                 }
                 anyhow::ensure!(clips[g].get(peds::WALK).is_some_and(|c| c.is_some()) && clips[g].get(peds::IDLE).is_some_and(|c| c.is_some()), "{group}: no walk / idle clip");
@@ -8517,11 +8521,7 @@ impl Game {
             // frame (0 for an untransformed clip; matches every packed clip's value).
             let clip = |group: usize, slot: usize| -> (bool, f32) {
                 let Some(c) = assets.and_then(|a| a.clip(group, slot)) else { return (false, 0.0) };
-                let travel = match (c.frames.first(), c.frames.last()) {
-                    (Some(a), Some(b)) if c.transformed && 3 <= a.len() && 3 <= b.len() => Vec3::new(b[0] - a[0], b[1] - a[1], b[2] - a[2]).length(),
-                    _ => 0.0,
-                };
-                (c.lateral, travel)
+                (c.lateral, if c.transformed { c.travel } else { 0.0 })
             };
             let senses = peds::Senses { threats: &threats, ray: &ray, ground: &ground, clip: &clip };
             if let Some(p) = &mut self.peds {
@@ -10715,12 +10715,18 @@ impl Game {
                 let Some(looks) = a.bodies.get_mut(ped.kind) else { continue };
                 let look = (ped.look as usize).min(looks.len() - 1);
                 let body = &mut looks[look];
-                let Some(frame) = clip.frames.get((ped.frame as usize).min(clip.frames.len().saturating_sub(1))) else { continue };
-                let mut values = frame.clone();
-                if clip.transformed && values.len() >= 3 {
-                    values[0] = 0.0;
-                    values[2] = 0.0;
+                // FUN_005B6090 at int(frame): triplet 0 the root (x / z of a Transformed clip zeroed, FUN_00463460's
+                // offset), triplet k + 1 bone k's rotation (FUN_005B6E90).
+                let Some(raw) = clip.raw.get((ped.frame as usize).min(clip.raw.len().saturating_sub(1))) else { continue };
+                if raw.len() < 3 {
+                    continue;
                 }
+                let mut root = Vec3::new(raw[0] as f32, raw[1] as f32, raw[2] as f32) * peds::ROOT_SCALE;
+                if clip.transformed {
+                    root.x = 0.0;
+                    root.z = 0.0;
+                }
+                let rots: Vec<glam::Mat3> = raw[3..].chunks_exact(3).map(|t| peds::bone_rotation(t[0], t[1], t[2])).collect();
                 let n = used[ped.kind][look];
                 used[ped.kind][look] += 1;
                 if body.models.len() <= n {
@@ -10740,7 +10746,7 @@ impl Game {
                     }
                     _ => None,
                 };
-                if let Ok(pose) = body.skin.pose(&values) {
+                if let Ok(pose) = body.skin.pose_rotations(root, &rots) {
                     for (mi, mesh) in body.scene.meshes.iter().enumerate() {
                         for (pi, prim) in mesh.primitives.iter().enumerate() {
                             if body.skin.weights.get(mi).and_then(|w| w.get(pi)).is_some_and(|w| w.len() == prim.vertices.len()) {

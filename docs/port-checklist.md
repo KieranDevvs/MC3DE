@@ -2367,8 +2367,13 @@ values below are interim placeholders that keep the engine runnable; each must b
       - (Resolved, exact.) A polygon's spawn count counts the pedestrians on it (`Peds::counts`): the steering
         FUN_00466B10 lowers the old polygon's (FUN_00467388, not below 0) and raises the new one's (FUN_00467348), a
         despawn leaves its polygon (FUN_0045F720 → behaviour vt+0x14), and the reset FUN_0045E7C8 zeroes them.
-      - The clip frames come from the `ped/anim` ANI1 files named by the `.cal` rows (the pack's compiled clips match
-        them in frames and channels) as floats, not through the pack clips' quantisation.
+      - (Resolved 2026-12-21, exact.) The clip frames: the game draws the pack's own slot clips (anim.md "Pedestrian
+        clips"), the ANI1 values truncated to s16, posed by FUN_005B6E90 through the sine table DAT_007085A8 in the
+        order Rx · Rz · Ry, and the clip record's stored root travel (+4). The port read the ANI1 files as floats and
+        posed them in the ANI1 order. Now `PedPack::groups` reads the slots and clips, the draw builds each bone's
+        rotation with `peds::bone_rotation` (the table, interpolated as the game does) and the root is
+        s16 · 50 / 32767. Verified: the San Diego walk's first frame against the file (`san_diego_pack_parses`), the
+        rotation against Rx · Rz · Ry (`bone_rotation_is_x_then_z_then_y`), golden unchanged (no pedestrian in shot).
       - (Resolved, exact.) The "size scale" +0x15C is a playback rate: every read of it (0x45F664, 0x45FD54, 0x45FD6C)
         passes it to FUN_004633C8, the clip controller's rates, and the draw does not scale the body.
 - [x] GU-112 The rim draw's type and spin constants (R-28; opened 2026-12-13): FUN_00304278 passes the rim mesh's

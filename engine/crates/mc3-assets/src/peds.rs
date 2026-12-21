@@ -32,8 +32,40 @@ pub struct BodyType {
     pub female: bool,
 }
 
+/// A pedestrian clip as the pack stores it (the animation group slot's clip, played by the walker's clip controller
+/// and posed by FUN_005B6090 → FUN_005B6E90): +0 u16 frames, +2 u16 channels, +4 f32 the root's travel first → last
+/// frame (the slot record's length, FUN_00461260), +8 → one 8-byte entry per frame { u16, u16, → s16 values },
+/// +0x1C → a byte per channel (the triplet's first value's index in the frame, read at 3t), +0x20 → a bit per channel
+/// (set: the value is stored; clear: 0). Triplet t is channels 3t..3t+2 (FUN_005B7228): t = 0 the root position
+/// (s16 · 50 / 32767), t ≥ 1 bone t − 1's rotations x, y, z (an angle in 65536ths of a turn).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PedClipData {
+    pub travel: f32,
+    /// Per frame, every channel's s16 (0 where the mask's bit is clear).
+    pub frames: Vec<Vec<i16>>,
+}
+
+/// One animation slot (FUN_00463268's 16-byte entries: → clip, u32 index, u8 Transformed, u8 Loop, u8 Lateral).
+#[derive(Clone, Debug, PartialEq)]
+pub struct AnimSlot {
+    pub index: u32,
+    pub transformed: bool,
+    pub looping: bool,
+    pub lateral: bool,
+    pub clip: PedClipData,
+}
+
+/// An animation group (root +0x88 → 0x28-byte records, count u16 +0x8C: → slots, u16 count, the name at +8).
+#[derive(Clone, Debug, PartialEq)]
+pub struct AnimGroup {
+    pub name: String,
+    pub slots: Vec<AnimSlot>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct PedPack {
+    /// The animation groups (`mped01`, `fped01`).
+    pub groups: Vec<AnimGroup>,
     pub vertices: Vec<Vec3>,
     pub polygons: Vec<Polygon>,
     /// The portal edges (root +0x10, count u16 +0x14; 6 bytes): vertices a and b and the polygon across.
@@ -110,7 +142,47 @@ impl PedPack {
             })
             .collect::<Result<Vec<_>>>()?;
         let counters = ptr(spawner + 0x34)?;
+        let clip = |o: usize| -> Result<PedClipData> {
+            let (frames, channels) = (u16_at(o)?, u16_at(o + 2)?);
+            let (entries, map, mask) = (ptr(o + 8)?, ptr(o + 0x1C)?, ptr(o + 0x20)?);
+            let bit = |i: usize| -> Result<bool> { Ok(u32_at(mask + 4 * (i >> 5))? >> (i & 31) & 1 != 0) };
+            let frames = (0..frames)
+                .map(|f| {
+                    let data = ptr(entries + 8 * f + 4)?;
+                    let mut out = Vec::with_capacity(channels);
+                    for t in 0..channels / 3 {
+                        let first = *d.get(map + 3 * t).context("peds pack: clip map past end")? as usize;
+                        let mut k = 0;
+                        for q in 0..3 {
+                            out.push(if bit(3 * t + q)? {
+                                k += 1;
+                                u16_at(data + 2 * (first + k - 1))? as u16 as i16
+                            } else {
+                                0
+                            });
+                        }
+                    }
+                    Ok(out)
+                })
+                .collect::<Result<Vec<_>>>()?;
+            Ok(PedClipData { travel: f32_at(o + 4)?, frames })
+        };
+        let go = ptr(ROOT + 0x88)?;
+        let groups = (0..u16_at(ROOT + 0x8C)?)
+            .map(|g| {
+                let e = go + 0x28 * g;
+                let so = ptr(e)?;
+                let slots = (0..u16_at(e + 4)?)
+                    .map(|i| {
+                        let r = so + 16 * i;
+                        Ok(AnimSlot { index: u32_at(r + 4)?, transformed: d[r + 8] != 0, looping: d[r + 9] != 0, lateral: d[r + 10] != 0, clip: clip(ptr(r)?)? })
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                Ok(AnimGroup { name: cstr(e + 8), slots })
+            })
+            .collect::<Result<Vec<_>>>()?;
         Ok(PedPack {
+            groups,
             vertices,
             limit: u32_at(ROOT + 0x54)?,
             pool: (u16_at(ROOT + 0x64)? + u16_at(ROOT + 0x6C)?) as u32,
@@ -148,5 +220,13 @@ mod tests {
         let names: Vec<_> = p.types.iter().map(|t| (t.name.as_str(), t.group.as_str())).collect();
         assert_eq!(names, vec![("SANmped01", "mped01"), ("SANmped02", "mped01"), ("SANfped01", "fped01"), ("SANfped02", "fped01")]);
         assert!(p.polygons.iter().all(|q| (3..=8).contains(&q.vertices.len()) && q.enabled == 1));
+        // The two animation groups of 23 slots; slot 0 is the walk (index 0, Transformed and Loop, as its `.cal` row),
+        // 49 frames of 69 channels whose first frame is the ANI1 file's values truncated to s16.
+        assert_eq!(p.groups.iter().map(|g| (g.name.as_str(), g.slots.len())).collect::<Vec<_>>(), vec![("mped01", 23), ("fped01", 23)]);
+        let walk = &p.groups[0].slots[0];
+        assert_eq!((walk.index, walk.transformed, walk.looping, walk.lateral), (0, true, true, false));
+        assert_eq!((walk.clip.frames.len(), walk.clip.frames[0].len()), (49, 69));
+        assert_eq!(&walk.clip.frames[0][..6], &[-5, 632, 0, 394, -1119, -23]);
+        assert!((walk.clip.travel - 1.785).abs() < 1e-3);
     }
 }
