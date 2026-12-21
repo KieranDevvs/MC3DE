@@ -1871,6 +1871,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       - Detroit's flakes are as small as the trace gives them (half-size 0.25 · 0.031 m, program 21).
 - [ ] GU-128 Frame-buffer glow interims (R-15; opened 2026-12-13): the chain FUN_001CD4E8 is drawn as glow.md "Pass
       chain" traces it (`mc3_render::fbglow`, fbglow.wgsl; one view only), with these choices, closed 2026-12-20 with the last two traced (the changed images not compared with the PS2 game):
+      - A PCSX2 comparison (tried 2026-12-21 with GU-94's night state `rival_icons.p2s`, sd_midnight_clear): PCSX2's
+        game picture is x 10..1057, y 62..656 of its 1066 × 705 window (the PS2 frame stretched to 16:9), so the port
+        is rendered at 640 × 480 and stretched to match. Teleporting the player each frame leaves the chase camera
+        pitched and offset, and PCSX2's trails a moving car, so no matched frame yet; whole-frame region means are not
+        comparable until the views match (a camera placement command, or a PCSX2 state with the car at rest).
       - Frame alpha (the source weight with `m_useFbAlpha`, 19 of 39 files): the port writes each draw's own As where
         the GS writes As (blending never touches it; the clear writes 0, the sky hat and single-texture city / prop
         draws their texel × vertex alpha, `city_window` its base texture's alpha, `city_road` its grain's, the decal
@@ -2885,6 +2890,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       129 against 148 pixels, R and G within 10..14 %. That remainder follows the backgrounds (PCSX2's is brighter under
       the same street, and feeds its glow), which are the city lighting and GU-128's glow, not the icon. Verified
       against PCSX2 (the agreed reference) at night; not compared by day.
+      Correction (same day): the player spot used, (−681.34, −252.63), was read 3.7 s after the load, not at the
+      racers' 1.8 s sample; re-read together (PINE, 10 samples 0.56 s apart, the replay deterministic: the racers'
+      positions repeat between runs) the player was at (−711.61, −245.89), forward (−0.98, 0.22), at 1.82 s, coasting
+      to a stop at (−679.9, −252.9) by 4.7 s. So the two views differ by 30 m of the player and the camera, and the
+      close stands on the icon itself (flat, saturated blue, added colour within 10..14 % in R and G), not on an
+      identical frame. With the port's glow off the same icon reads (59, 60, 136) against (88, 105, 255) with it.
 - [x] GU-95 The career's dynamic difficulty at the race set-up (`difficulty::career_preset`, G-04; opened
       2026-12-08): the checkpoint mediator's vt+0x34 FUN_003F6D60 sets the current race record's difficulty
       (+0x10 / +0x14 ratio through FUN_003F65B8, once, +0x07) and FUN_003F68F8 writes the throttle scale +0x3C
