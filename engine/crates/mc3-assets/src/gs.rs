@@ -262,6 +262,8 @@ mod tests {
     const AA_CHROME: &[(u8, u32)] = &[(3, 0), (7, 1), (9, 7), (11, 0)];
     const CAR_WINDOW: &[(u8, u32)] = &[(3, 0), (4, 1), (9, 15)];
     const LICENSEPLATE: &[(u8, u32)] = &[(3, 0), (9, 7)];
+    // `default_shiny`'s pass 1 (body and rims alike; the Jetta's trim in the x_off save: TEST 0x5110B, ALPHA 0x44, FBMSK 0).
+    const DEFAULT_SHINY: &[(u8, u32)] = &[(3, 0), (4, 5), (5, 32), (9, 15), (12, 1)];
 
     #[test]
     fn car_materials_resolve_over_the_sweep_states_culled() {
@@ -273,6 +275,10 @@ mod tests {
         assert_eq!(t(CAR_WINDOW), (Some(Pass::TypeBlendAlways), true));
         assert_eq!(t(EMISSIVE_HEADLIGHT), (Some(Pass::TypeBlendAlways), true));
         assert_eq!(t(LICENSEPLATE), (Some(Pass::TypeBlend), true));
+        // GU-127: the two-pass `default_shiny` takes the GEQUAL pipelines (the premultiplied two-pass fold), also after a
+        // carpaint (its own test replaces carpaint's leftover ALWAYS).
+        assert_eq!(t(DEFAULT_SHINY), (Some(Pass::TypeBlendGequal), true));
+        assert_eq!(RenderState::CARS.with(&CARPAINT_STATES).with(DEFAULT_SHINY).pass_and_cull(), (Some(Pass::TypeBlendGequal), true));
         // A template's `cull none` (lit_textured_bike_forks) draws both faces.
         assert_eq!(RenderState::CARS.with(&[(0, 0), (3, 0), (4, 5), (5, 32), (9, 7), (12, 1)]).pass_and_cull(), (Some(Pass::TypeBlendGequal), false));
         // No pass of its own: the default pass, culled.

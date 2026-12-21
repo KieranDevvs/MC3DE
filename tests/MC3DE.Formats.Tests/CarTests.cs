@@ -427,6 +427,13 @@ public class CarTests(ITestOutputHelper output)
         Assert.DoesNotContain(sh, model.Texgen.Keys);
         // GU-172: the body's `default_shiny` (the same class) adds the map the same way; `rubber` lays `__specular__`.
         Assert.Contains(model.ShinyRim, kv => kv.Key.EndsWith("@default_shiny", StringComparison.Ordinal) && kv.Value == (false, false));
+        // GU-127: though two-pass, both carry their first pass's own list (blendset normal, alphafunc greaterequal,
+        // alpharef 32, colorwrite rgba, failalpha rgbaonly: the x_off save's TEST 0x5110B / ALPHA 0x44), so the engine
+        // draws them on the GEQUAL pipelines' premultiplied fold.
+        (int, int)[] shinyStates = [(3, 0), (4, 5), (5, 32), (9, 15), (12, 1)];
+        Assert.Equal(shinyStates, model.MaterialStates[sh].OrderBy(e => e.Key).Select(e => (e.Key, e.Value)));
+        string body = model.ShinyRim.Keys.First(k => k.EndsWith("@default_shiny", StringComparison.Ordinal));
+        Assert.Equal(shinyStates, model.MaterialStates[body].OrderBy(e => e.Key).Select(e => (e.Key, e.Value)));
         Assert.Contains(model.Rubber, kv => kv.Key.EndsWith("@rubber", StringComparison.Ordinal) && kv.Value);
     }
 

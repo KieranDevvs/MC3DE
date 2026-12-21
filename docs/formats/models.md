@@ -160,7 +160,13 @@ write Cs. The exporter writes each single-pass template's first-pass stream as t
   and without elsewhere; `aa_trim` / `aa_chrome` (alphablend 0 over NOTEQUAL 0) write Cs and drop As = 0;
   `black_matte`, `chrome`, `carbon_fiber` (`ps2blend 0 0 As Cs`, ALWAYS) write Cs; `car_window`, `car_decal`,
   `emissive_*` blend every texel with depth; `licenseplate` blends and drops As = 0. Multi-pass templates
-  (`colored_glass`, `masked_chrome`, `default_shiny`, …) keep the model's default pass.
+  (`colored_glass`, `rubber`, …) keep the model's default pass, except `masked_chrome` / `sprocket` (the masked draw's
+  own `3=0,4=1,9=15`) and, since 2026-12-21 (GU-127), the body's `default_shiny` (with an `__envmap__` / `__specular__`
+  second layer: 124 materials in 91 cars), exported with its pass-1 instance list as the rims' `default_shiny_rim`
+  always was: normal, GEQUAL 32 → AREF 16, `colorwrite rgba`, `failalpha rgbaonly` (`Pass::TypeBlendGequal`, whose
+  premultiplied fragment sums pass 2's add before the one clamp; vu1.md "`default_shiny_rim` / `_no_alpha`"). Of the
+  other two-pass templates only `chrome_wheel` adds by Ad over a normal-blended pass 1, and no exported car or wheel
+  uses it.
 - **Car model draw** (FUN_003033E8, traced 2026-12-13): after the defaults it sets cull 2 (back), depthwrite 1,
   alphablend 1 and lighting (1, or DAT_00615D04 when below 1), marking each dirty only when it differs from the
   flushed copy, then draws the model through its vt+0x20 in two sweeps, 5 and 6 (each twice when its level argument

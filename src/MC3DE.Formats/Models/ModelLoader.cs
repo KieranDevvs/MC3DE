@@ -803,8 +803,13 @@ public sealed class ModelLoader
             if (template == "rubber" && CarDefinition.SecondLayerTextures(data, mat.ShaderIndex) is [var rmap, ..] && rmap is "__envmap__" or "__specular__")
                 rubberKeys[key] = rmap == "__specular__";
             if (!keyStates.TryGetValue(key, out var ks)) keyStates[key] = ks = [];
+            // GU-127: `default_shiny` (two passes) keeps its first pass's own list as the rims' `default_shiny_rim` does: pass
+            // 1 is GEQUAL alpharef 32 with `failalpha rgbaonly` (the x_off save's Jetta trim: TEST 0x5110B, ALPHA 0x44), and
+            // pass 2 (`ps2blend Cs 0 Ad Cd`) adds the map by that frame alpha, which the engine folds premultiplied on
+            // the GEQUAL pipelines (`Pass::TypeBlendGequal`) so both passes are summed before the one clamp.
+            bool shinyAdd = template == "default_shiny" && shinyKeys.TryGetValue(key, out var sk) && !sk.Item1;
             if (masked is not null) ks.Add("3=0,4=1,9=15");
-            else ks.Add(template != "carpaint" && TemplateStatesOf(template) is { MultiPass: false } && states.TryGetValue(mat.ShaderIndex, out var ps)
+            else ks.Add(template != "carpaint" && (shinyAdd || TemplateStatesOf(template) is { MultiPass: false }) && states.TryGetValue(mat.ShaderIndex, out var ps)
                 ? string.Join(",", ps.Where(e => StateIds.Contains(e.Key)).OrderBy(e => e.Key).Select(e => $"{e.Key}={e.Value}"))
                 : null);
             // The draw sweep that draws it (instance +4 bits 7..11, FUN_002A98C8); -1 when the table has no object.

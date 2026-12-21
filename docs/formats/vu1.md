@@ -675,8 +675,12 @@ bit 3, and the gu128_onoff `x_off` save's Jetta `default_shiny` trim (same state
 ALPHA 0x58, ZBUF ZMSK, PRMODE 0x78 (FGE) and m34 0xF8 (pass 1: TEST 0x5110B, ALPHA 0x44, m34 0xCA). Ported 2026-12-21
 (GU-127): the GEQUAL pipelines blend premultiplied (One, OneMinusSrcAlpha; scene.wgsl `gequal_out`), the fragment
 sending (fog(c₁) + fog(e·k))·a₁ for this template and clamp(fog(c))·As otherwise (the normal blend unchanged), which
-blends to the GS's sum exactly (`envmap::shiny_add_gs` / `shiny_add_premultiplied`). The body's `default_shiny`, drawn
-through `Pass::Default` (no exported states), keeps the single-clamp fold. `_no_alpha`: pass 1 `ps2blend 0 0 As Cs`, `colorwrite rgb`; pass 2 basecolor 255 under `modulate` → the map ×
+blends to the GS's sum exactly (`envmap::shiny_add_gs` / `shiny_add_premultiplied`). The body's `default_shiny` (the
+same class and states) draws the same way since 2026-12-21: the exporter now writes its pass-1 instance list (`[3, 0]
+[4, 5] [5, 32] [9, 15] [12, 1]`, the Jetta's trim TEST 0x5110B / ALPHA 0x44 / FBMSK 0 in the save) though the template
+has two passes, so it resolves to `Pass::TypeBlendGequal` (also after a carpaint: its own test replaces carpaint's
+ALWAYS) instead of `Pass::Default`, whose city test (GREATER 55 / 128) dropped the texels from 16 to 55 / 128 and the
+failing texels' colour. `_no_alpha`: pass 1 `ps2blend 0 0 As Cs`, `colorwrite rgb`; pass 2 basecolor 255 under `modulate` → the map ×
 1 laid over by its alpha × ⌊128 · F⌋ / 128, F = clamp(n_c.w + 1, 0.2, 0.8) (`ps2blend Cs Cd As Cd`; `envmap::shiny_blend`,
 flags bits 19 + 20).
 

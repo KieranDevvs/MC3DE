@@ -2430,7 +2430,7 @@ values below are interim placeholders that keep the engine runnable; each must b
         pedestrian or train draw.
       - Remaining (2026-12-21): the AA1 edge draw's differences from the GS and its PCSX2 comparison (below, shared with
         GU-126); the pedestrians' FUN_0026C8E0 and the other actors' inferred +0x19A / reset rig; the cutscene actors'
-        passes without `basecolor` (the inherited state); the body `default_shiny`'s single-clamp fold (below).
+        passes without `basecolor` (the inherited state). (Resolved 2026-12-21: the body `default_shiny`'s fold, below.)
       - Resolved 2026-12-20: the spin-blur pick and the rim's level (GU-112).
       - Drawn since 2026-12-13: `more_chrome_wheel` over `__specular__` (144 instances: pass 2 lays the 64 × 64 copy,
         `extras.mc3.maskedMap`, flags bit 17), `davin_speed_reflector_insert` (program 1's lit branch with `basecolor`
@@ -2492,9 +2492,21 @@ values below are interim placeholders that keep the engine runnable; each must b
         the test `shiny_rims_add_or_blend_the_map` (the GS's two passes against the premultiplied fragment), the cargo
         suite and the goldens: all 8 pixel-identical to the previous build (the 350Z's `lit_textured` on the same
         pipelines unchanged), and local Jetta / Cien garage renders identical: `default_shiny_rim` is the same
-        40-triangle inner barrel in all 77 car exports that use it, culled and hidden from these views. Remaining: the
-        body's `default_shiny` (a two-pass sweep template, exported without states) draws through `Pass::Default`, not
-        these pipelines, so its fold keeps the single clamp (GU-126's states for multi-pass body templates). `more_chrome_wheel` pass 1's vertex
+        40-triangle inner barrel in all 77 car exports that use it, culled and hidden from these views. Resolved
+        2026-12-21, the body's `default_shiny`: it drew through `Pass::Default` (the exporter wrote states only for
+        single-pass templates), i.e. the city's GREATER 55 / 128 test with the single clamp. The exporter
+        (`ModelLoader.LoadCar`) now writes its pass-1 instance list as for `default_shiny_rim` (`[3, 0] [4, 5] [5, 32]
+        [9, 15] [12, 1]`, matching the save's Jetta trim pass 1 TEST 0x5110B, ALPHA 0x44, FRAME FBMSK 0), so it resolves
+        to `Pass::TypeBlendGequal` before and after a carpaint and draws both passes through `gequal_out` (pass 2's
+        TEST 0x51103 / ALPHA 0x58 / ZMSK / PRMODE 0x78 / m34 0xF8 as above). No other two-pass car template adds by Ad
+        over a normal-blended pass 1 in the exports (`chrome_wheel` would, unused). 124 materials in 91 car exports
+        re-exported (only `extras.mc3.states` added). Verified by `Overlay_and_shiny_rims_are_keyed_on_their_texture`
+        (the 350Z's body and rim lists), gs.rs `car_materials_resolve_over_the_sweep_states_culled`, the suites and the
+        goldens: the three garage scenes differ from the previous build on about 450 pixels by 1 / 255 (the
+        premultiplied blend's rounding), `atlanta_drive_4s` on 338 pixels, 23 of them by more than 10 (at most 42),
+        a strip along the 350Z's rear trim where texels between 16 and 55 / 128 (1,366 of the trim texture's 65,536)
+        now pass and write depth and the 14,263 below 16 blend without it, as the GS's AREF 16 / FB_ONLY test draws
+        them; a local Jetta garage render differs on 682 pixels by 1 / 255. Not compared with PCSX2's image. `more_chrome_wheel` pass 1's vertex
         alpha is taken as 0x80, as masked_chrome's (checked 2026-12-21: pass 1 runs the base renderer, whose alpha is
         the +128 alpha byte / 255, and every `more_chrome_wheel`, `default_shiny_rim` and `_no_alpha` vertex in
         `rim.ppf`'s level-0 meshes holds 255, so the factor is 1 as taken, less `ftoi0`'s step listed below).
@@ -2569,8 +2581,14 @@ values below are interim placeholders that keep the engine runnable; each must b
         FUN_002A69E0's reset rig (ambient 0.25, slots black), as ported. A starter (FUN_00465DB0) is reset by FUN_0045F778 →
         FUN_0045F350 (+0x19A = 0, rig reset) before FUN_0045FA50; interim: for other actors (FUN_00465CD0, pool
         instances 0, 1, … without a reset) +0x19A = 0 and the reset rig are inferred (the session start resets the
-        pool and the free list hands those instances out last); not checked live. Remaining: FUN_0026C8E0 (actors handed to the walkers' idle at the scene's end; caller not
-        traced) is not ported (the engine hides the actors). The cutscene actors (ported 2026-12-13): a `cast.ian`
+        pool and the free list hands those instances out last); not checked live. Remaining: FUN_0026C8E0 (actors handed to the walkers' idle at the scene's end) is not ported. Its caller,
+        traced statically 2026-12-21: it is vt+0x14 of the cutscene singleton (vtable 0x625518 at object +0xC, built by
+        FUN_0026C628 → FUN_0026C660, stored at DAT_006163C8; base FUN_003116F0 registers the event factories by name:
+        `CAMERA`, `ENTITYANIM`, `ENTITYPOS`, `SETVISIBILITY`, `MODIFYSCENE`, `ENDSCENE`, …), called by FUN_00315138, vt+0xC
+        of the `ENDSCENE` event (factory FUN_005BEBF8, vtable 0x628420), which sets the event's +4 and calls its owner's
+        vt+0x14. So at a scene's `ENDSCENE` each actor (+0x10 list, count +0x14) gets FUN_0045FA50(actor, 0) and
+        FUN_0045FD20(actor, 4, 0); what state 4 draws was not traced, and the engine still hides the actors at the end.
+        The cutscene actors (ported 2026-12-13): a `cast.ian`
         actor is a pedestrian instance; its `rider.ppf` body's colour scale is each template's first-pass mem 42
         (`cutscene::first_pass_lit_scale`), a pass without `basecolor` taken at 255 (the state the pass inherits is
         not traced). The bike riders (traced 2026-12-13: the car draw FUN_002FD818 copies the car's uploaded rig,
