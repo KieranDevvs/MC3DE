@@ -219,11 +219,22 @@ together by FUN_0045FA50(inst, 1) (through the mask setter FUN_0045F868), from t
 FUN_00465CD0 / FUN_00465DB0 and from FUN_0045F350 itself when bit 6 or 7 was set before its clear, so a cutscene
 instance keeps them; FUN_0045FA50(inst, 0) (from FUN_0026C8E0, which also queues the idle clip on each of its
 entities, and the re-placer FUN_0045EC18) clears 4 and 6 and sets +0x198 = 1. Bit 4 makes FUN_00460988 skip the
-instance, so a cutscene actor's +0x19A stays 0 and bit 3 is never set: its rig is never recomputed and it is drawn
-under FUN_002A69E0's reset rig (from FUN_0045F350: slots (0, −1, 0) black, ambient 0.25). A starter (FUN_00465DB0, the
-pool's second array root +0x68) is reset first (FUN_0045F778 → FUN_0045F350: +0x19A = 0, the reset rig). For the
-other actors that is inferred: FUN_00465CD0 takes pool instances 0, 1, … (root +0x7C + 1 on) without a reset, which
-the session start resets and the free list hands out last.
+instance. This prevents recurring slice refreshes, but **does not prevent the first refresh**.
+The session re-placement FUN_0045E7C8 calls FUN_0045ED50 at 0x45E864 after resetting the pool.
+With +0xFD set, FUN_0045EC18 restarts both the +0x68 array (0x45EC94) and pool entries 0 through
++0x7C inclusive (0x45ED04). Both call FUN_0045F538, which registers the embedded node at +0x14
+(0x45F6CC) and sets bit 3 at 0x45F6EC. FUN_0045FA50 sets flags through OR, preserving bit 3.
+The cutscene draw forces LOD 0 at 0x460388, bypasses frustum rejection at 0x460498 but still checks
+the occluder at 0x4604AC. It skips the walking root offset at 0x460530. Thus 0x460624 refreshes the
+rig at the actor translation with three lights on first draw, then clears bit 3. The port caches that rig
+per placed actor. This assumes a scene loaded through the session re-placer. Mid-session reuse without
+re-placement has not been observed.
+
+The registration path is FUN_0024A1F8 then FUN_0024A478 and FUN_0024AFE0. The type enters its
+renderer's list through FUN_0024B108. Slot 8 calls FUN_0024A668 at 0x466770. The type table
+0x632D68 +0x10 calls FUN_0024B158, which follows +0x18 then +4, dispatching each node's vt+0x18.
+Table 0x632C58 +0x18 gives the thunk at 0x5CD718 that subtracts 0x14 and calls FUN_00460350.
+Thus the re-placed cast uses the pedestrian draw site, including starters.
 
 Ported: `Ped::slice` (+0x19A, set per update), `Ped::relight` (bit 3, set at spawn), `Ped::rig` and `Ped::light`
 (`rig_due`), the point `peds::rig_point`; main.rs `sync` runs the frustum and occluder tests with this frame's

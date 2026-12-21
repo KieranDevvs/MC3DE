@@ -1092,6 +1092,8 @@ struct CutsceneActor {
     /// Each material's first-pass colour scale under the rig (`cutscene::first_pass_lit_scale`; 1 without a template,
     /// and for the rider classes' fold, whose mem 42 is the material's).
     lit_scales: Vec<Vec3>,
+    /// FUN_0045F538 marks re-placed actors for one light refresh (bit 3).
+    placed_rig: Option<lightrig::Rig>,
     /// Each material's rig ambient lift (`rider_chrome`, `mc3_render::rider::lifted_ambient`; 0 for none).
     lifts: Vec<f32>,
     /// A bike rider's novelty head (G-12 `getheadj..m`), loaded on its first draw with one set.
@@ -1148,7 +1150,7 @@ fn skinned_actor(name: &str, glb: &std::path::Path, tune_root: &std::path::Path,
         None => mc3_assets::overlay::read_to_string(lib.join(&m.name)).map_or(Vec3::ONE, |t| cutscene::first_pass_lit_scale(&t)),
     }).collect();
     let lifts = scene.materials.iter().map(|m| m.rider.as_ref().map_or(0.0, |r| mc3_render::rider::shade(r, r.modulate2x).ambient_lift)).collect();
-    Ok(CutsceneActor { name: name.to_string(), scene, skin, model: None, lit_scales, lifts, head: None })
+    Ok(CutsceneActor { name: name.to_string(), scene, skin, model: None, lit_scales, placed_rig: None, lifts, head: None })
 }
 
 /// A rider's novelty head draw: which (`Cheats::head`, DAT_00619D68), the exported heads' folder, the rider rig's
@@ -5393,10 +5395,10 @@ impl Game {
             *id = Some(m);
         }
         // The traffic's loose parts: drawn by the traffic renderer (slot 5) in pass 0x20, after each car's body
-        // (FUN_0022AEC8 at 0x22C4B0); here after every traffic model.
+        // (FUN_0022AEC8 at 0x22C4B0), including detached parts whose owner is culled.
         for (scene, id) in &mut self.part_models {
             let m = renderer.add_model(device, queue, scene);
-            renderer.set_pass_0x20(m, Some(5));
+            renderer.set_traffic_model(m, scene.instances.len() / traffic_parts::COPIES);
             *id = Some(m);
         }
         if let Some((scene, ids)) = &mut self.ice_models {
@@ -6445,7 +6447,7 @@ impl Game {
             for m in &mut t.models {
                 let id = renderer.add_model(device, queue, &m.scene);
                 // The traffic renderer: slot 5 (pack root +0x120), cars drawn in pass 0x20.
-                renderer.set_pass_0x20(id, Some(5));
+                renderer.set_traffic_model(id, m.shadows.len());
                 // Its drop-shadow nodes in pass 0x10.
                 let shadows: Vec<bool> = m.shadows.iter().copied().cycle().take(m.scene.instances.len()).collect();
                 renderer.set_pass_0x10(id, &shadows);
@@ -10878,14 +10880,22 @@ impl Game {
                 renderer.set_visible(id, false);
                 continue;
             };
-            renderer.set_visible(id, true);
-            // A `cast.ian` actor is a pedestrian instance (FUN_0045E968), cutscene-driven (+0x154 bit 6, set with bits 4
-            // and 7 by FUN_0045FA50(…, 1) from FUN_00465CD0 / FUN_00465DB0), drawn by FUN_00460350 through program 1's
-            // skinned entry: min(rig, 1) × the template's mem 42. Its rig (+0x30) is never refreshed: FUN_0045FC40 runs
-            // only with +0x19A or +0x154 bit 3, and bit 4 makes FUN_00460988 skip the instance (+0x19A stays the
-            // reset's 0, FUN_0045F350 0x45F500) while bit 3 is set only by the walkers' start FUN_0045F538. So the rig
-            // is FUN_0045F350's reset FUN_002A69E0 (ambient 0.25, the slots black).
-            let rig = self.light_grid.as_ref().map(|_| lightrig::Rig::RESET);
+            // The re-placer starts these in the pedestrian renderer (FUN_0045EC18).
+            // Cutscene bit 6 forces LOD 0 and bypasses frustum rejection, but not
+            // the occlusion test at 0x4604AC. Its centre is the unraised translation.
+            renderer.set_site(id, Site::Pass8(8));
+            let visible = !self.occluder_view.occluded(position, 2.0);
+            renderer.set_visible(id, visible);
+            if !visible { continue; }
+            // Bit 4 suppresses the walker update, not the initial bit-3 refresh
+            // at 0x460624. Bit 6 skips the walker's root-offset subtraction.
+            let rig = match (&self.light_grid, &self.rig_params) {
+                (Some(grid), Some((params, _))) => Some(*actor.placed_rig.get_or_insert_with(|| {
+                    let q = lightrig::RigParams { tweak_constant: 0.1, tweak_radius: 20.0, ..*params };
+                    lightrig::ped_rig(grid, &q, position, 0)
+                })),
+                _ => None,
+            };
             if let Ok(pose) = actor.skin.pose(&values) {
                 for (mi, mesh) in actor.scene.meshes.iter().enumerate() {
                     for (pi, prim) in mesh.primitives.iter().enumerate() {
@@ -11018,6 +11028,7 @@ impl Game {
             self.debris_layer = self.debris_texture.as_ref().map(|(w, h, rgba)| {
                 renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::AlphaTest, 5.0 / 128.0, *w, *h, rgba)
             });
+            renderer.set_debris(self.debris_layer);
             // The layers are registered in the view draw's order (FUN_005116C0). Before the frame-buffer glow: the scene
             // loop's (the papers above, the cars' neon and trails), the tyre tracks right after it (FUN_00257A78,
             // 0x257B78), the windows (0x511BCC), then the race's markers (its vt+0x118, 0x511BF4).
@@ -12273,6 +12284,7 @@ impl Game {
         };
         let mut blur_cars: Vec<(u64, mc3_render::sos::Mover)> = Vec::new();
         // GU-125: the drawn traffic cars (list stamp, model, car) and their scene instances, for the pre-body window.
+        let mut traffic_draws = Vec::new();
         let mut drawn_cars: Vec<(u64, usize, usize)> = Vec::new();
         let mut car_nodes: Vec<(usize, mc3_render::ModelId, usize, usize)> = Vec::new();
         if let Some(t) = &mut self.traffic {
@@ -12307,7 +12319,9 @@ impl Game {
                             transforms[range].fill(glam::Mat4::ZERO);
                         } else {
                             drawn[k] = true;
-                            drawn_cars.push((stamps.get(k).map_or(0, |s| s.0), i, k));
+                            let stamp = stamps.get(k).map_or(0, |s| s.0);
+                            drawn_cars.push((stamp, i, k));
+                            traffic_draws.push((stamp, id, k));
                             // The fade byte +0xBF: 0xFF to 0.75·D, then (D − depth) · 255 / (0.25·D); below 0x40 FUN_0021F8E8
                             // gets f = (255 − 4·b) / 255 (else 0) as `ambientBodyColorA`, alpha ((int)(f·255) + 1) >> 1.
                             let b = if depth <= d * 0.75 { 255 } else { ((d - depth) * (255.0 / (d - d * 0.75))) as i32 as u8 };
@@ -12389,6 +12403,9 @@ impl Game {
                     if object_rigs.last() != Some(&rig) {
                         object_rigs.push(rig);
                     }
+                    if let Some(id) = self.part_models[d.model].1 {
+                        traffic_draws.push((d.added, id, m.len()));
+                    }
                     m.push(d.matrix);
                     c.push(d.colour.to_array());
                     g.push(object_rigs.len() as u32);
@@ -12406,6 +12423,7 @@ impl Game {
                 renderer.set_instances_colored_rigged(queue, *id, &m, &c, &g);
             }
             // GU-125: the first drawn car's pre-body brake block sees the begin's basecolor 0x00FFFFFF (As = 0).
+            renderer.set_traffic_order(traffic_draws);
             let window = traffic::pre_body_car(&drawn_cars, &part_cars);
             for &(model, id, per, len) in &car_nodes {
                 let mask = window.filter(|w| w.0 == model).map(|(_, car)| (0..len).map(|n| n / per.max(1) == car).collect::<Vec<bool>>());

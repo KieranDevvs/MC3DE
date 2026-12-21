@@ -473,6 +473,30 @@ fn object_order(batches: &[(usize, std::ops::Range<u32>)], key: impl Fn(u32) -> 
     out
 }
 
+// FUN_0022AEC8: latest list insertion first. Stable ties keep the body before
+// its loose parts and the parts in their original order, including part-only cars.
+fn traffic_order(mut draws: Vec<(u64, ModelId, usize)>) -> Vec<(ModelId, usize)> {
+    draws.sort_by_key(|d| std::cmp::Reverse(d.0));
+    draws.into_iter().map(|(_, model, copy)| (model, copy)).collect()
+}
+
+fn traffic_copies(order: &[usize], nodes: usize, batches: impl Iterator<Item = (usize, std::ops::Range<u32>)>)
+    -> Vec<Vec<(usize, std::ops::Range<u32>)>>
+{
+    if nodes == 0 { return Vec::new(); }
+    let mut copies: Vec<Vec<(usize, std::ops::Range<u32>)>> = vec![Vec::new(); order.len().div_ceil(nodes)];
+    for (batch, slots) in batches {
+        for slot in slots {
+            let runs = &mut copies[order[slot as usize] / nodes];
+            match runs.last_mut() {
+                Some((b, r)) if *b == batch && r.end == slot => r.end += 1,
+                _ => runs.push((batch, slot..slot + 1)),
+            }
+        }
+    }
+    copies
+}
+
 /// The draw order of the pass-0x100 step: each car (indices in draw order) followed by its riders (rider index, owner
 /// car) in their order, then the riders whose car is not drawn there (cloaked or hidden: the bike draw's tail still
 /// draws its rider, FUN_002FD818 at 0x2FF1BC). `true` marks a rider.
@@ -581,6 +605,8 @@ struct GpuModel {
     /// Per buffer slot: whether the instance draws its `pre_body` materials at mem 42 alpha 0 (`set_pre_body`; the
     /// traffic's first drawn car), or None for none.
     pre_body_slots: Option<Vec<bool>>,
+    /// Slot 5 only. Each copy owns its primitive-ordered runs in the shared GPU buffers.
+    traffic_copies: Vec<Vec<(usize, std::ops::Range<u32>)>>,
     /// Per buffer slot: the instance's draw bounding sphere (world centre, radius), when exported.
     spheres: Vec<Option<glam::Vec4>>,
     /// The thumbnails' textures, kept alive with the model.
@@ -988,7 +1014,7 @@ impl ModelBuilder {
             material_groups,
             thumbs,
             pre_body_groups,
-            pre_body_slots: None,
+            pre_body_slots: None, traffic_copies: Vec::new(),
             window_params,
             decal_params,
             wheel_params,
@@ -1402,6 +1428,13 @@ struct DynLayer {
     view: Option<usize>,
 }
 
+// Pass 8 slot 11 is separate from the four legacy layer stages.
+const DEBRIS_STAGE: u8 = 4;
+
+fn layer_stage(id: DynLayerId, debris: Option<DynLayerId>, normal: u8) -> u8 {
+    if Some(id) == debris { DEBRIS_STAGE } else { normal }
+}
+
 impl DynLayer {
     /// 0: before the frame-buffer glow; 1: after it, before the sun; 2: after the sun; 3: phase 4's target.
     fn stage(&self) -> u8 {
@@ -1471,6 +1504,8 @@ pub struct Renderer {
     dynamic: Vec<DynLayer>,
     /// The view draw's effects after the pickups, in order (`set_effects`).
     effects: Vec<Effect>,
+    traffic: Vec<(ModelId, usize)>,
+    debris: Option<DynLayerId>,
     env: EnvTarget,
     reflect: ReflectTarget,
     glow: GlowPipelines,
@@ -2541,7 +2576,7 @@ impl Renderer {
             trail_draw: None,
             sos_movers: None,
             pipelines, camera_buffer, camera_group, overlay_buffer, overlay_group, clear_buffer, clear_group, stealth_group, material_layout, sampler, ps2_mips: false, object_rigs: [[[0.0; 4]; 8]; OBJECT_RIGS], white, models: Vec::new(), color_format, samples,
-            render_scale: 1.0, fixed_size: None, gpu_timer: None, drawn: std::cell::Cell::new(0), fxaa: false, post_pipeline, post_layout, post_sampler, grab_pipeline, grab_layout, dynamic: Vec::new(), effects: Vec::new(), env,
+            render_scale: 1.0, fixed_size: None, gpu_timer: None, drawn: std::cell::Cell::new(0), fxaa: false, post_pipeline, post_layout, post_sampler, grab_pipeline, grab_layout, dynamic: Vec::new(), effects: Vec::new(), traffic: Vec::new(), debris: None, env,
             reflect,
         }
     }
@@ -2609,6 +2644,7 @@ impl Renderer {
     pub fn clear_dynamic_layers(&mut self) {
         self.dynamic.clear();
         self.effects.clear();
+        self.debris = None;
     }
 
     /// The view draw's effects after the pickups (0x511D68), drawn in this order: the holders' draws FUN_002DBD90
@@ -2618,6 +2654,21 @@ impl Renderer {
     /// copy of the frame so far.
     pub fn set_effects(&mut self, effects: Vec<Effect>) {
         self.effects = effects;
+    }
+
+    pub fn set_debris(&mut self, id: Option<DynLayerId>) {
+        self.debris = id;
+    }
+
+    pub fn set_traffic_model(&mut self, id: ModelId, nodes: usize) {
+        let m = &mut self.models[id.0];
+        m.pass_0x20 = Some(5);
+        m.traffic_copies = traffic_copies(&m.order, nodes,
+            m.ordered.iter().map(|&b| (b, m.batches[b].instances.clone())));
+    }
+
+    pub fn set_traffic_order(&mut self, draws: Vec<(u64, ModelId, usize)>) {
+        self.traffic = traffic_order(draws);
     }
 
     /// Adds a dynamic-quad layer with its texture (RGBA8); `alpha_ref` is the alpha-test reference (0..1, PS2
@@ -2991,6 +3042,7 @@ impl Renderer {
     pub fn keep_only(&mut self, keep: Option<ModelId>) -> Option<ModelId> {
         let kept = keep.filter(|id| id.0 < self.models.len()).map(|id| self.models.swap_remove(id.0));
         self.models.clear();
+        self.traffic.clear();
         kept.map(|m| {
             self.models.push(m);
             ModelId(0)
@@ -3340,6 +3392,7 @@ impl Renderer {
             /// `Site::Pass8(slot)`.
             Pass8(u8),
             AfterScene,
+            Layers(u8),
         }
         type Group<'p> = Vec<(Pass, Vec<&'p wgpu::RenderPipeline>)>;
         fn main(groups: Group<'_>) -> (Draws, Group<'_>) {
@@ -3383,6 +3436,7 @@ impl Renderer {
             ]),
             // Pass 0x8, slot 8: the pedestrians (the peds pack's renderer, mask 8), after the city's slots 2 and 3.
             (Draws::Pass8(8), site_group()),
+            (Draws::Layers(DEBRIS_STAGE), Vec::new()), // pass 8 slot 11, FUN_001CE108
             // Pass 0x10: the traffic's drop shadows (FUN_0022AEC8), before every body of pass 0x20.
             (Draws::Pass0x10, models_group()),
             // Pass 0x20 (FUN_0024A810's slot order): slot 4 the props without lod flags, slot 5 the traffic, slot 6
@@ -3404,6 +3458,7 @@ impl Renderer {
             (Draws::CarGlass, models_group()),
             // After the scene loop (FUN_005116C0): the body chunks (FUN_001BF960, 0x511BB8).
             (Draws::AfterScene, site_group()),
+            (Draws::Layers(0), Vec::new()), // before race vt+0x118 (0x511BF4)
             // The race's marker draw (FUN_003CB6E8), after the scene loop.
             main(vec![
                 (Pass::MarkerFlare, vec![&p.marker_flare]),
@@ -3443,9 +3498,65 @@ impl Renderer {
         // is drawn with its own matrix and never culled.
         let planes = frustum_planes(&frame.view_proj);
         let mut drawn = 0;
+        // Stage 0: before the frame-buffer glow; 1: after it, before the sun; 2: after the sun; 3: phase 4's target.
+        let draw_layer = |pass: &mut wgpu::RenderPass<'_>, layer: &DynLayer| {
+            {
+                let (Some(v), Some(i)) = (&layer.vertices, &layer.indices) else { return };
+                if layer.index_count == 0 {
+                    return;
+                }
+                pass.set_bind_group(1, &layer.group, &[]);
+                pass.set_vertex_buffer(0, v.slice(..));
+                pass.set_vertex_buffer(1, layer.identity.slice(..));
+                pass.set_index_buffer(i.slice(..), wgpu::IndexFormat::Uint32);
+                match layer.kind {
+                    DynKind::AlphaTest => {
+                        pass.set_pipeline(&p.dynamic);
+                        pass.draw_indexed(0..layer.index_count, 0, 0..1);
+                        pass.set_pipeline(&p.dynamic_fail);
+                        pass.draw_indexed(0..layer.index_count, 0, 0..1);
+                    }
+                    DynKind::Blend | DynKind::BlendUnfogged => {
+                        pass.set_pipeline(if layer.kind == DynKind::Blend { &p.sprite_blend } else { &p.sprite_unfogged });
+                        pass.draw_indexed(0..layer.index_count, 0, 0..1);
+                    }
+                    DynKind::Additive => {
+                        pass.set_pipeline(&p.sprite_additive);
+                        pass.draw_indexed(0..layer.index_count, 0, 0..1);
+                    }
+                    DynKind::AdditiveAlways | DynKind::AdditiveUnfogged => {
+                        pass.set_pipeline(if layer.kind == DynKind::AdditiveAlways { &p.icon_always } else { &p.icon });
+                        pass.draw_indexed(0..layer.index_count, 0, 0..1);
+                    }
+                    DynKind::WindowPane | DynKind::WindowShard => {
+                        pass.set_pipeline(if layer.kind == DynKind::WindowPane { &p.window_pass } else { &p.shard_pass });
+                        pass.draw_indexed(0..layer.index_count, 0, 0..1);
+                        pass.set_pipeline(&p.window_fail);
+                        pass.draw_indexed(0..layer.index_count, 0, 0..1);
+                    }
+                    DynKind::WindowSheen => {
+                        pass.set_pipeline(&p.window_sheen);
+                        pass.draw_indexed(0..layer.index_count, 0, 0..1);
+                    }
+                }
+            }
+        };
+        let draw_layers = |pass: &mut wgpu::RenderPass<'_>, stage: u8| {
+            for (k, layer) in self.dynamic.iter().enumerate() {
+                let site = layer_stage(DynLayerId(k), self.debris, layer.stage());
+                if site == stage && layer.view.is_none_or(|v| v == view) && !self.effects.contains(&Effect::Layer(DynLayerId(k))) {
+                    draw_layer(pass, layer);
+                }
+            }
+        };
         let draw_steps = |pass: &mut wgpu::RenderPass<'_>, steps: &[(Draws, Vec<(Pass, Vec<&wgpu::RenderPipeline>)>)], drawn: &mut usize| {
             let mut current: Option<*const wgpu::RenderPipeline> = None;
             for (draws, group) in steps {
+                if let Draws::Layers(stage) = draws {
+                    draw_layers(pass, *stage);
+                    current = None; // a dynamic layer binds its own pipeline
+                    continue;
+                }
                 let shown = |m: &&GpuModel| m.visible && !m.overlay && m.cloak.is_none();
                 let mut models: Vec<(usize, &GpuModel)> = self
                     .models
@@ -3458,6 +3569,7 @@ impl Renderer {
                         Draws::CarBody | Draws::CarGlass => m.car && m.site == Site::Main,
                         Draws::Pass8(slot) => m.site == Site::Pass8(*slot),
                         Draws::AfterScene => m.site == Site::AfterScene,
+                        Draws::Layers(_) => unreachable!(),
                     })
                     .collect();
                 models.sort_by_key(|(_, m)| m.pass_0x20);
@@ -3471,15 +3583,30 @@ impl Renderer {
                     Vec::new()
                 };
                 let cars: Vec<usize> = models.iter().map(|&(i, _)| i).collect();
-                let models: Vec<(&GpuModel, bool)> = rider_order(&cars, &riders).into_iter().map(|(i, rider)| (&self.models[i], rider)).collect();
-                for (model, rider) in models {
+                let mut sequence = Vec::new();
+                let mut traffic_pending = true;
+                for (i, rider) in rider_order(&cars, &riders) {
+                    let m = &self.models[i];
+                    if m.pass_0x20 != Some(5) {
+                        sequence.push((m, rider, None));
+                    } else if traffic_pending {
+                        traffic_pending = false;
+                        for &(id, copy) in &self.traffic {
+                            let car = &self.models[id.0];
+                            if shown(&car) && let Some(runs) = car.traffic_copies.get(copy) {
+                                sequence.push((car, false, Some(runs)));
+                            }
+                        }
+                    }
+                }
+                for (model, rider, copy) in sequence {
                     // R-06: the view's draw mask (the city's visibility lists).
                     let mask = model.masks.get(view).and_then(|m| m.as_deref());
                     let on = |slot: u32| mask.is_none_or(|m| m[slot as usize]);
                     let mut bound = false;
                     let by_batch: Vec<(usize, std::ops::Range<u32>)>;
-                    let items = match model.orders.get(view) {
-                        Some(Some(o)) => o,
+                    let items = match copy.or_else(|| model.orders.get(view).and_then(Option::as_ref)) {
+                        Some(o) => o,
                         _ => {
                             by_batch = model.ordered.iter().map(|&b| (b, model.batches[b].instances.clone())).collect();
                             &by_batch
@@ -3591,56 +3718,6 @@ impl Renderer {
                             }
                         }
                     }
-                }
-            }
-        };
-        // Stage 0: before the frame-buffer glow; 1: after it, before the sun; 2: after the sun; 3: phase 4's target.
-        let draw_layer = |pass: &mut wgpu::RenderPass<'_>, layer: &DynLayer| {
-            {
-                let (Some(v), Some(i)) = (&layer.vertices, &layer.indices) else { return };
-                if layer.index_count == 0 {
-                    return;
-                }
-                pass.set_bind_group(1, &layer.group, &[]);
-                pass.set_vertex_buffer(0, v.slice(..));
-                pass.set_vertex_buffer(1, layer.identity.slice(..));
-                pass.set_index_buffer(i.slice(..), wgpu::IndexFormat::Uint32);
-                match layer.kind {
-                    DynKind::AlphaTest => {
-                        pass.set_pipeline(&p.dynamic);
-                        pass.draw_indexed(0..layer.index_count, 0, 0..1);
-                        pass.set_pipeline(&p.dynamic_fail);
-                        pass.draw_indexed(0..layer.index_count, 0, 0..1);
-                    }
-                    DynKind::Blend | DynKind::BlendUnfogged => {
-                        pass.set_pipeline(if layer.kind == DynKind::Blend { &p.sprite_blend } else { &p.sprite_unfogged });
-                        pass.draw_indexed(0..layer.index_count, 0, 0..1);
-                    }
-                    DynKind::Additive => {
-                        pass.set_pipeline(&p.sprite_additive);
-                        pass.draw_indexed(0..layer.index_count, 0, 0..1);
-                    }
-                    DynKind::AdditiveAlways | DynKind::AdditiveUnfogged => {
-                        pass.set_pipeline(if layer.kind == DynKind::AdditiveAlways { &p.icon_always } else { &p.icon });
-                        pass.draw_indexed(0..layer.index_count, 0, 0..1);
-                    }
-                    DynKind::WindowPane | DynKind::WindowShard => {
-                        pass.set_pipeline(if layer.kind == DynKind::WindowPane { &p.window_pass } else { &p.shard_pass });
-                        pass.draw_indexed(0..layer.index_count, 0, 0..1);
-                        pass.set_pipeline(&p.window_fail);
-                        pass.draw_indexed(0..layer.index_count, 0, 0..1);
-                    }
-                    DynKind::WindowSheen => {
-                        pass.set_pipeline(&p.window_sheen);
-                        pass.draw_indexed(0..layer.index_count, 0, 0..1);
-                    }
-                }
-            }
-        };
-        let draw_layers = |pass: &mut wgpu::RenderPass<'_>, stage: u8| {
-            for (k, layer) in self.dynamic.iter().enumerate() {
-                if layer.stage() == stage && layer.view.is_none_or(|v| v == view) && !self.effects.contains(&Effect::Layer(DynLayerId(k))) {
-                    draw_layer(pass, layer);
                 }
             }
         };
@@ -3915,7 +3992,6 @@ impl Renderer {
             }
             draw_steps(&mut pass, &steps[split..], &mut drawn);
         }
-        draw_layers(&mut pass, 0);
         if let Some(g) = &glow {
             // The chain reads the resolved frame: end the scene pass, run steps 1..5, then resume with the composite.
             drop(pass);
@@ -4633,6 +4709,30 @@ fn uniform_entry(binding: u32, visibility: wgpu::ShaderStages) -> wgpu::BindGrou
 #[cfg(test)]
 mod effect_tests {
     use super::*;
+
+    #[test]
+    fn debris_draws_once_apart_from_the_pre_marker_layers() {
+        let layers = [0, 0, 0, 1, 2, 3];
+        let mut seen = Vec::new();
+        for stage in [DEBRIS_STAGE, 0, 1, 2, 3] {
+            seen.extend(layers.iter().enumerate().filter_map(|(i, &s)| {
+                (layer_stage(DynLayerId(i), Some(DynLayerId(1)), s) == stage).then_some(i)
+            }));
+        }
+        assert_eq!(seen, [1, 0, 2, 3, 4, 5]);
+    }
+
+    #[test]
+    fn traffic_models_interleave_whole_copies_and_parts() {
+        let a = ModelId(0);
+        let b = ModelId(1);
+        let part = ModelId(2);
+        let draws = vec![(1, a, 0), (3, a, 1), (2, b, 0), (3, part, 0), (4, part, 1), (3, b, 2)];
+        assert_eq!(super::traffic_order(draws), [(part, 1), (a, 1), (part, 0), (b, 2), (b, 0), (a, 0)]);
+        let runs = super::traffic_copies(&[0, 2, 1, 3], 2, [(7, 0..2), (8, 2..4)].into_iter());
+        assert_eq!(runs[0], [(7, 0..1), (8, 2..3)]);
+        assert_eq!(runs[1], [(7, 1..2), (8, 3..4)]);
+    }
 
     /// The holders' draws in order (a shot's bolts, the effect's models, the rings' bolts), then the Disruptor's quads
     /// and sphere; the cloak keeps the shared copy.

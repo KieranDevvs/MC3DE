@@ -316,16 +316,17 @@ Where the non-city models draw:
 
 Ported (`mc3_render::Site`, `Renderer::set_site`): the studs as `Site::Pass8(1)`, the pedestrians as
 `Site::Pass8(8)`, a rider and its head as `Site::Rider(bike)` (drawn after their bike in the pass-0x100 step,
-`rider_order`, unit tested), and the chunks as `Site::AfterScene`. The traffic parts draw in pass 0x20 at slot 5,
-after every traffic model rather than after their own car. The eight golden scenes are pixel-identical before and
-after this change.
+`rider_order`, unit tested), and the chunks as `Site::AfterScene`. The traffic draw now uses a single list across model IDs. FUN_0024AFE0 pushes at
+the head, so descending insertion stamp gives the walk order. Each pooled or scripted car emits all of its
+primitive runs before its parts at 0x22C4B0. A visible thrown part keeps its owner's stamp even if the body
+is culled. Stable ties keep the original part order. `traffic_copies` maps each GPU slot back through the
+instance permutation to its copy at upload, without splitting shared geometry. The shadow step filters
+the same list. The existing first-car brake mask uses the same stamps.
 
-Not placed:
-- The cutscene actors. They are pedestrian-system instances (FUN_0045E968) drawn by FUN_00460350, as the
-  pedestrians are, but no trace yet shows that they join slot 8's list. They still draw after the opaque slot.
-- The Shield's bubble and Ice's cube. They draw in the cloak's copy after the car body step, not after the pickups.
-- Within a pass-0x20 model, instances of one mesh draw together, not car by car in the traffic list's order. The
-  traffic parts likewise draw after every car, not after their own.
+Pass 8 now draws actors at slot 8 (peds.md) and papers at slot 11 (FUN_001CE108). After the scene loop
+the remaining pre-glow layers including tyre tracks and windows draw before the markers and icons
+(0x511BCC before 0x511BF4). The Shield and Ice already use the post-pickup effect list at 0x511DC0.
+The ordering of different pedestrian types within slot 8 still follows upload order in the port.
 
 ## Tools
 

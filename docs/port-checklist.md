@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 415 / 435 items checked (95%)**
+**Progress: 416 / 435 items checked (96%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -2429,7 +2429,7 @@ values below are interim placeholders that keep the engine runnable; each must b
         21): GU-180 moves the rims' texgen coordinates but resolves none of the choices below; GU-179 touches no rim,
         pedestrian or train draw.
       - Remaining (2026-12-21): the AA1 edge draw's differences from the GS and its PCSX2 comparison (below, shared with
-        GU-126); the pedestrians' FUN_0026C8E0 and the other actors' inferred +0x19A / reset rig; the cutscene actors'
+        GU-126); the pedestrians' FUN_0026C8E0 and mid-session pool reuse; the cutscene actors'
         passes without `basecolor` (the inherited state). (Resolved 2026-12-21: the body `default_shiny`'s fold, below.)
       - Resolved 2026-12-20: the spin-blur pick and the rim's level (GU-112).
       - Drawn since 2026-12-13: `more_chrome_wheel` over `__specular__` (144 instances: pass 2 lays the 64 × 64 copy,
@@ -2576,12 +2576,9 @@ values below are interim placeholders that keep the engine runnable; each must b
         set only by the start FUN_0045F538 (0x45F6EC) and cleared by the draw (0x460630) and FUN_0045F350's clear;
         bits 4 / 6 / 7 are set by FUN_0045FA50(…, 1) (actors from FUN_00465CD0 / FUN_00465DB0, kept across
         FUN_0045F350) and 4 / 6 cleared by FUN_0045FA50(…, 0) (FUN_0026C8E0, FUN_0045EC18). Ported (`Ped::light`,
-        `peds::rig_point` / `rig_due`, main.rs `sync`); verified by tracing and unit tests, not live. So a cutscene
-        actor's rig is never refreshed (bit 4 keeps FUN_00460988 off it, bit 3 is never set): it draws under
-        FUN_002A69E0's reset rig (ambient 0.25, slots black), as ported. A starter (FUN_00465DB0) is reset by FUN_0045F778 →
-        FUN_0045F350 (+0x19A = 0, rig reset) before FUN_0045FA50; interim: for other actors (FUN_00465CD0, pool
-        instances 0, 1, … without a reset) +0x19A = 0 and the reset rig are inferred (the session start resets the
-        pool and the free list hands those instances out last); not checked live. Remaining: FUN_0026C8E0 (actors handed to the walkers' idle at the scene's end) is not ported. Its caller,
+        `peds::rig_point` / `rig_due`, main.rs `sync`); verified by tracing and unit tests, not live. A re-placed actor
+        refreshes its rig on first draw via bit 3 even with +0x19A clear (0x45EC94, 0x45ED04,
+        0x45F6EC, 0x460624). See peds.md. Mid-session pool reuse unverified. Remaining: FUN_0026C8E0 (actors handed to the walkers' idle at the scene's end) is not ported. Its caller,
         traced statically 2026-12-21: it is vt+0x14 of the cutscene singleton (vtable 0x625518 at object +0xC, built by
         FUN_0026C628 → FUN_0026C660, stored at DAT_006163C8; base FUN_003116F0 registers the event factories by name:
         `CAMERA`, `ENTITYANIM`, `ENTITYPOS`, `SETVISIBILITY`, `MODIFYSCENE`, `ENDSCENE`, …), called by FUN_00315138, vt+0xC
@@ -3000,14 +2997,10 @@ values below are interim placeholders that keep the engine runnable; each must b
         for slot 13's FUN_001D7690 / FUN_001D8698, after the colour filter (12) and before the sense of speed (14).
         That effect is not traced and not drawn (R-17 lead, shadows.md). As registered, no renderer but slot 10 has
         bit 0x100 or 0x400.)
-        Interim: the cutscene actors still draw after the opaque slot. They are pedestrian-system instances drawn by
-        the pedestrians' instance draw, but their joining slot 8's list is not traced. The Shield's bubble and Ice's
-        cube still draw in the cloak path after the car body step; the game draws them after the pickups
-        (FUN_002DBD90 at 0x511DC0, per session player). The traffic parts draw after every traffic model, not after
-        each car's body. Within a step a model's materials draw in its primitive order (mesh, then material; a car by
-        sweep first). Instances of one mesh draw together, not in the object order (the traffic list's, latest
-        started first, each car whole), and every car's glass draws after every car's body. Fixing that needs a draw
-        list across models.
+        Resolved across traffic models: FUN_0022AEC8 body then parts by descending insertion stamp,
+        including independently visible parts. The first brake block keeps the existing pre-body mask.
+        The re-placed cast joins pass 8 slot 8 (0x45F6CC, 0x5CD718, peds.md). Within-slot pedestrian
+        type order remains unverified. Shield and Ice use the post-pickup list (GU-162).
       - Cars: the wheel models (tyre, rim, caliper: no sweep) draw unculled and batched by mesh before the body,
         not wheel by wheel through the sweeps with FUN_00304278's cull 2 (traced 2026-12-21: its eleventh argument is the
         constant 1 from FUN_002FD818 at 0x2FE700, so cull 2 always; the same flag skips a wheel's rim and caliper when
@@ -3023,9 +3016,9 @@ values below are interim placeholders that keep the engine runnable; each must b
         the default pass; carpaint (and its states' effect on the materials after it, none on any resolved pass) is
         R-11's.
       - Order: the markers' passes draw after the scene loop as the race's vt+0x118 does (0x511BF4), after the body
-        chunks. The studs' slot is resolved above (pass 8 slot 1, no longer with the pickups). Still open: the port
-        draws the markers and icons before its stage-0 dynamic layers (the tyre tracks, the debris, the breakable
-        windows at 0x511BCC). The game draws those layers first, and the debris in pass 8.
+        chunks. The studs' slot is resolved above (pass 8 slot 1, no longer with the pickups). Resolved: debris in pass 8 slot 11,
+        then the remaining pre-glow layers before markers and icons. Tested with synthetic interleaved
+        models, layer routing and eight native goldens (models.md).
 - [x] GU-124 City visibility interims (`cityvis.rs`, `PropGlows::meshes`, R-06; opened 2026-12-13): the PVS, its
       fallback and the props' mesh collection are ported (city.md "Visibility", glow.md "Prop light glows"), with
       these choices, closed 2026-12-20 with the last two traced (the changed images not compared with the PS2 game):
@@ -3737,13 +3730,13 @@ values below are interim placeholders that keep the engine runnable; each must b
         classes, FUN_004B2178; no file has `NonCompetitorAI`), and cops come last in all 684 races with opponents.
       Checked in the game: rivals' times joining the list, the moving finish camera, a tournament's two pages with
       stable points, the race-over menu. Not compared with the running PS2 game.
-- [ ] GU-103 Stealth's cloaked draw (G-10; opened 2026-12-08): ported from the trace (abilities.md, vu1.md
+- [x] GU-103 Stealth's cloaked draw (G-10; opened 2026-12-08): ported from the trace (abilities.md, vu1.md
       `distort_dc`): `Renderer::set_cloak` ends the scene pass after the non-city models, copies the view into a
       256 × 256 texture and draws the cloaked model's batches with s = 0.5 u + 0.5, t = −0.5 v + 0.5 (u, v = clip.xy /
       w − 0.045 · n_c.xy in the port's clip space), repeating and bilinear (`vs_cloak` / `fs_cloak`); the env-map pass
       (`__envmap__`, colour (1, 1, 1, clamp(n_c.w + 1, 0, 0.2) × 1) × mem 42, the mem 792 `.z` being 1 from every
-      writer) over the port's environment map (R-11, GU-126) in `fs_cloak`. Interim: no fog on the draw (the distort
-      program's fog output is not traced); the env-map pass's colour is taken as the copy's (mem 42 × 1).
+      writer) over the port's environment map (R-11, GU-126) in `fs_cloak`. No fog on the draw. Program 16 rewrites the
+      final pass RGB with mem 42 times one (vu1.md).
       2026-12-21 (GU-162): the copy's alpha is traced, not the frame's: the cloak's copy (0x2FE7FC..0x2FE868) writes
       RGB only (FBMSK(1, 0)), as the Shield's / Ice's FUN_002F4550 (state 9 = 7) and the Disruptor's do, and the
       texture's alpha is the car paint render's 0x80 (FUN_002CE830 step 2 at 0x2FE13C, before the copy in the same car
@@ -3779,7 +3772,8 @@ values below are interim placeholders that keep the engine runnable; each must b
         alpha ⌊clamp(n_c.w + 1, 0, 0.2) · 128⌋ / 128. The head (drawn inside the rider's draw) takes it too. Ported
         (`rider::stealth`, `Renderer::set_rider_stealth`, `HeadDraw::stealth`): every batch once with the
         `translucent` pipeline in the rider's place after its bike; nothing where the view drew no environment map.
-      Remaining: the fog interim above; the other texgens' guard band is GU-180. A PCSX2 capture of a Stealth car
+      Fog resolved statically: 0x2FE88C resets state 2 to zero, skipping program 16's fog loop
+      (0xE0..0xE3, vu1.md). The other texgens' guard band is GU-180. A PCSX2 capture of a Stealth car
       would confirm the look; Stealth needs pad input to trigger.
 - [x] GU-180 The ×4 guard band in the other VU1 texgens (opened 2026-12-21, from GU-103): the camera bind
       FUN_0052E1C0 scales the clip matrix's x / y columns by camera +0x198 = 0.25 (constructor 0x530E6C..74), so

@@ -948,6 +948,14 @@ composited. Cutscene race starters draw the same way with their own `decal.pck` 
   list never 0, always 1, closerequal 2, closer 3), `blendset normal`, `colorwrite rgba` and `alphafunc always`, and
   no basecolor or depthwrite: so every `distort` draw has base colour 0x80FFFFFF, normal blend and ZTST GEQUAL
   whatever its caller set, and the caller's depthwrite (traced 2026-12-21, GU-162).
+- GU-103, cloak fog. Program 16 loads vi4 from mem 34.x at 0x33. The ordinary path jumps from
+  0xCA to 0xDD. At 0xE0..0xE3 it masks bit 3 and skips to 0x10E when clear. Otherwise 0xE7..0x10D
+  reads mem 32, clamps (clip w minus x) times y to z..w and packs the F component. State 2 feeds
+  both that bit and PRMODE FGE (0x2AD474, 0x2AD488). The cloak branch (+0x281 at 0x2FE74C)
+  restores defaults after the copy at 0x2FE88C. FUN_002A4EF0 copies 21 words from 0x615D10 to
+  0x70000060, so 0x615D18 (zero) becomes 0x70000068. The override through 0x2FEE80 uses
+  `distort` with no fogblend write. The extra texture packets reuse the vertices. The cloak stays
+  unfogged. This conclusion concerns the car override, not the immediate-mode bolts.
 - The car pack's instance (vehicle model object +0x386C, every car the same layout) has three textures: 0
   `__metalflake__`, 1 an inline texture object of the pack, 2 `__envmap__`. The name resolver FUN_003B5C50 maps
   `__metalflake__` to DAT_00616220, a 256 × 256 32-bit render texture the texture manager creates as `paint`
