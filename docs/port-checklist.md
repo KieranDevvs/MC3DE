@@ -2050,6 +2050,10 @@ values below are interim placeholders that keep the engine runnable; each must b
         and wider, while the sky beyond (r 30 → background) meets. This is the open part of this entry: the halo's
         colour and spread (the lamp's own sprite / flare colour, or the glow's tint and blur), to trace next against
         glow.md "Pass chain" and the lamp's light-flare definition.
+        The same buffer's alpha (byte 3 of the PSMCT32 draw buffer, the glow's source weight with useFbAlpha) as saved,
+        i.e. after the frame's passes: around the lamp head r 2 / 6 / 12 / 20 / 30 average 7.3 / 4.9 / 16.8 / 21.7 /
+        24.1; sky 0.8, hotel 8.2, road 48.2, car 7.8. So by the time of the save the lamp head carries almost no alpha
+        (the glow chain's later phases may have rewritten it, glow.md); it does not by itself show the halo's source.
       - The same matched frame shows the player's Jetta from behind: PCSX2's paint reads brighter and redder (boot
         lid (50, 44, 43) vs the port's (35, 32, 32); rear panel (47, 21, 21) vs (29, 15, 15)) with its camera a little
         closer. Not a fair paint check yet: the port loaded the stock `vp_jetta_03`, while the state's car may carry
