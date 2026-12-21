@@ -2556,7 +2556,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       the same place and lighting (the rig at the icon) in both. The state's player car (PINE: list *0x61B1E0 =
       0x0199AAF0, player *(list + 8) = 0x0199AF90, car player +0x14 = 0x019A23F0, its matrix at car +0x450: x row
       (0.213, 0, 0.977), forward row (−0.977, 0, 0.213), position (−679.88, 0.017, −252.95)) stands near Balboa Park,
-      San Diego, 6th of 6; the next step is a port render from there with racers ~100 m ahead.
+      San Diego, 6th of 6. `--spawn " -679.88,-252.95,-1.356"` (heading atan2 of the forward row's x, z) gives the
+      port the same view as PCSX2 at 0:24 (the bridge, lamp and tower), so the reading and the heading convention
+      hold. But the car coasts after the load: that position was read ~4 s in, while the icon frame is at 0:07.30
+      (by the HOTEL sign), so the read must be taken in the first frame (pause or read at once) and the racers'
+      positions read too (player list slots 8 + 4k) to place them in the port.
 - [x] GU-95 The career's dynamic difficulty at the race set-up (`difficulty::career_preset`, G-04; opened
       2026-12-08): the checkpoint mediator's vt+0x34 FUN_003F6D60 sets the current race record's difficulty
       (+0x10 / +0x14 ratio through FUN_003F65B8, once, +0x07) and FUN_003F68F8 writes the throttle scale +0x3C
