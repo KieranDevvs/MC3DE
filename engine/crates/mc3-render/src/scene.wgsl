@@ -156,6 +156,16 @@ fn edge_polygon(c: array<vec4<f32>, 3>, scale: vec2<f32>) -> EdgePolygon {
     return poly;
 }
 
+// Intersect the two one-pixel offset lines. At sharp tips 1 + dot
+// loses precision and a length cap cuts into the sampled edge.
+fn edge_miter(a: vec2<f32>, b: vec2<f32>) -> vec2<f32> {
+    let d = dot(a, b);
+    if (d >= 0.0) { return -(a + b) / (1.0 + d); }
+    let det = a.x * b.y - a.y * b.x;
+    if (det == 0.0) { return vec2<f32>(0.0); }
+    return vec2<f32>(a.y - b.y, b.x - a.x) / det;
+}
+
 @vertex
 fn vs_aa1_edge(v: VertexIn, @location(14) next: vec3<f32>, @location(15) prev: vec3<f32>, @builtin(vertex_index) index: u32) -> VertexOut {
     var out = scene_vertex(v);
@@ -186,11 +196,7 @@ fn vs_aa1_edge(v: VertexIn, @location(14) next: vec3<f32>, @location(15) prev: v
     let d_out = (after.xy * p.w - p.xy * after.w) * to_px;
     let n1 = sigma * normalize(vec2<f32>(-d_in.y, d_in.x));
     let n2 = sigma * normalize(vec2<f32>(-d_out.y, d_out.x));
-    var o = -(n1 + n2) / max(1.0 + dot(n1, n2), 1e-3);
-    let len = length(o);
-    if (len > 4.0) {
-        o *= 4.0 / len;
-    }
+    let o = edge_miter(n1, n2);
     out.clip = vec4<f32>(out.clip.xy + o / to_px * out.clip.w, out.clip.zw);
     // GS integer sample centres vs wgpu half-integers. Use local coordinates so a
     // split viewport does not need its framebuffer origin in the camera uniform.

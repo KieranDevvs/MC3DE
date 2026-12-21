@@ -259,8 +259,12 @@ before its draw and FUN_002AD160(1, 0, 0, 0) after it.
     FBMSK suppresses alpha writes and the final colour contains other draws. The frame alone cannot
     recover the original blend inputs. Local probes in scratch are astra_project.py, astra_cmp.rs
     and astra_compare.py, in run order. Run Python with `-P -B` to avoid scratch/dis.py.
+- Sharp tips (2026-12-21). scene.wgsl edge_miter intersects the one-pixel offset lines.
+  For opposing normals it uses the determinant to avoid cancellation in 1 + dot.
+  Replaying the projected Jetta trim sample centres above against the expanded triangle
+  half-planes, the four-pixel cap enclosed 821 of 1,486 nonzero samples. The intersection
+  encloses all 1,486. This checks raster bounds before hardware rounding, not final colour.
 - Remaining differences and verification:
-  - The expanded triangle uses a capped miter. A very sharp tip may not reach every sample.
   - Direct rim-specific comparison still requires a frame drawing `more_chrome_wheel_hi_lod_aa`.
   - The other corners' positions are not morphed (only carpaint morphs).
 

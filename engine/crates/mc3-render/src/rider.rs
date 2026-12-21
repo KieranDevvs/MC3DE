@@ -125,6 +125,23 @@ pub fn fov_factor(fov_degrees: f32) -> f32 {
 /// The templates' constant texture-matrix scale (`scales constant 0.5`), which the base class draws with.
 pub const TEMPLATE_SCALE: f32 = 0.5;
 
+/// Pedestrian slot 8 begins with white RGB and zero alpha (0x4666D0).
+/// The first rider class restores neutral after drawing. Split just that
+/// primitive: slots 61 and 62 reuse the cloth material later in the model.
+pub fn starter_entry(scene: &mut mc3_assets::Scene) {
+    let Some(first) = scene.meshes.iter_mut().flat_map(|m| &mut m.primitives).next() else { return };
+    let Some(material) = scene.materials.get(first.material) else { return };
+    let Some(r) = &material.rider else { return };
+    if r.class != 0x33 || r.base1.is_some() || r.base2.is_some() { return; }
+    let mut entry = material.clone();
+    if let Some(r) = &mut entry.rider {
+        r.base1 = Some([255, 255, 255, 0]);
+        r.base2 = r.base1;
+    }
+    first.material = scene.materials.len();
+    scene.materials.push(entry);
+}
+
 /// Resolves a rider material. `modulate2x` is each pass's `texcombine` (the template's), `record` the rider record's
 /// floats from +0x10, `chrome` the car's body chrome colour.
 pub fn shade(p: &RiderPasses, modulate2x: [bool; 2]) -> RiderShade {
@@ -227,6 +244,45 @@ mod tests {
         assert!((s.first[0] - 1.0).abs() < 1e-6 && s.first[3] == 1.0);
         assert_eq!((s.scale, s.fov_scaled, s.blend), (0.84, true, Blend::Normal));
         assert_eq!(s.mem53, [0.0, 0.0, 0.8, 0.7]);
+    }
+
+    #[test]
+    fn starter_entry_splits_only_the_leading_cloth_batch() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/engine/riders");
+        if !root.join("rider_62.glb").exists() { return; }
+        let mut leading = Vec::new();
+        for slot in 56..=69 {
+            let mut scene = mc3_assets::Scene::load(root.join(format!("rider_{slot:02}.glb"))).unwrap();
+            let count = scene.materials.len();
+            starter_entry(&mut scene);
+            for (i, p) in scene.meshes.iter().flat_map(|m| &m.primitives).enumerate() {
+                let r = scene.materials[p.material].rider.as_ref().unwrap();
+                if r.class != 0x33 { continue; }
+                let s = shade(r, [false, true]);
+                if i == 0 {
+                    leading.push(slot);
+                    assert_eq!(p.material, count);
+                    assert_eq!((s.first[3], s.second_alpha_byte), (0.0, 0.0));
+                } else {
+                    assert!(p.material < count);
+                    assert_eq!((s.first[3], s.second_alpha_byte), (1.0, 128.0));
+                }
+            }
+        }
+        assert_eq!(leading, [57, 61, 62, 68]);
+    }
+
+    #[test]
+    fn starter_cloth_keeps_neutral_colour_across_both_passes() {
+        // The preceding skin, leathers or hair draw restores 0x80FFFFFF.
+        // Cloth has no state 8 to patch, even with a non-white record.
+        for prev_class in [0x31, 0x32, 0x39] {
+            let p = RiderPasses { prev_class, base1: None, base2: None,
+                record: Some([0.25; 44]), ..passes(0x33) };
+            let s = shade(&p, [false, true]);
+            assert_eq!(s.first, [1.0; 4]);
+            assert_eq!(s.second, [255.0 / 128.0, 255.0 / 128.0, 255.0 / 128.0, 1.0]);
+        }
     }
 
     #[test]

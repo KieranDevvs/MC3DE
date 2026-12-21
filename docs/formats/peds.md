@@ -227,8 +227,9 @@ With +0xFD set, FUN_0045EC18 restarts both the +0x68 array (0x45EC94) and pool e
 The cutscene draw forces LOD 0 at 0x460388, bypasses frustum rejection at 0x460498 but still checks
 the occluder at 0x4604AC. It skips the walking root offset at 0x460530. Thus 0x460624 refreshes the
 rig at the actor translation with three lights on first draw, then clears bit 3. The port caches that rig
-per placed actor. This assumes a scene loaded through the session re-placer. Mid-session reuse without
-re-placement has not been observed.
+per placed actor. Game::reset_peds invalidates that sample on re-placement, including when
+the ambient walker simulation is disabled. A loaded outro replaces the cast before this reset.
+The shipped finishing scenes lack cast.ian, so that branch needs an overlay to exercise.
 
 The registration path is FUN_0024A1F8 then FUN_0024A478 and FUN_0024AFE0. The type enters its
 renderer's list through FUN_0024B108. Slot 8 calls FUN_0024A668 at 0x466770. The type table
@@ -263,7 +264,15 @@ The port uses `cutscene::StarterIdle` and `Zone::retains` for the rendered start
 root from the final scene sample, including headless runs without intermediate draws. The hardware
 uses the last drawn pose, which may differ if an end event is skipped or the actor was occluded.
 The port retires the renderer model on removal and keeps starter bookkeeping separate from
-walker slots. Mid-session reuse of the game's pool and non-starter cast assets remain separate work.
+walker slots. Mid-session reuse (2026-12-21) has three paths:
+- Starter allocation (0x45EA94) sets index zero at 0x465DE8. Even the existing-array branch
+  (0x465DF4) calls FUN_0045F778 at 0x465EC0 before binding. Its 0x45F848 calls FUN_0045F350,
+  resetting the rig at +0x30 (0x45F38C, 0x45F3B4), flags and slice. No old sample survives.
+  The first refresh comes from the subsequent start, not the bind.
+- A recycled walker keeps its animation state and gets bit 3 on start. The pool test frees lit
+  walkers, respawns in the same session and checks a reused slot at LOD 2 twice.
+- Non-starter cast allocation (0x45EACC) uses FUN_00465CD0, advancing +0x1C and binding
+  without that reset (0x465D34..50). Non-rider cast assets are still outside the port.
 
 Headless check with `detroit_dawn_clear`, `--cutscene racestart_13l_puffy_2c_1`,
 `--cutscene-at 0,300,0,0,0,-1 --simulate 955` (isolated above the level). The starter released at

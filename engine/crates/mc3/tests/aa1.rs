@@ -55,6 +55,35 @@ fn aa1_corner_coverage_on_gpu() {
 }
 
 #[test]
+fn sharp_miters_keep_both_edges_one_pixel_out() {
+    let src = include_str!("../../mc3-render/src/scene.wgsl").replace("\r\n", "\n");
+    let code = src[src.find("fn edge_miter(").unwrap()..src.find("@vertex\nfn vs_aa1_edge").unwrap()]
+        .to_string()
+        + r#"
+@group(0) @binding(0) var<storage,read_write> data: array<f32>;
+@compute @workgroup_size(1) fn main() {
+    let a = vec2f(0,1);
+    let b = normalize(vec2f(1,-64));
+    let o = edge_miter(a,b);
+    let r = edge_miter(b,a);
+    data[0] = dot(o,a);
+    data[1] = dot(o,b);
+    data[2] = dot(r,a);
+    data[3] = dot(r,b);
+    data[4] = edge_miter(a,a).y;
+    data[5] = edge_miter(a,vec2f(1,0)).x;
+    data[6] = length(edge_miter(a,-a));
+}"#;
+    let Some(bytes) = compute_samples(code) else {
+        return;
+    };
+    for (i, x) in bytes[..28].chunks_exact(4).enumerate() {
+        let expected = if i == 6 { 0.0 } else { -1.0 };
+        assert!((f32::from_le_bytes(x.try_into().unwrap()) - expected).abs() < 1e-5);
+    }
+}
+
+#[test]
 fn frame_alpha_preserves_gs_byte_boundaries() {
     let src = include_str!("../../mc3-render/src/scene.wgsl").replace("\r\n", "\n");
     let code = src[src.find("fn rider_alpha(").unwrap()..src.find("fn rider_fold(").unwrap()]

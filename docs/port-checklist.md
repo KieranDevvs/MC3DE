@@ -2433,9 +2433,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       - Checked 2026-12-21 against GU-180 (the ×4 guard band in program 17's and the other texgens) and GU-179 (program
         21): GU-180 moves the rims' texgen coordinates but resolves none of the choices below; GU-179 touches no rim,
         pedestrian or train draw.
-      - Remaining (2026-12-21): AA1 sharp tips and rim-specific evidence (below, shared with
-        GU-126); mid-session pedestrian pool reuse; the cutscene actors'
-        passes without `basecolor` (the inherited state). (Resolved 2026-12-21: the body `default_shiny`'s fold, below.)
+      - Remaining (2026-12-21): rim-specific evidence (GU-126). (Resolved 2026-12-21: the body `default_shiny`'s fold, below.)
       - Resolved 2026-12-20: the spin-blur pick and the rim's level (GU-112).
       - Drawn since 2026-12-13: `more_chrome_wheel` over `__specular__` (144 instances: pass 2 lays the 64 × 64 copy,
         `extras.mc3.maskedMap`, flags bit 17), `davin_speed_reflector_insert` (program 1's lit branch with `basecolor`
@@ -2529,7 +2527,7 @@ values below are interim placeholders that keep the engine runnable; each must b
         Verified by the triangle order and GPU tests (mc3/tests/aa1.rs). All eight goldens pass.
         Direct PCSX2 x_off Jetta comparison (models.md): 6,365/6,365 coverage samples matched independent
         software stepping. 315/345 scanlines had their strongest nearby RGB change at a coverage transition.
-        The three AA1 draws are trim. The rim-specific class is absent. Sharp tips retain a capped miter.
+        The three AA1 draws are trim. The rim-specific class is absent. Sharp tips now enclose all 1,486 nonzero trim samples (models.md).
         Checked 2026-12-21 against GU-126's
         carpaint leftover (bce98037): it does not reach the rim classes. The wheel parts draw before the body's first
         carpaint (the `x_off` save: the exhaust and wheel draws precede 0x10E2BC), each car starts from the defaults
@@ -2581,7 +2579,7 @@ values below are interim placeholders that keep the engine runnable; each must b
         FUN_0045F350) and 4 / 6 cleared by FUN_0045FA50(…, 0) (FUN_0026C8E0, FUN_0045EC18). Ported (`Ped::light`,
         `peds::rig_point` / `rig_due`, main.rs `sync`); verified by tracing and unit tests, not live. A re-placed actor
         refreshes its rig on first draw via bit 3 even with +0x19A clear (0x45EC94, 0x45ED04,
-        0x45F6EC, 0x460624). See peds.md. Mid-session pool reuse unverified. Ported FUN_0026C8E0 for race starters. Its caller,
+        0x45F6EC, 0x460624). See peds.md. Starter rebinds clear the rig, re-placement invalidates the cache and walker reuse is tested. Ported FUN_0026C8E0 for race starters. Its caller,
         traced statically 2026-12-21: it is vt+0x14 of the cutscene singleton (vtable 0x625518 at object +0xC, built by
         FUN_0026C628 → FUN_0026C660, stored at DAT_006163C8; base FUN_003116F0 registers the event factories by name:
         `CAMERA`, `ENTITYANIM`, `ENTITYPOS`, `SETVISIBILITY`, `MODIFYSCENE`, `ENDSCENE`, …), called by FUN_00315138, vt+0xC
@@ -2592,8 +2590,8 @@ values below are interim placeholders that keep the engine runnable; each must b
         root and facing are detailed in peds.md. Tests cover the four cities, both groups and split views.
         The cutscene actors (ported 2026-12-13): a `cast.ian`
         actor is a pedestrian instance; its `rider.ppf` body's colour scale is each template's first-pass mem 42
-        (`cutscene::first_pass_lit_scale`), a pass without `basecolor` taken at 255 (the state the pass inherits is
-        not traced). The bike riders (traced 2026-12-13: the car draw FUN_002FD818 copies the car's uploaded rig,
+        (`cutscene::first_pass_lit_scale`). Starter cloth inherits white with zero alpha at
+        pedestrian begin (0x4666D0), full alpha after the first class draw (vu1.md, all 14 slots tested). The bike riders (traced 2026-12-13: the car draw FUN_002FD818 copies the car's uploaded rig,
         slot 1 × 0.75, ambient × 5 clamped, `lightrig::rider_rig`) are drawn under it for the player's bike (2026-12-14,
         main.rs `draw_rider`); the opponents' riders under their own car's rig (2026-12-20).
       - The trains (ported 2026-12-13, vu1.md "The trains": each car lit by its own FUN_00258750(1.0, …, 3) rig as an

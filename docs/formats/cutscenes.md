@@ -166,7 +166,8 @@ formatted rider names (FUN_002CAB68 → the `decal.pck` record of that slot) and
 record +0x10 at +0x30. The instance draw FUN_0046ACE0 copies the record to the shader-class globals as the bike rider
 draw FUN_002E97A8 does and calls the same class draws, except that `rider_chrome`'s colour (DAT_006D4CC0) stays the
 record's +0x80 (1, 1, 1, 0.25 for slots 56..69) instead of a car's chrome. The engine passes the record and that
-colour (`RiderInputs`), so a starter draws both passes like a bike's rider.
+colour (`RiderInputs`), so a starter draws both passes like a bike's rider. The pedestrian begin
+overrides state 8 to white with zero alpha before the first batch (vu1.md, Starter cloth).
 
 ## Events (registry FUN_003116F0)
 

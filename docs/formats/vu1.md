@@ -906,6 +906,19 @@ draws in the opaque pass when its first pass overwrites, `visor_normal` in the t
 composited. Cutscene race starters draw the same way with their own `decal.pck` record (FUN_0046ACE0's rider branch; the record's
 +0x80 is `rider_chrome`'s colour in place of a car's; cutscenes.md, GU-174).
 
+**Starter cloth (GU-127, 2026-12-21).** Of slots 56 through 69, only class 0x33 lacks
+state 8 on the shipped starter models (12 materials, both passes). The PS2 basecolor lines
+are comments. The scene reset (0x24A9F0) supplies neutral state 14, but pedestrian
+begin FUN_00466598 writes 0x00FFFFFF to state 8 (0x4666BC..D0). Both cloth passes
+therefore see white with zero alpha when opening the pedestrian draw. The second
+pass contributes no reflection there. Cloth calls FUN_002B26E8 at 0x3BFC54 and
+restores 0x80FFFFFF at 0x3BFC74. Skin, leathers and hair restore the same word
+at 0x3BF53C, 0x3BF890 and 0x3BF688. Later cloth gets full alpha.
+`rider::starter_entry` splits only the leading cloth primitive (57, 61, 62, 68).
+Slots 61 and 62 also use that material later. The asset test walks every primitive
+of all 14 starters. This models the dedicated starter opening the pass. A different
+preceding cast member that changes state 8 would require tracking draw order.
+
 ## `distort_dc` (program 16, `distort.shadert`: Stealth's cloaked car body; traced 2026-12-08)
 
 - The batch entry (0x06 → 0x27) runs the morph stage (0x27..0x58, as program 13), then on mem 34.x bits 0x30 the

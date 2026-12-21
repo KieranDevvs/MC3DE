@@ -1142,6 +1142,9 @@ fn skinned_actor(name: &str, glb: &std::path::Path, tune_root: &std::path::Path,
             _ => {}
         }
     }
+    if name.to_ascii_lowercase().contains("starter") {
+        mc3_render::rider::starter_entry(&mut scene);
+    }
     let skin = mc3_assets::skin::Skin::load(glb)?;
     let opaque = !scene.materials.is_empty() && scene.materials.iter().all(|m| mc3_assets::overlay::read_to_string(lib.join(&m.name)).is_ok_and(|t| cutscene::first_pass_opaque(&t)));
     if opaque {
@@ -7350,6 +7353,11 @@ impl Game {
     /// FUN_0045E7C8 on the pedestrian manager (`Peds::reset`): every pedestrian freed, the spawner started again;
     /// the outro's FUN_0045EB20 then empties the placed instances' list +0xC0, empty in every pack.
     fn reset_peds(&mut self) {
+        // FUN_0045EC18 restarts the second array too (0x45EC94).
+        // Re-sample at the next visible draw, even for a retained starter.
+        for actor in &mut self.cutscene_actors {
+            actor.placed_rig = None;
+        }
         if let Some(p) = &mut self.peds {
             let mut lcg = engine_sound::Lcg::default();
             p.reset(&mut || lcg.next());
@@ -7375,6 +7383,9 @@ impl Game {
                 cs.place(pos, heading);
                 log::info!("race outro cutscene {}", dir.display());
                 self.cutscene = Some(cs);
+                if let Some(tune) = self.tune_dir.clone() {
+                    self.load_cutscene_actors(std::path::Path::new(&tune));
+                }
             }
             Err(e) => log::info!("race outro cutscene {}: not played ({e:#})", dir.display()),
         }

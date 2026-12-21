@@ -1534,6 +1534,11 @@ mod tests {
         assert_eq!(peds.peds[0].instance, n - 1);
         assert_eq!(peds.free.len() + peds.peds.len(), n);
         let first = peds.peds[0].instance;
+        for p in &mut peds.peds {
+            p.light(2, |_| Rig { ambient: Vec3::ONE, ..Rig::RESET });
+            assert!(!p.relight);
+        }
+        let used: Vec<_> = peds.peds.iter().map(|p| p.instance).collect();
         peds.peds[0].react.pick = 2;
         peds.peds[0].pending = Some(IDLE);
         peds.peds[0].react.back = Some(Vec3::ONE);
@@ -1544,6 +1549,18 @@ mod tests {
         assert_eq!((peds.pool[first].react.pick, peds.pool[first].pending), (2, Some(IDLE)));
         // The return point's flag stays; the walker start puts the point at the new position.
         assert!(peds.pool[first].react.back.is_some());
+        // Reuse without resetting the session. LOD 2 ignores slices, so
+        // only the new start's bit 3 can replace the old lighting.
+        for _ in 0..60 {
+            peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], Vec3::splat(1.0e6), None, &[], &Senses::none(), &mut rand, &frames, &|_, _, _| None);
+            if let Some(p) = peds.peds.iter_mut().find(|p| used.contains(&p.instance)) {
+                assert!(p.relight);
+                assert_eq!(p.light(2, |_| Rig::RESET).ambient, Rig::RESET.ambient);
+                assert_eq!(p.light(2, |_| unreachable!()).ambient, Rig::RESET.ambient);
+                return;
+            }
+        }
+        panic!("no slot reused");
     }
 
     #[test]
