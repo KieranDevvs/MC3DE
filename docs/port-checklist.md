@@ -1933,7 +1933,13 @@ values below are interim placeholders that keep the engine runnable; each must b
         DAT_00715CA4 (0x52EE1C / 0x52EE38), the flag word program 20 reads for its per-vertex fog value (vu1.md). With
         FGE 0 the GS does not fog the hat whatever w holds, so PCSX2's grey sky is not the fog. Left: the hat's texel
         and its texture filtering (PCSX2's flat look could be a coarser mip level; the mean would not change), and
-        what lifts it.
+        what lifts it. The hat (sd_midnight_clear.glb node 8208, pass `sky`) has five materials: four 256 × 128 cloud
+        textures (pck mat0@dcd38, mat1@dcdf0, mat2@e53a0, mat3@ed9a0; means (59, 50, 46), (60, 51, 45), (52, 44, 38),
+        (51, 42, 37), std 18..21 in R) and a flat 16 × 16 grey mat4@f5fa0 (35, 34, 32). The port's sky (22, 20, 19) is
+        the clouds × 110 / 255 as traced; PCSX2's flat (29, 27, 24) fits neither cloud scale (× 110 / 128 would be
+        about (47, 40, 36)) but does fit the flat grey × 110 / 128 = (30, 29, 28), and its flatness fits a solid
+        texture. Next: which of the hat's submeshes covers the top of this view on the PS2 (draw order / UVs / the
+        first-mesh-only rule) against the port, and whether the 110 / 255 holds for that layer.
       - Frame alpha (the source weight with `m_useFbAlpha`, 19 of 39 files): the port writes each draw's own As where
         the GS writes As (blending never touches it; the clear writes 0, the sky hat and single-texture city / prop
         draws their texel × vertex alpha, `city_window` its base texture's alpha, `city_road` its grain's, the decal
