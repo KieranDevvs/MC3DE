@@ -900,6 +900,20 @@ impl Scene {
             .flat_map(|i| self.meshes[i.mesh].primitives.iter().map(|p| p.material))
             .collect();
         for (k, m) in self.materials.iter_mut().enumerate() {
+            // GU-128: some interchangeable parts lack an instance list in the export.
+            // Recover only known PS2 first-pass states (shaderlib + sibling .type records).
+            // Explicit lists, including modded ones, always take precedence.
+            if base == gs::RenderState::CARS && m.states.is_empty() {
+                if let Layer::Rig { extra, opaque, .. } = &m.layer {
+                    let fallback: &[(u8, u32)] = match (m.template(), extra) {
+                        ("lit_textured", RigPasses::None) => &[(3, 0), (4, 5), (5, 32), (9, 7), (12, 1)],
+                        ("chrome", RigPasses::None) if *opaque => &[(3, 0x1000A), (4, 1), (9, 15)],
+                        ("emissive_headlight" | "emissive_brakelight", RigPasses::Emissive) => &[(3, 0), (4, 1)],
+                        _ => &[],
+                    };
+                    m.states.extend_from_slice(fallback);
+                }
+            }
             let (pass, cull) = base.with(&m.states).pass_and_cull();
             m.pass = pass.filter(|_| !m.states.is_empty());
             // Carpaint's draw FUN_003B6DC8 restores none of its list (`gs::CARPAINT_STATES`), so a material drawn after
@@ -1492,6 +1506,37 @@ mod data_tests {
         let m = s.meshes[s.instances[1].mesh].primitives[0].material;
         assert_eq!(s.materials[m].base_color, [0.5, 0.25, 0.5, 1.0]);
         assert_eq!(s.materials[0].base_color, [1.0, 0.5, 1.0, 1.0]);
+    }
+
+    #[test]
+    fn missing_car_states_use_only_matching_ps2_templates() {
+        let mat = |name: &str, extra| Material {
+            name: name.into(), base: None, base_color: [1.0; 4],
+            layer: Layer::Rig { scale: [1.0; 4], morph: false, texgen: None, tinted: false, opaque: true, extra },
+            uv_scroll: [0.0; 2], tex_matrix: None, slot: None, states: vec![], pass: None,
+            pass_after_carpaint: None, sweep: None, cull: false, rim: false, rim_insert: false,
+            brake: None, rider: None, vu15: None, pre_body: false,
+        };
+        let mut scene = Scene { materials: vec![
+            mat("grill@lit_textured", RigPasses::None),
+            mat("colour:chrome#__envmap__", RigPasses::None),
+            mat("lamp@emissive_headlight", RigPasses::Emissive),
+            mat("lamp@emissive_brakelight", RigPasses::Emissive),
+            mat("custom@lit_textured", RigPasses::None),
+            mat("custom@unknown", RigPasses::None),
+        ], ..Default::default() };
+        scene.materials[4].states.push((9, 15));
+        scene.resolve_material_states(gs::RenderState::CARS);
+        let m = &scene.materials;
+        assert_eq!(m[0].pass, Some(Pass::TypeBlendGequal));
+        assert!(m[0].states.contains(&(9, 7)) && m[0].states.contains(&(12, 1)));
+        assert_eq!(m[1].pass, Some(Pass::TypeOpaque));
+        for light in &m[2..4] {
+            assert_eq!(light.pass, Some(Pass::TypeBlendAlways));
+            assert_eq!(light.pass_after_carpaint, light.pass);
+        }
+        assert_eq!(m[4].states, [(9, 15)]);
+        assert!(m[5].states.is_empty());
     }
 
     #[test]

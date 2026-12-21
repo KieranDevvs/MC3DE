@@ -442,9 +442,20 @@ fn texgen_scale() -> f32 {
     return material.texgen.y;
 }
 
+// GS MODULATE: interpolate the VU alpha in screen space, truncate to a byte,
+// then multiply by the sampled alpha. The RGB blend still uses its own factor.
+fn rider_alpha(texel: f32, vertex: f32) -> f32 {
+    return floor(floor(texel * 128.0 + 0.5) * floor(vertex * 128.0) / 128.0) / 128.0;
+}
+
 fn rider_fold(in: VertexOut, uv: vec2<f32>, c1: vec3<f32>, a1: f32, base_a: f32) -> vec4<f32> {
     let mode = u32(material.texgen.y + 0.5);
+    // Hair (3) and cloth detail (4) mask A on pass 2. Without a reflection
+    // the first pass also survives. Single-pass chrome uses program 9 directly.
+    gs_set = true;
+    gs_alpha = rider_alpha(base_a, material.base_color.a * in.color.a);
     if (mode == 0u) {
+        gs_alpha = rider_alpha(base_a, in.fresnel);
         return vec4<f32>(c1, base_a * in.fresnel);
     }
     var t2 = gs_sample(layer_tex, uv, in.depth);
@@ -466,6 +477,9 @@ fn rider_fold(in: VertexOut, uv: vec2<f32>, c1: vec3<f32>, a1: f32, base_a: f32)
     let p2 = vec3<f32>(material.slide, material.glow.x);
     let cp = min(t2.rgb * p2 * in.color.rgb, vec3<f32>(1.0));
     let ap = t2.a * in.fresnel;
+    if (mode != 3u && mode != 4u) {
+        gs_alpha = rider_alpha(t2.a, in.fresnel);
+    }
     switch mode {
         case 1u: {
             return vec4<f32>(c1 + (cp - c1) * ap, ap);
@@ -484,8 +498,6 @@ fn rider_fold(in: VertexOut, uv: vec2<f32>, c1: vec3<f32>, a1: f32, base_a: f32)
             let b = clamp(ap, 0.0, 1.0);
             // rider_visor_normal: the combined opacity is only the RGB blend factor.
             // Pass 2 overwrites destination alpha with its own GS-modulated byte.
-            gs_alpha = floor(floor(t2.a * 128.0 + 0.5) * floor(in.fresnel * 128.0) / 128.0) / 128.0;
-            gs_set = true;
             let total = 1.0 - (1.0 - a) * (1.0 - b);
             return vec4<f32>((c1 * a * (1.0 - b) + cp * b) / max(total, 1e-4), total);
         }
@@ -744,14 +756,13 @@ fn fs_water(in: VertexOut) -> @location(0) vec4<f32> {
 // colour at basecolor alpha 127 → (127 + 1) >> 1 = 64 of 128, the texture matrix scales / scalet 0.25 with only a
 // `slidet` (1 · frac(0.04 t) + 0.5; U without a slide scales about the centre, 0.5 − 0.25 / 2, FUN_002AF440), and the
 // slot's default test NOTEQUAL 0 with AFAIL KEEP (As = 0 leaves the frame alpha). Passes 2 / 3 are `colorwrite rgb`,
-// so this As is the alpha the water leaves (GU-128). Drawn alpha-only after `fs_water`'s colour (pipeline
+// so this As is the alpha the water leaves (GU-128). Drawn with depth before `fs_water`'s colour (pipeline
 // `water_alpha`).
 @fragment
 fn fs_water_alpha(in: VertexOut) -> @location(0) vec4<f32> {
     let uv = vec2<f32>(in.uv0.x * 0.25 + 0.375, in.uv0.y * 0.25 + 0.5 + fract(0.04 * camera.time.x));
-    let a = gs_sample(base_tex, uv, in.depth).a * in.color.a * (64.0 / 128.0);
-    // The GS's As is a whole PS2 unit ((At · Av) >> 7): below 1 / 128 it is 0 and fails NOTEQUAL 0.
-    if (floor(a * 128.0 + 1e-3) < 1.0) {
+    let a = water_alpha(gs_sample(base_tex, uv, in.depth).a, in.color.a, 64.0);
+    if (a == 0.0) {
         discard;
     }
     return vec4<f32>(0.0, 0.0, 0.0, clamp(a, 0.0, 1.0));
@@ -850,11 +861,16 @@ fn gs_sample(t: texture_2d<f32>, uv: vec2<f32>, depth: f32) -> vec4<f32> {
     return select(textureSample(t, tex_sampler, uv), textureSampleLevel(t, tex_sampler, uv, level), camera.time.y > 0.5);
 }
 
+fn water_alpha(texel: f32, vertex: f32, scale: f32) -> f32 {
+    // NOTEQUAL 0 is tested independently by each pass, before either RGB blend.
+    return clamp(floor(texel * vertex * scale + 1e-3) / 128.0, 0.0, 1.0);
+}
+
 // City water (water.shadert, city.md "Water"): passes 2 and 3 sample the base texture with the texture matrix
 // uv * 0.5 + (frac(slides), frac(slidet)), slides = ±frac(0.013 t) + 0.5 (sawtooth), slidet = frac(0.023 t) + 0.5,
 // each blended (Cs − Cd)·As + Cd with Cs = texture × vertex colour and As = texture alpha × vertex alpha × 100/128
 // (basecolor alpha 200 → (200 + 1) >> 1). Two such blends equal one with colour (c3·a3 + c2·a2·(1 − a3)) / a and
-// a = 1 − (1 − a2)(1 − a3), which is what this returns. Pass 1 writes destination alpha only (not drawn).
+// a = 1 − (1 − a2)(1 − a3), which is what this returns. Pass 1 already wrote alpha and depth.
 fn water(in: VertexOut) -> vec4<f32> {
     let t = camera.time.x;
     let v = 0.5 + fract(0.023 * t);
@@ -862,8 +878,8 @@ fn water(in: VertexOut) -> vec4<f32> {
     let uv3 = in.uv0 * 0.5 + fract(vec2<f32>(0.5 - fract(0.013 * t), v));
     let s2 = gs_sample(base_tex, uv2, in.depth);
     let s3 = gs_sample(base_tex, uv3, in.depth);
-    let a2 = clamp(s2.a * in.color.a * (100.0 / 128.0), 0.0, 1.0);
-    let a3 = clamp(s3.a * in.color.a * (100.0 / 128.0), 0.0, 1.0);
+    let a2 = water_alpha(s2.a, in.color.a, 100.0);
+    let a3 = water_alpha(s3.a, in.color.a, 100.0);
     let c2 = s2.rgb * in.color.rgb;
     let c3 = s3.rgb * in.color.rgb;
     let a = 1.0 - (1.0 - a2) * (1.0 - a3);

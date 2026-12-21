@@ -202,8 +202,9 @@ does not apply to alpha. Mask 0xF = RGBA (the defaults table), 7 = RGB only (alp
   scene.wgsl `shade` now reports that alpha (`gs_alpha`, or `gs_keep` where the frame's stays) and the port writes it:
   - Water: passes 2 / 3 are `colorwrite rgb`; pass 1 (`colorwrite a`, city.md "Water") writes its As = texel alpha
     × vertex alpha × 64 / 128 (basecolor alpha 127 → (127 + 1) >> 1) at uv × 0.25 + (0.375, frac(0.04 t) + 0.5)
-    (U without a slide scales about the centre, FUN_002AF440), NOTEQUAL 0 with AFAIL KEEP. Drawn as the colour
-    (pipeline `water`, colour mask RGB) and then pass 1's alpha (`water_alpha`, `fs_water_alpha`, mask A).
+    (U without a slide scales about the centre, FUN_002AF440), NOTEQUAL 0 with AFAIL KEEP. Pass 1 writes alpha
+    and depth first (`water_alpha`, mask A). Passes 2 and 3 test their own whole-byte alpha, write
+    RGB only and can write depth even where pass 1 failed. See city.md.
   - `car_window` and the emissive lights (one template state for program 10's two passes, `alphafunc always`):
     pass 2's As (map texel alpha × ⌊255 F⌋ / 128) where the view drew the map; `masked_chrome` (pass 2 `colorwrite
     rgba`, `alphafunc always`, vu1.md "`masked_chrome`"): pass 2's As = the map texel's alpha (F = 1, mem 42.w
@@ -254,9 +255,36 @@ does not apply to alpha. Mask 0xF = RGBA (the defaults table), 7 = RGB only (alp
   2 and otherwise writes depth only. `fs_train_alpha` tests in reverse and discards if neither passes,
   leaving the previous destination intact. The colour blend factor is independent of this value.
 
-  Not modelled yet: the folded passes of `car_window` / the emissive lights under an alpha test other than always,
-  the blended `opaque` parts (their blend pass writes 1), other rider folds, AFAIL FB_ONLY's alpha write on the
-  `.type` passes, and particles (their materials' masks).
+### GU-128 material audit
+
+The local 94 `vp_*.glb` files were loaded through `Scene::resolve_material_states` over
+`RenderState::CARS`, both with and without the preceding carpaint state. The 1,494 material
+records below resolve identically in both cases. Counts are material records, not visible draws.
+
+| Material | Count | Pass | Frame alpha |
+|---|---:|---|---|
+| `lit_textured` | 198 | TypeBlendGequal | State 9 = 7 masks A on both sides of GEQUAL 16. FB_ONLY still blends failing RGB without depth. |
+| Opaque rig parts | 688 | TypeOpaque | Source alpha from the unblended shader, independent of the forced RGB opacity. |
+| Windows | 86 | TypeBlendAlways | Last layer's alpha when writable. |
+| Emissive lights | 522 | TypeBlendAlways | Same, respecting the inherited mask. |
+
+Five records lacked state lists. For the car renderer only, use the named PS2 template's first
+pass where its rig layer matches the known class. These are the GTO grille, Tokyo police chrome,
+SSR headlights and Eclipse and IS300 brake lights. The recovered states agree with the other
+instances of these templates. Explicit lists take precedence. A non-ALWAYS window or light
+is unreachable in this set. Custom state combinations outside these templates remain unverified.
+
+Riders use the last RGBA pass. The hair and cloth detail RGB overlays retain the first alpha.
+The reflection passes take the second texel and program 9 alpha when present. Single-pass
+chrome uses its own texel. `rider_alpha` truncates the interpolated vertex byte before GS
+modulation. The normal visor keeps the independent combined opacity for the colour blend.
+`frame_alpha_preserves_gs_byte_boundaries` exercises the rider and water WGSL helpers on the GPU.
+
+Particle fog (0x511C30), birth rules (0x511C68), the emitter library (0x511C74) and weather,
+explosions and sparks follow FUN_001CD4B0 at 0x511C18. The port marks those layers
+`after_glow` and draws stage 1 after the composite. Their masks cannot change this frame's
+glow input. This finding does not establish their final framebuffer alpha. Earlier physical
+debris has its own RGB mask, described above.
 
 ## Phase 4: the reflection target and its alpha sprite (traced 2026-12-13)
 

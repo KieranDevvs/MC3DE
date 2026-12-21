@@ -1,12 +1,6 @@
 use wgpu::*;
 #[test]
 fn aa1_corner_coverage_on_gpu() {
-    let instance = Instance::new(InstanceDescriptor::new_without_display_handle());
-    let Ok(adapter) = pollster::block_on(instance.request_adapter(&Default::default())) else {
-        eprintln!("AA1 GPU check skipped: no adapter");
-        return;
-    };
-    let (d, q) = pollster::block_on(adapter.request_device(&Default::default())).unwrap();
     let src = include_str!("../../mc3-render/src/scene.wgsl").replace("\r\n", "\n");
     // Compile the actual shader functions in isolation, without a window or game assets.
     let code = src
@@ -38,6 +32,63 @@ fn aa1_corner_coverage_on_gpu() {
  data[14]=f32(edge_polygon(array(left,right,vec4f(0,1,-1,0)),scale).count);
  data[15]=aa1_sample(quad.point[0],quad.point[1],quad.point[2],quad.point[3],vec2f(0,-1));
  }"#;
+    let Some(bytes) = compute_samples(code) else {
+        return;
+    };
+    let values: Vec<_> = bytes[..32]
+        .chunks_exact(4)
+        .map(|x| (f32::from_le_bytes(x.try_into().unwrap()) * 128.) as u8)
+        .collect();
+    // Outside both edges, horizontal 3/4 (both windings), interior, diagonal 1/2,
+    // bottom-right tie, top-left tie and zero area. GS scales by 65535 then shifts 9.
+    assert_eq!(values, [0, 95, 95, 0, 63, 127, 0, 0]);
+    let clipped: Vec<_> = bytes[32..]
+        .chunks_exact(4)
+        .map(|x| f32::from_le_bytes(x.try_into().unwrap()))
+        .collect();
+    // A single hidden vertex produces a quad with no internal AA seam. Two
+    // hidden vertices leave a triangle. A vertex on the near plane occurs once.
+    assert_eq!(clipped[0], 4.0);
+    assert!((clipped[1] - 4.0).abs() < 1e-5);
+    assert_eq!(clipped[2], 85.0 / 128.0);
+    assert_eq!(clipped[3..], [3.0, 0.0, 3.0, 4.0, 0.0]);
+}
+
+#[test]
+fn frame_alpha_preserves_gs_byte_boundaries() {
+    let src = include_str!("../../mc3-render/src/scene.wgsl").replace("\r\n", "\n");
+    let code = src[src.find("fn rider_alpha(").unwrap()..src.find("fn rider_fold(").unwrap()]
+        .to_string()
+        + &src[src.find("fn water_alpha(").unwrap()..src.find("fn water(in:").unwrap()]
+        + r#"
+@group(0) @binding(0) var<storage,read_write> data: array<f32>;
+@compute @workgroup_size(1) fn main() {
+    data[0] = water_alpha(0., 1., 64.);
+    data[1] = water_alpha(1./128., 1., 64.);
+    data[2] = water_alpha(2./128., 1., 64.);
+    data[3] = water_alpha(1., 1., 100.);
+    data[4] = rider_alpha(1., 0.);
+    data[5] = rider_alpha(1., 1.);
+    data[6] = rider_alpha(0.5, 63.75/128.);
+    data[7] = rider_alpha(63./128., 0.5);
+}"#;
+    let Some(bytes) = compute_samples(code) else {
+        return;
+    };
+    let values: Vec<_> = bytes[..32]
+        .chunks_exact(4)
+        .map(|x| f32::from_le_bytes(x.try_into().unwrap()) * 128.0)
+        .collect();
+    assert_eq!(values, [0., 0., 1., 100., 0., 128., 31., 31.]);
+}
+
+fn compute_samples(code: String) -> Option<Vec<u8>> {
+    let instance = Instance::new(InstanceDescriptor::new_without_display_handle());
+    let Ok(adapter) = pollster::block_on(instance.request_adapter(&Default::default())) else {
+        eprintln!("Shader GPU check skipped: no adapter");
+        return None;
+    };
+    let (d, q) = pollster::block_on(adapter.request_device(&Default::default())).unwrap();
     let module = d.create_shader_module(ShaderModuleDescriptor {
         label: None,
         source: ShaderSource::Wgsl(code.into()),
@@ -81,21 +132,5 @@ fn aa1_corner_coverage_on_gpu() {
     slice.map_async(MapMode::Read, |r| r.unwrap());
     d.poll(PollType::wait_indefinitely()).unwrap();
     let bytes = slice.get_mapped_range().unwrap();
-    let values: Vec<_> = bytes[..32]
-        .chunks_exact(4)
-        .map(|x| (f32::from_le_bytes(x.try_into().unwrap()) * 128.) as u8)
-        .collect();
-    // Outside both edges, horizontal 3/4 (both windings), interior, diagonal 1/2,
-    // bottom-right tie, top-left tie and zero area. GS scales by 65535 then shifts 9.
-    assert_eq!(values, [0, 95, 95, 0, 63, 127, 0, 0]);
-    let clipped: Vec<_> = bytes[32..]
-        .chunks_exact(4)
-        .map(|x| f32::from_le_bytes(x.try_into().unwrap()))
-        .collect();
-    // A single hidden vertex produces a quad with no internal AA seam. Two
-    // hidden vertices leave a triangle. A vertex on the near plane occurs once.
-    assert_eq!(clipped[0], 4.0);
-    assert!((clipped[1] - 4.0).abs() < 1e-5);
-    assert_eq!(clipped[2], 85.0 / 128.0);
-    assert_eq!(clipped[3..], [3.0, 0.0, 3.0, 4.0, 0.0]);
+    Some(bytes.to_vec())
 }

@@ -1214,7 +1214,7 @@ struct Pipelines {
     prop_pass: wgpu::RenderPipeline,
     prop_default: wgpu::RenderPipeline,
     water: wgpu::RenderPipeline,
-    /// City water's pass 1 (`colorwrite a`), alpha only after `water`'s colour (GU-128, scene.wgsl `fs_water_alpha`).
+    /// City water's pass 1 (`colorwrite a`), alpha and depth before `water`'s colour (GU-128, scene.wgsl `fs_water_alpha`).
     water_alpha: wgpu::RenderPipeline,
     /// The alpha-only draw of `Batch::frame_alpha` batches: open and with back faces culled.
     frame_alpha: [wgpu::RenderPipeline; 2],
@@ -2261,7 +2261,7 @@ impl Renderer {
             prop_default: make_with("prop-default", "vs_prop_default", "fs_base_color", Some(inverse), true),
             // Passes 2 / 3 are `colorwrite rgb` (city.md "Water"): the colour only; pass 1's alpha follows (GU-128).
             water: make_full("water", "vs_main", "fs_water", Some(normal), true, None, wgpu::ColorWrites::COLOR),
-            water_alpha: make_full("water-alpha", "vs_main", "fs_water_alpha", None, false, None, wgpu::ColorWrites::ALPHA),
+            water_alpha: make_full("water-alpha", "vs_main", "fs_water_alpha", None, true, None, wgpu::ColorWrites::ALPHA),
             frame_alpha: [None, Some(wgpu::Face::Back)].map(|cull| make_full("frame-alpha", "vs_main", "fs_frame_alpha", None, false, cull, wgpu::ColorWrites::ALPHA)),
             aa1_edge: ["fs_aa1_edge", "fs_aa1_edge_source"].map(|entry| [None, Some(wgpu::Face::Back)].map(|cull| make_edge("aa1-edge", entry, cull))),
             card_pass: make("card-pass", "fs_translucent", Some(normal), false),
@@ -3447,7 +3447,7 @@ impl Renderer {
             ]),
             main(one(Pass::BaseColor, &[&p.base_color])),
             // City water: drawn in the opaque slot with its own blended passes.
-            main(one(Pass::Water, &[&p.water, &p.water_alpha])),
+            main(one(Pass::Water, &[&p.water_alpha, &p.water])),
             // The non-city models' materials: the default pass and the `.type` materials by their resolved states
             // (mc3_assets::gs), in model order.
             main(models_group()),
