@@ -816,6 +816,10 @@ struct Pipelines {
     template_blend_noz: wgpu::RenderPipeline,
     template_test_z: wgpu::RenderPipeline,
     template_fail: wgpu::RenderPipeline,
+    /// `template_blend_z` / `template_test_z` without the frame alpha write (template 6 `doublesided`'s
+    /// `colorwrite rgb`, `Batch::rgb_only`); the template's no-z and fail pipelines write colour only already.
+    template_blend_z_rgb: wgpu::RenderPipeline,
+    template_test_z_rgb: wgpu::RenderPipeline,
     cutout_pass: wgpu::RenderPipeline,
     cutout_fail: wgpu::RenderPipeline,
     /// city_window_cutout in the decal slot (no blend).
@@ -935,6 +939,8 @@ impl Pipelines {
             (&c.type_source, &oc.type_source),
             (&c.type_gequal_pass, &oc.type_gequal_pass),
             (&c.type_gequal_fail, &oc.type_gequal_fail),
+            (&self.template_blend_z, &self.template_blend_z_rgb),
+            (&self.template_test_z, &self.template_test_z_rgb),
         ]
         .into_iter()
         .find(|(p, _)| std::ptr::eq(*p, pipeline))
@@ -1748,6 +1754,8 @@ impl Renderer {
             template_blend_z: make("template-blend-z", "fs_template_pass", Some(normal), true),
             template_blend_noz: make_full("template-blend-noz", "vs_main", "fs_template_pass", Some(normal), false, None, wgpu::ColorWrites::COLOR),
             template_test_z: make("template-test-z", "fs_template_pass", None, true),
+            template_blend_z_rgb: make_full("template-blend-z-rgb", "vs_main", "fs_template_pass", Some(normal), true, None, wgpu::ColorWrites::COLOR),
+            template_test_z_rgb: make_full("template-test-z-rgb", "vs_main", "fs_template_pass", None, true, None, wgpu::ColorWrites::COLOR),
             // Blend slot: failing texels still write colour (AFAIL RGB only), not depth.
             template_fail: make_full("template-fail", "vs_main", "fs_template_fail", Some(normal), false, None, wgpu::ColorWrites::COLOR),
             // city_window_cutout: (Cd − Cs)·As + Cs = Cs·(1 − As) + Cd·As.

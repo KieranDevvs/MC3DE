@@ -1812,8 +1812,8 @@ values below are interim placeholders that keep the engine runnable; each must b
         and the mirrored sky's colour carry no `m_roadShiniess` or other factor (R-16's note), except the rainy sky
         hat's base colour (ported). Draws whose colour mask leaves the frame alpha: on the non-city
         models' passes (`colorwrite rgb`: carpaint and the car materials after it, number plates, any `.type` state
-        with rgb) they keep it (`Batch::rgb_only`, glow.md, 2026-12-20); not modelled yet: `doublesided`, water passes
-        2 / 3, `city_specular` pass 1 and `colorwrite a` passes still write theirs, and the cars, trains, pedestrians, particles and the other
+        with rgb) and the city's template 6 `doublesided` they keep it (`Batch::rgb_only`, glow.md, 2026-12-20 / 21);
+        not modelled yet: water passes 2 / 3, `city_specular` pass 1 and `colorwrite a` passes still write theirs, and the cars, trains, pedestrians, particles and the other
         layered passes write the port's folded alpha (`shade`), not the GS's per pass; the PS2's alpha above 0x80 is
         clamped at 0x80 (the frame is 8-bit unorm with 1.0 = 0x80).
       - A scene that is not 512 × 448 (any but the PS2 look) is copied as the PS2 frame would be: each PS2 pixel is

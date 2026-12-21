@@ -1920,6 +1920,9 @@ public sealed class ModelLoader
             Layers = layers,
             Tints = tints,
             WaterMaterials = waterKeys,
+            // Template 6 `doublesided` draws with `colorwrite rgb` (both passes of doublesided.shadert), so the frame
+            // alpha under it stays (glow.md); exported as its state 9 for the engine (`Batch::rgb_only`).
+            MaterialStates = templateKeys.Where(kv => kv.Value == 6).ToDictionary(kv => kv.Key, kv => (IReadOnlyDictionary<int, int>)new Dictionary<int, int> { [9] = 7 }),
             UvScroll = uvScroll.Concat(cityScroll).ToDictionary(),
             CityBounds = bounds.All(float.IsFinite) && bounds[0] < bounds[3] && bounds[2] < bounds[5] ? bounds : null,
         };
