@@ -2539,7 +2539,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       calls FUN_002AE1D0 or FUN_002AE2F8, so the colours are the last rig uploaded, as the port assumes (the car's
       object rig). `none` is the white 8 × 8 texture and every TEX0 is MODULATE (customisation.md), so `texcombine
       decal` does not make the GS ignore the lit colour: it is only shader byte +18 (vu1.md), whose effect is GU-42's
-      open question. What is left is the look itself.
+      open question. What is left is the look itself. 2026-12-21: a supplied PCSX2 state (a San Diego night race,
+      6th of 6, standing still; loaded with `-statefile`) shows no racer ahead in view, only the checkpoint flare and
+      the minimap blips, so it does not settle the icons' colour; a state with a racer and its icon on screen is
+      needed.
 - [x] GU-95 The career's dynamic difficulty at the race set-up (`difficulty::career_preset`, G-04; opened
       2026-12-08): the checkpoint mediator's vt+0x34 FUN_003F6D60 sets the current race record's difficulty
       (+0x10 / +0x14 ratio through FUN_003F65B8, once, +0x07) and FUN_003F68F8 writes the throttle scale +0x3C
