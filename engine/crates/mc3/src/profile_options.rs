@@ -13,6 +13,9 @@ use crate::settings::{Settings, HUD_ARROWS, SOUND_MODES};
 pub struct ProfileOptions {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pad_bindings: Option<Vec<[i32; 2]>>,
+    /// Player 2's map, options +0x140.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pad2_bindings: Option<Vec<[i32; 2]>>,
     pub vibration: bool,
     pub airbag_pattern: u8,
     pub cinematic_camera: bool,
@@ -47,6 +50,7 @@ impl ProfileOptions {
     pub fn of(s: &Settings) -> Self {
         ProfileOptions {
             pad_bindings: s.pad_bindings.clone(),
+            pad2_bindings: s.pad2_bindings.clone(),
             vibration: s.vibration,
             airbag_pattern: s.airbag_pattern,
             cinematic_camera: s.cinematic_camera,
@@ -77,6 +81,7 @@ impl ProfileOptions {
     pub fn apply(&self, s: &mut Settings) {
         let o = self.clone();
         s.pad_bindings = o.pad_bindings;
+        s.pad2_bindings = o.pad2_bindings;
         s.vibration = o.vibration;
         s.airbag_pattern = o.airbag_pattern;
         s.cinematic_camera = o.cinematic_camera;
@@ -96,8 +101,9 @@ impl ProfileOptions {
         *s = std::mem::take(s).clamped();
     }
 
-    /// Writes player 0's options into a PS2 options structure; player 1's, which the engine does not have, keep the
-    /// structure's. A `pad_bindings` of `None` keeps its control map, and empty hotkeys its strings.
+    /// Writes player 0's options into a PS2 options structure, and player 1's control map (+0x140); player 1's other
+    /// options, which the engine does not have, keep the structure's. A `pad_bindings` / `pad2_bindings` of `None`
+    /// keeps that control map, and empty hotkeys their strings.
     pub fn put(&self, o: &mut [u8]) {
         let mut put = |at: usize, v: u32| o[at..at + 4].copy_from_slice(&v.to_le_bytes());
         let mut s = Settings::default();
@@ -105,6 +111,10 @@ impl ProfileOptions {
         for (i, b) in s.pad_bindings.iter().flatten().take(40).enumerate() {
             put(i * 8, b[0] as u32);
             put(i * 8 + 4, b[1] as u32);
+        }
+        for (i, b) in s.pad2_bindings.iter().flatten().take(40).enumerate() {
+            put(0x140 + i * 8, b[0] as u32);
+            put(0x140 + i * 8 + 4, b[1] as u32);
         }
         put(0x280, s.vibration as u32);
         put(0x288, match (s.cinematic_camera, s.camera_shake) {
@@ -143,6 +153,7 @@ impl ProfileOptions {
         let g = f32::from_bits(word(o, 0x2C8));
         ProfileOptions {
             pad_bindings: Some((0..40).map(|i| [word(o, i * 8) as i32, word(o, i * 8 + 4) as i32]).collect()),
+            pad2_bindings: Some((0..40).map(|i| [word(o, 0x140 + i * 8) as i32, word(o, 0x140 + i * 8 + 4) as i32]).collect()),
             vibration: word(o, 0x280) == 1,
             airbag_pattern: o[0x55E],
             cinematic_camera: matches!(camera, 1 | 2),
@@ -194,6 +205,7 @@ mod tests {
     fn changed() -> ProfileOptions {
         ProfileOptions {
             pad_bindings: Some((0..40).map(|i| [i, 39 - i]).collect()),
+            pad2_bindings: Some((0..40).map(|i| [39 - i, i]).collect()),
             vibration: false,
             airbag_pattern: 3,
             cinematic_camera: false,
@@ -232,8 +244,9 @@ mod tests {
             assert_eq!(o[0x288], v);
             assert_eq!(ProfileOptions::read(&o), c);
         }
-        // Player 1's copies are not touched.
-        assert!(o[0x140..0x280].iter().all(|&b| b == 0) && o[0x284] == 0 && o[0x28C] == 0);
+        // Player 1's map is its own (+0x140); its other copies are not touched.
+        assert_eq!(o[0x140], 39);
+        assert!(o[0x284] == 0 && o[0x28C] == 0);
     }
 
     #[test]

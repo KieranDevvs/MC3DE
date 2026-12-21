@@ -17,6 +17,8 @@ pub struct Input {
     map: KeyboardMap,
     /// The PS2 pad map the gamepad goes through (None: the map file was not found).
     pad_map: Option<PadMap>,
+    /// Player 2's own map (split-screen; None: player 1's).
+    pad2_map: Option<PadMap>,
     /// The PC mouse map (`pc_controls_mouse.map`) when settings `mouse_steering` is on.
     mouse_map: Option<PadMap>,
     /// The mouse in the poll's terms, kept up to date by the window events.
@@ -33,6 +35,8 @@ pub struct Input {
     /// CAM_UP held last frame on each extra player's pad (slots 1..3).
     pad_cam_held: [bool; 4],
     pad_pan_held: [bool; 4],
+    /// Each pad's SHIFT_UP, SHIFT_DOWN, MUSIC_UP, MUSIC_DOWN last poll (`pad_controls`).
+    pad_edges_held: [[bool; 4]; 4],
     zone_held: bool,
     music_held: (bool, bool),
     /// The first force-feedback gamepad's two motor effects (small / weak, large / strong), played continuously
@@ -88,6 +92,9 @@ impl Input {
     fn map_for(&self, slot: usize) -> Option<&PadMap> {
         if *self.hydraulics_on.get(slot)? {
             Some(&self.hydraulics_map)
+        } else if slot == 1 && self.pad2_map.is_some() {
+            // Player 2's own live map (0x6F40D8 + 0x140, M-01).
+            self.pad2_map.as_ref()
         } else {
             self.pad_map.as_ref()
         }
@@ -95,6 +102,11 @@ impl Input {
 
     pub fn set_pad_map(&mut self, m: PadMap) {
         self.pad_map = Some(m);
+    }
+
+    /// Player 2's map (the profile's second, options +0x140).
+    pub fn set_pad2_map(&mut self, m: PadMap) {
+        self.pad2_map = Some(m);
     }
 
     /// FUN_0050CD28 switches only the toggling player's controller. Clearing the flag
@@ -122,7 +134,7 @@ impl Input {
                 None
             }
         });
-        Input { gilrs, keyboard_steer: 0.0, map: map.unwrap_or_default(), pad_map, mouse_map, mouse: MouseState { x: 0.5, y: 0.5, buttons: 0 }, manual, sensitivity, shift_held: (false, false), cam_held: false, skip_held: 0, pan_held: false, pad_cam_held: [false; 4], pad_pan_held: [false; 4], zone_held: false, music_held: (false, false), ff: None, motors: [0, 0], hydraulics_on: [false; 4], hydraulics_map: PadMap::from_bindings(&crate::controlmap::hydraulics_bindings()), script_pad: None, agent_sticks: None, agent_drive: None }
+        Input { gilrs, keyboard_steer: 0.0, map: map.unwrap_or_default(), pad_map, pad2_map: None, mouse_map, mouse: MouseState { x: 0.5, y: 0.5, buttons: 0 }, manual, sensitivity, shift_held: (false, false), cam_held: false, skip_held: 0, pan_held: false, pad_cam_held: [false; 4], pad_pan_held: [false; 4], pad_edges_held: [[false; 4]; 4], zone_held: false, music_held: (false, false), ff: None, motors: [0, 0], hydraulics_on: [false; 4], hydraulics_map: PadMap::from_bindings(&crate::controlmap::hydraulics_bindings()), script_pad: None, agent_sticks: None, agent_drive: None }
     }
 
     /// Drives the first gamepad's motors with the game's act-direct bytes (rumble.rs): motor 0 (the small motor,
@@ -287,6 +299,13 @@ impl Input {
         let pan = c.cam_pans[0] || c.cam_pans[1];
         c.cam_pan = pan && !self.pad_pan_held[slot];
         self.pad_pan_held[slot] = pan;
+        // The press edges FUN_0050B3A8 takes on this player's controller: SHIFT_UP / SHIFT_DOWN (bound only when the
+        // player's map binds them) and MUSIC_UP / MUSIC_DOWN.
+        let edges = [a("SHIFT_UP"), a("SHIFT_DOWN"), a("MUSIC_UP"), a("MUSIC_DOWN")].map(|v| v != 0.0);
+        let held = &mut self.pad_edges_held[slot];
+        let new: [bool; 4] = std::array::from_fn(|k| edges[k] && !held[k]);
+        *held = edges;
+        [c.shift_up, c.shift_down, c.music_up, c.music_down] = new;
         c
     }
 

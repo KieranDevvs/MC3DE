@@ -43,8 +43,9 @@ the control map (+0x000; absent: the `pad_scheme` preset), vibration +0x280, the
 pattern +0x55E, the cinematic camera and camera shake
 (+0x288: 0 none, 1 both, 2 cinematic only, 3 shake only), hill camera +0x290, mirror +0x298, 3D arrow +0x2A0, default
 camera +0x2A8, mini map +0x2B0, icons +0x2B8, steering sensitivity +0x2C8, subtitles +0x2D2, the four volumes
-+0x2D4, sound mode +0x2E4, the ten hotkey strings +0x363 and the language +0x560. Player 1's copies (+0x140 and the
-odd words of +0x280..) have no engine counterpart; the PS2 export leaves them at their defaults. The music channel
++0x2D4, sound mode +0x2E4, the ten hotkey strings +0x363 and the language +0x560. Player 1's control map (+0x140) is
+`pad2_bindings` (2026-12-21, M-01; absent: the `.maps` list's first preset, the options reset's FUN_004BD0A8); its
+other copies (the odd words of +0x280..) have no engine counterpart and the PS2 export leaves them at their defaults. The music channel
 (DAT_006144D0) is outside the structure and is not saved per profile.
 
 - **Load** (FUN_001B07C0, 0x1B0A64): FUN_004BC1B8 copies the structure back, FUN_004BBE80 takes up the volumes and

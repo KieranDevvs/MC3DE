@@ -89,12 +89,17 @@ writer. Recommendation at the end.
    paint, parts, tune, vinyl, ability) instead of cloning player 1's (main.rs 3030..3066). Docs: frontend.md
    "Arcade" car select; customisation.md 290 (split-screen players' configs). The ability is one kind per session
    (player 0's, FUN_005102C8), and nobody activates it in split-screen anyway.
-3. **Pad assignment / control maps** (traced, port interim). The game puts player i on controller index i (record
-   +0x10, written by FUN_0033DF48 / FUN_0034C870) and gives each player its own live map 0x6F40D8 + p·0x140
-   (controls.md §4.5, savegame.md: both maps saved). The port uses gilrs order and one PS2 map, and keeps the
-   press-edge actions (shifts, IN_ZONE, music) for player 1 only (I-05 interim). To close: per-pad edge actions,
-   per-player map (and the options screen's second map, S-04). Rumble for pad 2 (I-04; FUN_0045D8B0 for wheels
-   stays out).
+3. ~~Pad assignment / control maps~~ (done 2026-12-21). The game puts player i on controller index i (record
+   +0x10, written by FUN_0033DF48 / FUN_0034C870) and gives each player its own live map 0x6F40D8 + p·0x140, copied
+   from the profile's +p·0x140 (controls.md §4.5; both default to the `.maps` list's first preset, FUN_004BD0A8).
+   MenuCtrlConfig edits the map of its player +0x104 (0 in the front end, else the pausing player, front end
+   +0x220). Port: gamepad n is player n + 1 (player 1 also has the keyboard and mouse); player 2 has its own map
+   (`Input::set_pad2_map`, `settings.pad2_bindings` = options +0x140, saved with the profile), the in-race controls
+   screen edits the pausing player's (`CtrlConfig::for_player`), and player 2's controller takes its own press edges
+   (SHIFT_UP / SHIFT_DOWN when its map binds them, held for the next simulation step as player 1's; MUSIC_UP /
+   MUSIC_DOWN; CAM_UP / pans as before). IN_ZONE is player 1's alone and refused in split-screen anyway (0x513BE8).
+   Rumble for pad 2 stays I-04's (FUN_0045D8B0 for wheels out of scope). Verified by build, tests (profile options
+   round trip with both maps) and golden; no second physical pad was driven here.
 4. ~~Frame-step cap 1/20 with two players~~ (done 2026-12-21, `max_step`).
 5. ~~Per-view world icons~~ (done 2026-12-21). FUN_003DB3E8 runs per view player p (race.md "World icons"): the AI
    racers, then every other local player — so a view never shows its own car's icon, and player 1's car carries one

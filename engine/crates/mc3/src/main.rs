@@ -8860,6 +8860,12 @@ impl Game {
                         trail_hits.push((draftable.iter().filter(|(id, ..)| *id != Some(o.id)).nth(i).and_then(|d| d.0), f));
                     }
                     o.car.update(world, c, PHYSICS_DT);
+                    // Its shift presses are taken once, by the first step after them (as the player's
+                    // `pending_shift`).
+                    if let Some(l) = self.local_controls.get_mut(slot - 1) {
+                        l.shift_up = false;
+                        l.shift_down = false;
+                    }
                     continue;
                 }
                 let held = hold_clock.is_some_and(|t| t <= o.start_time);
@@ -14467,6 +14473,9 @@ struct CtrlConfig {
     capture: Option<usize>,
     wait: f32,
     marked: bool,
+    /// The player whose map it edits (MenuCtrlConfig +0x104: 0 in the front end, else the pausing player, front end
+    /// +0x220; M-01).
+    player: usize,
 }
 
 impl CtrlConfig {
@@ -14478,10 +14487,15 @@ impl CtrlConfig {
         (screen, c)
     }
 
-    /// The profile's map: `pad_bindings`, else the `pad_scheme` preset.
-    fn profile_bindings(presets: &[(String, controlmap::Bindings)], settings: &settings::Settings) -> Option<controlmap::Bindings> {
-        if let Some(b) = settings.pad_bindings.as_deref().filter(|b| b.len() == 40) {
+    /// The profile's map: `pad_bindings`, else the `pad_scheme` preset (player 2: `pad2_bindings`, else the first
+    /// preset).
+    fn profile_bindings(presets: &[(String, controlmap::Bindings)], settings: &settings::Settings, player: usize) -> Option<controlmap::Bindings> {
+        let saved = if player == 1 { &settings.pad2_bindings } else { &settings.pad_bindings };
+        if let Some(b) = saved.as_deref().filter(|b| b.len() == 40) {
             return Some(std::array::from_fn(|i| (b[i][0], b[i][1])));
+        }
+        if player == 1 {
+            return presets.first().map(|p| p.1);
         }
         let k = match settings.pad_scheme.to_ascii_lowercase().as_str() {
             "b" => 1,
@@ -14493,9 +14507,13 @@ impl CtrlConfig {
 
     /// The working map and rows on `screen`, the first selectable row selected.
     fn new(tune: &std::path::Path, settings: &settings::Settings, screen: &mut Paused) -> CtrlConfig {
+        CtrlConfig::for_player(tune, settings, screen, 0)
+    }
+
+    fn for_player(tune: &std::path::Path, settings: &settings::Settings, screen: &mut Paused, player: usize) -> CtrlConfig {
         let presets = CtrlConfig::presets(tune);
-        let bindings = CtrlConfig::profile_bindings(&presets, settings).unwrap_or([(0, 0); 40]);
-        let mut c = CtrlConfig { bindings, presets, capture: None, wait: 0.7, marked: false };
+        let bindings = CtrlConfig::profile_bindings(&presets, settings, player).unwrap_or([(0, 0); 40]);
+        let mut c = CtrlConfig { bindings, presets, capture: None, wait: 0.7, marked: false, player };
         c.rebuild(screen);
         screen.menu.select_first();
         c
@@ -16612,20 +16630,28 @@ impl App {
         let heading = self.game.strings.get("Configure").to_string();
         let Some(p) = &mut self.pause else { return };
         p.push_menu(Paused::ctrl_config_menu(&tune, true, lang), heading);
-        self.race_ctrl = Some(CtrlConfig::new(&tune, &self.args.settings, p));
+        // In a race the screen is the pausing player's (front end +0x220).
+        self.race_ctrl = Some(CtrlConfig::for_player(&tune, &self.args.settings, p, self.paused_by.min(1)));
     }
 
     /// The pad's bits while MenuCtrlConfig is over the pause (ctrl_config_step); triangle's leave keeps the map
     /// (save_ctrl_config's) and returns to the Options list.
     fn race_ctrl_press(&mut self, pressed: u32, dt: f32) {
-        let sticks = self.input.pad_state().map_or([128; 4], |p| p.sticks);
+        let player = self.race_ctrl.as_ref().map_or(0, |c| c.player);
+        let sticks = self.input.pad_state_of(player).map_or([128; 4], |p| p.sticks);
         let tune = self.game.tune_dir.clone().map(std::path::PathBuf::from);
         let lang = self.args.settings.lang();
         let (Some(c), Some(p)) = (&mut self.race_ctrl, &mut self.pause) else { return };
         let Some(b) = ctrl_config_step(c, p, pressed, dt, sticks, tune.as_deref(), lang) else { return };
-        self.args.settings.pad_bindings = Some(b.iter().map(|&(d, k)| [d, k]).collect());
+        let saved = Some(b.iter().map(|&(d, k)| [d, k]).collect());
+        if player == 1 {
+            self.args.settings.pad2_bindings = saved;
+            self.input.set_pad2_map(controlmap::PadMap::from_bindings(&b));
+        } else {
+            self.args.settings.pad_bindings = saved;
+            self.input.set_pad_map(controlmap::PadMap::from_bindings(&b));
+        }
         profile_options::store(&self.args.settings, &mut self.game.save);
-        self.input.set_pad_map(controlmap::PadMap::from_bindings(&b));
         self.race_ctrl = None;
         if let Some(p) = &mut self.pause
             && let Some((menu, heading)) = p.back.pop()
@@ -19769,15 +19795,22 @@ impl App {
         for (i, c) in self.game.local_controls.iter_mut().enumerate() {
             let on = self.game.opponents.iter().find(|o| o.local == Some(i + 1)).is_some_and(|o| o.car.hydraulics_flag());
             self.input.set_hydraulics_map(i + 1, on);
+            // A shift press not yet taken by a simulation step waits for the next.
+            let pending = (c.shift_up, c.shift_down);
             *c = self.input.pad_controls(i + 1);
+            c.shift_up |= pending.0;
+            c.shift_down |= pending.1;
         }
         // MUSIC_UP / MUSIC_DOWN (0x50E37C..: events 35 / 34 unless DAT_00619958 +8, the pause).
         // The race editor runs FUN_005128D8 in place of the players' controls (FUN_0051A100): its songs are R2 / L2.
+        // Every local player's controller sends them (M-01).
+        let music_up = controls.music_up || self.game.local_controls.iter().any(|c| c.music_up);
+        let music_down = controls.music_down || self.game.local_controls.iter().any(|c| c.music_down);
         if let Some(s) = self.sound.as_mut().filter(|_| self.game.editor.is_none()) {
-            if controls.music_up {
+            if music_up {
                 s.next_track();
             }
-            if controls.music_down {
+            if music_down {
                 s.previous_track();
             }
         }
@@ -22448,8 +22481,12 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         self.input.set_sensitivity(s.steering_sensitivity as f32 * 0.1);
         if let Some(tune) = &self.game.tune_dir {
             let presets = CtrlConfig::presets(std::path::Path::new(tune));
-            if let Some(b) = CtrlConfig::profile_bindings(&presets, s) {
+            if let Some(b) = CtrlConfig::profile_bindings(&presets, s, 0) {
                 self.input.set_pad_map(controlmap::PadMap::from_bindings(&b));
+            }
+            // …and player 2's (options +0x140).
+            if let Some(b) = CtrlConfig::profile_bindings(&presets, s, 1) {
+                self.input.set_pad2_map(controlmap::PadMap::from_bindings(&b));
             }
         }
         if s.lang() != lang {
@@ -24682,12 +24719,24 @@ fn main() -> Result<()> {
             _ => controlmap::PadMap::load(&path).map_err(|e| log::warn!("pad map: {e:#}")).ok(),
         }
     };
+    // Player 2's map (options +0x140): its saved bindings, else the `.maps` list's first preset (FUN_004BD0A8).
+    let pad2_map = {
+        let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
+        let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
+        match args.settings.pad2_bindings.as_deref() {
+            Some(b) if b.len() == 40 => Some(controlmap::PadMap::from_bindings(&std::array::from_fn(|i| (b[i][0], b[i][1])))),
+            _ => controlmap::PadMap::load(&root.join("tune").join("controller").join("psx2_controls_automatic_a.map")).map_err(|e| log::warn!("player 2 pad map: {e:#}")).ok(),
+        }
+    };
     let mouse_map = args.settings.mouse_steering.then(|| {
         let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
         let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
         controlmap::PadMap::load(&root.join("tune").join("controller").join("pc_controls_mouse.map")).map_err(|e| log::warn!("mouse map: {e:#}")).ok()
     }).flatten();
     let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, !args.hidden, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_wipe: None, movie_wiped: false, boot_over: false, movie_prev_pad: 0, fe_music: false, garage_music: false, quit: false, wheel: 0.0, script_start: Instant::now(), movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, open_garage_movie: false, garage_movie: None, navsys: None, pause_font: None, sub_fonts: None, typed: Vec::new(), menu_prev_pad: 0, paused_by: 0, local_prev_pad: Vec::new(), menu_prev_mouse: 0, mouse_at: (0.5, 0.5), mouse_moved: false, race_ctrl: None, career: None, career_movie: false, career_session: false, garage_return: None, test_drive: None, career_tokyo: false, session_city: None, replay_paused: false, replay_advance: false, replay_pending: None, replay_idle: 0.0, replay_keys: 0, car_choices: None, control: None, control_waits: Vec::new(), frames: 0, loading: Some(loading), pending_switch: None, args };
+    if let Some(m) = pad2_map {
+        app.input.set_pad2_map(m);
+    }
     app.open_garage_movie = app.game.garage;
     if let Some(port) = app.args.control {
         app.control = Some(control::listen(port).with_context(|| format!("--control: listen on 127.0.0.1:{port}"))?);

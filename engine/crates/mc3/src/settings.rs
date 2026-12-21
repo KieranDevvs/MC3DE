@@ -56,6 +56,11 @@ pub struct Settings {
     /// actions (`controlmap::MAP_ACTIONS`), the profile's map in the options (0x6E0398 + slot · 0x140). None uses
     /// the `pad_scheme` preset's file.
     pub pad_bindings: Option<Vec<[i32; 2]>>,
+    /// Player 2's pad map (the profile's second map, options +0x140; split-screen, M-01), as its controller screen
+    /// leaves it. None uses the `.maps` list's first preset (`psx2_controls_automatic_a`), the options reset's map for
+    /// both players (FUN_004BD0A8).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pad2_bindings: Option<Vec<[i32; 2]>>,
     /// The cheat keyboard's hotkeys (options +0x363, ten 0x28-byte strings, FUN_004BBEF8): slots 0..4 unshifted, 5..9
     /// shifted, set from the cheat screen's R2 column (frontend.md "Cheat codes"). Empty strings by default.
     pub cheat_hotkeys: Vec<String>,
@@ -231,6 +236,7 @@ impl Default for Settings {
             manual_transmission: false,
             pad_scheme: "a".into(),
             pad_bindings: None,
+            pad2_bindings: None,
             cheat_hotkeys: Vec::new(),
             mouse_steering: false,
             vibration: true,

@@ -6165,8 +6165,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       with two players (FUN_001A7288 / FUN_001A7000, `max_step`); player 2 races its own car from its arcade row
       (FUN_004B6BD8's copy, `local_car`; GU-175 resolved); autocross keeps each local player's splits and delta
       (FUN_003F26C8, `Autocross::others`); each view draws its own world icons (FUN_003DB3E8 per view); any local player's start pauses and only that player's resumes (FUN_003EA310, +0x220;
-      every pad moves the menus, GU-177). Open (multiplayer.md "Gaps"): the
-      extra players' pads' own maps and press actions, two-player replays (2026-12-07: each has its own camFX, the player update's
+      every pad moves the menus, GU-177); player 2 has its own pad map (options +0x140, `pad2_bindings`) and press
+      edges, and the in-race controls screen edits the pausing player's. Open (multiplayer.md "Gaps"): the
+      two-player replays (2026-12-07: each has its own camFX, the player update's
       DrivingRumble from its speed, its slipstream fire's Shake, applied to its camera or its transition view; no player activates a special ability in
       split-screen — 0x513BE8 takes the IN_ZONE press only when DAT_00619B10 +0x50 is 1 — and the look-back and
       ability time warpers are disabled with several players (FUN_0051C150's enabled flag), as now ported;
