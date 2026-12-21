@@ -371,9 +371,10 @@ fn carpaint_since_tyre(ordered: &[usize], batches: &[Batch], material: impl Fn(u
 
 /// Which of `ordered`'s batches draw with `colorwrite rgb` (GU-128). A material's draw replays its own states and
 /// restores them after (models.md "Who sets what"), so its own `colorwrite` (state 9) applies to it alone; carpaint's
-/// draw FUN_003B6DC8 is the exception and leaves its `colorwrite rgb` behind (`gs::CARS_AFTER_CARPAINT`) for the rest
-/// of the car's pass 0x100. The car draw FUN_002FD4A8 copies the defaults (`colorwrite rgba`) in per car and pass, so
-/// the glass sweeps (pass 0x400) start over.
+/// draw FUN_003B6DC8 is the exception and leaves its own states behind for the rest of the car's pass 0x100
+/// (`gs::CARS_AFTER_CARPAINT`): its colorwrite is rgba (corrected 2026-12-21, GU-126: `gs::CARPAINT_STATES`), the
+/// defaults' value, so the batches after it write the frame alpha as before it. The car draw FUN_002FD4A8 copies the
+/// defaults (`colorwrite rgba`) in per car and pass, so the glass sweeps (pass 0x400) start over.
 fn rgb_only(ordered: &[usize], batches: &[Batch], material: impl Fn(usize) -> Option<(bool, Option<u32>)>) -> Vec<bool> {
     let mut out = vec![false; batches.len()];
     let mut left = 0xF;
@@ -382,7 +383,7 @@ fn rgb_only(ordered: &[usize], batches: &[Batch], material: impl Fn(usize) -> Op
         let cw = own.unwrap_or(left);
         out[b] = cw & 8 == 0 && cw & 7 == 7;
         if carpaint {
-            left = 7;
+            left = cw;
         }
     }
     for &b in ordered.iter().filter(|&&b| glass_sweep(batches[b].sweep)) {
@@ -403,9 +404,13 @@ fn rgb_only(ordered: &[usize], batches: &[Batch], material: impl Fn(usize) -> Op
 /// (_no_alpha)` end with a `colorwrite rgba` pass of their own under an always-passing test (`alphafunc always` or
 /// GEQUAL AREF 0), so the alpha draw is taken whatever the batch's pass and leftover mask (scene.wgsl: the map's alpha
 /// × the program's alpha lane; `bike_brake_rotor` pass 3's As). Not the rider classes (their own fold) or `Shiny`
-/// with its own texture (the pumpkin head's, not traced).
+/// with its own texture (the pumpkin head's, not traced). Carpaint (program 13, `colorwrite rgba`, `alphafunc always`
+/// from its list, `gs::CARPAINT_STATES`) when drawn as its three passes (scene.wgsl kind 5): its last pass's As.
 fn frame_alpha(material: &mc3_assets::Material, pass: Pass, rgb_only: bool) -> bool {
     use mc3_assets::RigPasses as R;
+    if let Layer::CarPaint { paint, vinyl, .. } = &material.layer {
+        return (paint.is_some() || vinyl.is_some()) && !rgb_only;
+    }
     let Layer::Rig { extra, .. } = &material.layer else { return false };
     if material.rider.is_some() {
         return false;
@@ -4240,7 +4245,7 @@ mod mip_tests {
         let window = m(RigPasses::Window { params: [0.0; 4] }, false);
         assert!(super::frame_alpha(&window, Pass::TypeBlendAlways, false));
         assert!(super::frame_alpha(&m(RigPasses::Emissive, false), Pass::TypeBlendAlwaysNoZ, false));
-        // Under carpaint's leftover `colorwrite rgb` the frame alpha stays: no alpha draw.
+        // Under a leftover `colorwrite rgb` the frame alpha stays: no alpha draw.
         assert!(!super::frame_alpha(&m(RigPasses::Emissive, false), Pass::TypeBlendAlways, true));
         // An alpha-tested pass would need the colour draw's test in the alpha draw: not taken.
         assert!(!super::frame_alpha(&window, Pass::TypeBlend, false));
@@ -4255,6 +4260,11 @@ mod mip_tests {
         // `colored_glass`: pass 2's own `colorwrite rgba` and test, whatever pass 1's mask.
         assert!(super::frame_alpha(&m(RigPasses::GlassMap, false), Pass::TypeBlend, true));
         assert!(!super::frame_alpha(&m(RigPasses::None, false), Pass::TypeBlendAlways, false));
+        // Carpaint (GU-126): its passes' As when drawn as program 13 (a paint map or a vinyl bound), not the stand-in.
+        let paint = |paint: Option<usize>| Material { layer: Layer::CarPaint { paint, vinyl: None, params: [0.0, 0.2, 0.9, 0.99] }, ..window.clone() };
+        assert!(super::frame_alpha(&paint(Some(0)), Pass::TypeBlendAlways, false));
+        assert!(!super::frame_alpha(&paint(None), Pass::TypeBlendAlways, false));
+        assert!(!super::frame_alpha(&paint(Some(0)), Pass::TypeBlendAlways, true));
     }
 
     #[test]
@@ -4269,7 +4279,7 @@ mod mip_tests {
     }
 
     #[test]
-    fn carpaint_leaves_colorwrite_rgb_for_the_rest_of_the_body() {
+    fn carpaint_leaves_its_own_colorwrite_for_the_rest_of_the_body() {
         let batch = |sweep: u8| super::Batch {
             primitive: 0,
             pass: super::Pass::Default,
@@ -4281,11 +4291,15 @@ mod mip_tests {
             instances: 0..1,
             bounds: std::cell::Cell::new((glam::Vec3::ZERO, glam::Vec3::ZERO)),
         };
-        // In draw order: a lit part, carpaint, a part without its own colorwrite, one with rgba, one with rgb, then
-        // glass (pass 0x400, the defaults again) without and with its own rgb.
+        // In draw order: a lit part, carpaint (its list's colorwrite rgba), a part without its own colorwrite, one with
+        // rgba, one with rgb, then glass (pass 0x400, the defaults again) without and with its own rgb.
         let batches = [batch(0), batch(1), batch(2), batch(2), batch(3), batch(5), batch(6)];
-        let materials = [(false, None), (true, Some(7)), (false, None), (false, Some(15)), (false, Some(7)), (false, None), (false, Some(7))];
+        let materials = [(false, None), (true, Some(15)), (false, None), (false, Some(15)), (false, Some(7)), (false, None), (false, Some(7))];
         let ordered: Vec<usize> = (0..batches.len()).collect();
+        let rgb = super::rgb_only(&ordered, &batches, |b| Some(materials[b]));
+        assert_eq!(rgb, [false, false, false, false, true, false, true]);
+        // A carpaint with `colorwrite rgb` (not in any pack) would leave it to the parts after it.
+        let materials = [(false, None), (true, Some(7)), (false, None), (false, Some(15)), (false, Some(7)), (false, None), (false, Some(7))];
         let rgb = super::rgb_only(&ordered, &batches, |b| Some(materials[b]));
         assert_eq!(rgb, [false, true, true, false, true, false, true]);
         // GU-126: carbon fibre's mem 40 follows the last upload: the car's before the tyres (material 9 on the exhaust

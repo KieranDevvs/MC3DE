@@ -2032,8 +2032,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       - Resolved 2026-12-21: the frame-buffer glow comparison, the GS rounding and the sun's alpha test (each below).
         Left open: the frame-alpha interims (the "Frame alpha" item: the lit programs' alpha and the masked / shiny
         templates resolved 2026-12-21; the riders, trains, pedestrians, particles, the blended `opaque` parts and
-        AFAIL FB_ONLY remain, and the alpha the car body leaves under its paint, which a PCSX2 frame shows is not the
-        background's, GU-126), and the sun's other choices below.
+        AFAIL FB_ONLY remain; the car body's alpha under its paint resolved 2026-12-21 under GU-126: carpaint's own
+        pass 3), and the sun's other choices below.
       - A PCSX2 comparison (tried 2026-12-21 with GU-94's night state `rival_icons.p2s`, sd_midnight_clear): PCSX2's
         game picture is x 10..1057, y 62..656 of its 1066 × 705 window (the PS2 frame stretched to 16:9), so the port
         is rendered at 640 × 480 and stretched to match. Teleporting the player each frame leaves the chase camera
@@ -2777,27 +2777,41 @@ values below are interim placeholders that keep the engine runnable; each must b
         goldens pass and are byte-identical to renders of the same build with the condition removed (each golden car is
         the player's at level 0); not compared with PCSX2.
       - `masked_chrome` (vu1.md "`masked_chrome`", drawn since 2026-12-13): the two passes are one fragment of pass 2's
-        colour with As = pass 1's Ad, normal-blended with z written; pass 2's own As (`colorwrite rgba`, `alphafunc
-        always`) is written by an alpha-only draw (GU-128). Interim: at pass 1's holes the port takes Ad = 0 (the frame
-        colour kept). Traced 2026-12-21: the template sets no `alphafunc` / `failalpha` and a draw replays only its own
-        states over the car defaults (table 0x615D10: NOTEQUAL, AREF 0, failalpha 0; models.md "Who sets what"), so pass
-        1 (`colorwrite a`) fails where As = 0 and keeps the frame; pass 2 (ALPHA 0x54, (Cs − Cd)·Ad + Cd) then blends by
-        the alpha left there. Under the body that is not the paint's (carpaint's class list ends `09 07`, colorwrite rgb:
-        no alpha written) but whatever wrote the frame alpha before the car (phase 4's composite FUN_00561F18, alpha
-        sprite with colour mask 8 / blend preset 2, and the car's earlier materials). The port's frame alpha there is
-        GU-128's interim, so the trace does not settle the value. A destination-alpha draw for the holes was tried:
-        detroit_garage_street gained a textured rectangle right of the 350Z's rear badge (up to 79 levels, 1,125 px),
-        sd_garage_street likewise; a `vp_jetta_03` render changed by at most 5 levels, and the rival_icons PCSX2 frame (a
-        Jetta from behind) shows plain paint there. No PS2 image of a 350Z badge exists, so the draw was removed and the
-        interim kept. Checked 2026-12-21 (GU-128) against the gu128_onoff save `x_off` (PCSX2 software renderer, GS
-        frame at page 0x800): the alpha under the player Jetta's paint is not the background's. The road behind reads a
-        streaky 0..30, the body flat per-surface values (7, 10, 13 on the trunk and bumper, 17 on the rear glass), and
-        the VW badge 48 over its whole quad (pass 2's As, the map's intensity alpha, now ported). So the trial, which
-        blended by the port's background alpha, did not reproduce the PS2, and something in the car's draw writes the
-        body's alpha although carpaint's state list ends `09 07`. To close: trace that write (the car's pass-0x100
-        materials and the class draws' states against the dump; candidates the paint's own passes and what draws over
-        the body), then blend the holes by it. Texel alpha above 0x80 is clamped to 1, as everywhere in the port.
-      - Remaining (2026-12-21): `masked_chrome`'s holes (above), and a whole-map comparison with PCSX2. The one usable save (rival_icons) gives the map's
+        colour with As = pass 1's At, normal-blended with z written; pass 2's own As (`colorwrite rgba`, `alphafunc
+        always`) is written by an alpha-only draw (GU-128). (Resolved 2026-12-21: pass 1's holes take Ad = 0, the frame
+        colour kept. The template sets no alpha test, so pass 1 runs with the one left in the state block, and carpaint's
+        draw FUN_003B6DC8 leaves its list's ALWAYS (it restores nothing, only invalidates states 3, 4 and 9). The body's
+        `masked_chrome` (bucket 1) draws after its carpaint (bucket 0), so pass 1 writes At = 0 at the holes and pass 2
+        (ALPHA 0x54) blends there by 0. Verified in the gu128_onoff save `x_off` (PCSX2 software renderer; DMA list in
+        EE memory 0x100000..0x180000): the Jetta's `masked_chrome` pass 1 (FRAME FBMSK 0x00FFFFFF) is sent TEST 0x50003
+        (ALWAYS) after the carpaint, then pass 2 ALPHA 0x54 with the map (TEX0 TBP 0x3BC0); the frame alpha reads 48,
+        pass 2's As, over the whole badge quad. The destination-alpha draw tried earlier, which put a textured rectangle on
+        the 350Z's rear in detroit_garage_street, is not the PS2's and stays removed. The body alpha it would have used is
+        carpaint's pass 3, below.) Interim: a masked template drawn before the car's first carpaint (the +0xD4 parts and
+        the wheel models draw first) runs NOTEQUAL 0 and keeps the frame alpha at its holes; the port takes 0 there too.
+      - (Resolved 2026-12-21: the car body's frame alpha. Carpaint's state list is `01 01 06 02 03 00 09 0F 04 01`
+        (lighting dir, depthfunc 2, blend set 0, colorwrite rgba, alphafunc always) in every car pack's `carpaint.shadert`
+        instance (pass record at shader +8, its +0; read from the save's EE memory and the packs), not `01 01 03 00 09 07`
+        (that is `colored_glass`'s / `licenseplate`'s). The save's DMA list shows each of the Jetta's 14 carpaint uploads
+        (UNPACK 0x6C0C4300) after ALPHA 0x44, TEST 0x50003, FRAME 0x80040 (FBMSK 0). So each pass writes As and pass 3's
+        stays: (At · ⌊128 · F⌋) >> 7. The body's flat per-surface values are that term: 13 = 48 · 35 >> 7 (the map's
+        backdrop alpha, F = FresnelMin 0.275) where the body faces the view, 4..9 over the map's road alpha. The 0.275 is
+        the paint type's: the car update FUN_002FC880 writes the paint-type row 0x6BE8E0 + 0x20 · `m_paintType` through
+        FUN_002F78C8 as (row[0], row[1] / 2, row[2] / 2, row[3] / 2) over the registry defaults (0, 0.2, 0.9, 0.99); the
+        Jetta (type 1) uploads mem 53 = (0.44, 0.275, 1, 0.675). Ported: `gs::CARPAINT_STATES`, `paint::carpaint_params`
+        (main.rs `apply_car_paint`), `envmap::paint_frame_alpha` and scene.wgsl kind 5 through `Batch::frame_alpha`.
+        Verified by unit tests (`carpaint_draws_normal_blend_always_culled`, `carpaint_leftovers`,
+        `carpaint_leaves_the_maps_alpha_by_its_fresnel`, `carpaint_params_halve_the_rows_fresnel_terms`,
+        `carpaint_leaves_its_own_colorwrite_for_the_rest_of_the_body`) and a local render of the Jetta (detroit_midnight_
+        clear, dynamic layers off: they draw over the car with their own alpha, GU-128) reading 13 on the lower body and 48
+        on the badge, as the save. The parameters also change the paint's colour (pass 1's texgen by EnvScale 0.44, pass
+        3's opacity): detroit / sd / tokyo_garage_street fail against their stored baselines on the 350Z's body (85,374 /
+        85,567 / 85,656 pixels changed, up to 80 / 68 / 111 levels; darker, flatter paint, no change outside the car),
+        atlanta_drive_4s changes 48,618 pixels and passes; not re-stored, the body not compared with a PCSX2 frame yet.)
+      - Traced, not applied: carpaint's left-over ALWAYS also reaches the later pass-0x100 materials that set no alpha test
+        (`aa_trim` / `aa_chrome` would write every texel, `licenseplate` blend every texel with depth; `gs::
+        CARS_AFTER_CARPAINT`, test `carpaint_leftovers`). The port still resolves them over `RenderState::CARS`.
+      - Remaining (2026-12-21): the left-over ALWAYS (above), and a whole-map comparison with PCSX2. The one usable save (rival_icons) gives the map's
         formats, depth scale, intensity alpha and the sky's depth test (above), but the port cannot put its car and
         camera where the save's are, and the garage map (props, 100° camera) and a 350Z's badges need states reached by
         pad input. The sub-step depth differences and the frame alpha's range above 0x80 (GU-128) stay as noted.

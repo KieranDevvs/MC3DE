@@ -230,6 +230,28 @@ pub fn paint_map(job: &PaintJob) -> Vec<u8> {
 /// renderer's +8 / +0xC.
 pub const SPOT: [(f32, f32); 6] = [(2.75, 1.0), (1.375, 1.0), (2.0, 1.0), (1.375, 1.0), (2.0, 0.5), (2.0, 0.2)];
 
+/// The paint-type table's first four floats (0x6BE8E0 +0x00..+0x0C per type, FUN_002CBA38; read from the gu128_onoff
+/// save's EE memory: types 0..3 (0.44, 0.55, 2, 1.35), 4 (0.44, 0, 0.024, 1), 5 (0.44, 0.15, 0.725, 1)).
+pub const CARPAINT_ROWS: [[f32; 4]; 6] = [
+    [0.44, 0.55, 2.0, 1.35],
+    [0.44, 0.55, 2.0, 1.35],
+    [0.44, 0.55, 2.0, 1.35],
+    [0.44, 0.55, 2.0, 1.35],
+    [0.44, 0.0, 0.024, 1.0],
+    [0.44, 0.15, 0.725, 1.0],
+];
+
+/// The carpaint class's parameters (CarPaintEnvScale, FresnelMin, FresnelMax, FresnelScale; VU mem 53) for a paint
+/// type (GU-126). Each frame the car update FUN_002FC880 (0x2FCA74..0x2FCA94) passes the row 0x6BE8E0 + 0x20 · car
+/// config +0x124C (the job's `m_paintType`) to FUN_002F78C8, which writes row[0], row[1] · 0.5, row[2] · 0.5 and row[3] ·
+/// 0.5 into the car's parameter array through the model's slots +0x18..+0x1E, over the registry defaults (0, 0.2, 0.9,
+/// 0.99) that every pack holds. The gu128_onoff save's player Jetta (paint type 1) uploads mem 53 = (0.44, 0.275, 1,
+/// 0.675) with each carpaint batch (UNPACK 0x6C014035), which identifies the four slots. None for a type past the table.
+pub fn carpaint_params(paint_type: i32) -> Option<[f32; 4]> {
+    let r = CARPAINT_ROWS.get(usize::try_from(paint_type).ok()?)?;
+    Some([r[0], r[1] * 0.5, r[2] * 0.5, r[3] * 0.5])
+}
+
 /// One reflected city light in the paint map (FUN_002CDE70): a quad centred at `centre` in the paint camera's
 /// −1..1 space with half size `half`, vertex alpha `alpha` (0x80 = 1).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -306,6 +328,16 @@ pub fn add_lights(map: &mut [u8], job: &PaintJob, spots: &[PaintLight]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn carpaint_params_halve_the_rows_fresnel_terms() {
+        // The gu128_onoff save: the player's Jetta, paint type 1, uploads mem 53 = (0.44, 0.275, 1.0, 0.675).
+        assert_eq!(carpaint_params(1), Some([0.44, 0.275, 1.0, 0.675]));
+        assert_eq!(carpaint_params(4), Some([0.44, 0.0, 0.012, 0.5]));
+        assert_eq!(carpaint_params(5), Some([0.44, 0.075, 0.3625, 0.5]));
+        assert_eq!(carpaint_params(6), None);
+        assert_eq!(carpaint_params(-1), None);
+    }
 
     fn packs() -> Option<VinylPacks> {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/resources/vehicle");

@@ -175,11 +175,21 @@ pass 2 folded over pass 1 when the view drew the map.
   - The reflection coordinates are scaled by `CarPaintEnvScale` (mem 53.x).
   - The clamped term vf5.w = view z × `CarPaintFresnelScale`, clamped to [`FresnelMin`, `FresnelMax`], is a
     **Fresnel factor** stored with each vertex (sq.w 43(vi5)), not fog.
-- **Blend.** The layered shader's state list (shader +0, bytes `id value … FF`, written by FUN_002B1F40 into
-  the state block 0x70000060 + 4·id) is `01 01 03 00 09 07 FF` for carpaint:
-  - block 0x64 = 1;
+- **Blend.** The shader's state list (the pass record at shader +8, its +0: bytes `id value … FF`, written by
+  FUN_002B1F40 into the state block 0x70000060 + 4·id; FUN_003B68D8 → FUN_002B2118 → FUN_002B1F40) is, in every car
+  pack's `carpaint.shadert` instance, `01 01 06 02 03 00 09 0F 04 01 FF` (corrected 2026-12-21, GU-126; the
+  earlier `01 01 03 00 09 07` is `colored_glass`'s and `licenseplate`'s list):
+  - block 0x64 = 1 (lighting dir); depthfunc (0x78) = 2;
   - blend set 0x6C = 0, i.e. ALPHA preset 0 = (Cs − Cd)·As + Cd;
-  - colour mask 0x84 = 7 (RGB written, framebuffer alpha kept).
+  - colour mask 0x84 = 0xF (RGBA: every pass writes its As);
+  - alphafunc 0x70 = 1 (ALWAYS).
+
+  Checked in the gu128_onoff PCSX2 save's DMA list (EE 0x10E4DC..0x111B1C, 14 carpaint uploads `UNPACK` 0x6C0C4300 of
+  the player's Jetta): each follows an A+D packet ALPHA 0x44, TEST 0x50003 (ATE, ALWAYS, ZTST GEQUAL), FRAME 0x80040
+  (FBMSK 0). The class draw FUN_003B6DC8 restores nothing: it only invalidates states 3, 4 and 9 (cache −1, dirty
+  bits 0x218, 0x3B6E58..0x3B6E98), so ALWAYS stays for the car's later pass-0x100 materials that set no alpha test
+  (in the save `masked_chrome`'s pass 1 is sent TEST 0x50003 after the carpaint; not applied to the port's other
+  passes yet, `gs::CARS_AFTER_CARPAINT`, GU-126).
 
   All passes share this state; only TEX0 / TEX1 / CLAMP / MIPTBP1 change.
 - **Lighting (`lighting dir`, traced 2026-12-02).** The object light rig (FUN_00258750, city.md: directions
@@ -198,9 +208,21 @@ pass 2 folded over pass 1 when the view drew the map.
   that byte to 0x70000114, i.e. **state 0x2D** (traced 2026-12-13), for every pass it binds. Every texture's TEX0 is
   MODULATE (customisation.md), so `texcombine` only scales mem 42: modulate2x keeps it, decal / modulate / add /
   window halve it (× 128 / 255).
-- **Parameter values:** every car pack's registry nodes ({next, name, value}, FUN_002B3290) hold the class defaults
-  (EnvScale 0, FresnelMin 0.2, FresnelMax 0.9, FresnelScale 0.99), so pass 1's texgen is the clip-space normal
-  alone, a sphere map.
+- **Parameter values:** every car pack's registry nodes hold the class defaults (EnvScale 0, FresnelMin 0.2,
+  FresnelMax 0.9, FresnelScale 0.99), but each frame the car update FUN_002FC880 (0x2FCA74..0x2FCA94) overwrites them
+  in the car's parameter array: FUN_002F78C8 writes the paint-type table row 0x6BE8E0 + 0x20 · `m_paintType` (car
+  config +0x124C) as (row[0], row[1] · 0.5, row[2] · 0.5, row[3] · 0.5) through the model's slots +0x18..+0x1E
+  (traced 2026-12-21, GU-126). Types 0..3 give (0.44, 0.275, 1, 0.675), 4 (0.44, 0, 0.012, 0.5), 5 (0.44, 0.075,
+  0.3625, 0.5) (customisation.md "Paint-type table"). The gu128_onoff save's Jetta (type 1) uploads mem 53 = (0.44,
+  0.275, 1, 0.675) with every carpaint batch. Port: `paint::carpaint_params`, set with the paint map (main.rs
+  `apply_car_paint`).
+- **Frame alpha** (GU-126): with `colorwrite rgba` and ALWAYS, the frame keeps the last pass's As: pass 3's
+  (At · ⌊128 · F⌋) >> 7, At the map texel's alpha (mem 792.z = 1, mem 42.w = 0x80). The save's Jetta reads 13 where
+  the body faces the view (48 · 35 >> 7: the map's backdrop alpha 48, F = FresnelMin 0.275) and 4..9 where its
+  reflection falls on the map's road (alpha 17..35). Port: `envmap::paint_frame_alpha`, scene.wgsl kind 5 through
+  the alpha-only draw (`Batch::frame_alpha`); a port render of the Jetta (detroit_midnight_clear, dynamic layers off)
+  reads 13 on the lower body and 48 on the badge. Passes 1 / 2 (no map drawn): the texel's alpha (inference: the lit
+  colour's alpha lane is mem 31.w · mem 42.w = 0x80, as in programs 6 / 17).
 - **The two texgen sets, exactly** (0xA5..0xD9, one vertex): clip = M(20..23)·position; n = normal / 128;
   n_c = (x, y, w) of the clip matrix applied to (n, 0) (columns vf1..vf3, `mulax.xyw`), and n_c.z := 1.
   Set 1 (pass 1) = `CarPaintEnvScale` · clip.xy + n_c.xy; set 2 (pass 3) = 0.2 · clip.xy + n_c.xy (I = 0.2).
@@ -466,20 +488,18 @@ their own arguments ((0.65, 0, 0, lift 0.2) and (1, 1, 1, 0.2)). Ported: the exp
 flags bit 14 draws pass 2's colour with As = Ad, normal-blended (`envmap::masked_pass`); flags bit 16 (masked_chrome,
 not the rims' program-17 `more_chrome_wheel`) leaves the rig out.
 
-Pass 1's holes (2026-12-21, GU-126): the template sets no `alphafunc` or `failalpha`, and the draw replays only its
-own states over the car defaults (models.md "Who sets what": NOTEQUAL 0, failalpha 0), so pass 1 runs NOTEQUAL 0 with
-AFAIL KEEP: a texel whose As is 0 writes nothing, and pass 2 (ALPHA 0x54, (Cs − Cd)·Ad + Cd) blends there by the frame
-alpha the earlier draws left. Under the body that is not the paint's: carpaint's class list ends `09 07` (colorwrite
-rgb), so its passes write no alpha, and the value comes from what wrote the frame's alpha before the car (among them
-phase 4's composite FUN_00561F18, whose second sprite writes alpha with colour mask 8 and blend preset 2) and the car's
-earlier materials. The port's frame alpha there is GU-128's interim model; a draw blending by it (tried 2026-12-21)
-put a textured rectangle on the 350Z's rear badge in detroit_garage_street, which no PS2 image confirms, so the port
-keeps Ad = 0 at the holes (the frame colour kept) until that alpha is settled. The gu128_onoff PCSX2 save `x_off`
-(GS frame at page 0x800, 2026-12-21) shows that the alpha under a car's paint is not the background's: the player
-Jetta's body reads flat per-surface values (7, 10, 13 on the trunk and bumper, 17 on the rear glass) over a streaky
-road alpha, and its VW badge writes 48 (the map's intensity alpha) over the whole quad, as pass 2's As predicts. So
-something in the car's draw writes the body's alpha despite carpaint's `09 07`; until that draw is traced the hole
-value stays the interim (GU-126).
+Pass 1's holes (settled 2026-12-21, GU-126): the template sets no `alphafunc` or `failalpha`, so pass 1 runs with the
+alpha test left in the state block. Before any carpaint of the car that is the defaults' NOTEQUAL 0 with AFAIL KEEP
+(models.md "Who sets what"); after one it is carpaint's left-over ALWAYS (FUN_003B6DC8 restores nothing, `gs::
+CARPAINT_STATES`). Every body `masked_chrome` draws after the carpaint: the parts draw FUN_00304278 draws the body's
+sweeps in order and carpaint is bucket 0, `masked_chrome` bucket 1 (models.md "Car draw sweeps"). In the gu128_onoff
+save's DMA list the Jetta's `masked_chrome` pass 1 (FRAME FBMSK 0x00FFFFFF, `colorwrite a`) is sent TEST 0x50003
+(ALWAYS) after its carpaint, then pass 2 ALPHA 0x54 with the map. So pass 1 writes At = 0 at the holes and pass 2
+blends there by Ad = 0: the frame colour is kept, as the port draws it (pass 2's colour by As = pass 1's At), and the
+save's frame alpha shows pass 2's As (48, the map's) over the whole badge quad. The destination-alpha draw tried
+earlier (blending the holes by the alpha under the body) is therefore not the PS2's and stays removed. Not covered:
+a masked template drawn before the car's first carpaint (the wheel models and the +0xD4 parts draw first), whose
+holes would keep the earlier frame alpha; the port takes 0 there too (GU-126).
 
 ## `light_texgen_dc` (program 17): the rims' chrome (traced 2026-12-13, R-13)
 

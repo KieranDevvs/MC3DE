@@ -1146,11 +1146,17 @@ fn shade_layers(in: VertexOut) -> vec4<f32> {
         if (in.rig_ambient.w > 0.0) {
             lit = min(in.rig_color, vec3<f32>(1.0)) * (255.0 / 128.0);
         }
+        // The frame alpha (GU-126): carpaint's list is `colorwrite rgba`, `alphafunc always` (`gs::CARPAINT_STATES`), so
+        // each pass writes its As and the last one drawn stays. Passes 1 / 2 send the lit colour, whose alpha lane is
+        // min(rig.w, 1) × mem 42.w = 0x80 (inference: the rig's w row as programs 6 / 17, mem 31.w = 1): As = the texel's.
+        gs_alpha = base.a;
+        gs_set = true;
         if ((material.flags & 2u) != 0u) {
             // GU-173: the first layer's scale (compiled 1) is lod 1 × the view's factor (FUN_003B6DC8 → FUN_003B5F50).
             let uv = camera.view.x * (material.tint.x * in.clip_xy + in.clip_n.xy) + 0.5;
             let paint = gs_sample(base_tex, uv, in.depth);
             rgb = clamp(paint.rgb * lit, vec3<f32>(0.0), vec3<f32>(1.0));
+            gs_alpha = paint.a;
         }
         // Pass 2 (flags bit 2): the vinyl (`__decal__`) on the model UVs, modulate2x with the lit vertex colour,
         // blended (Cs − Cd)·As + Cd with As = vinyl alpha × vertex alpha.
@@ -1158,6 +1164,7 @@ fn shade_layers(in: VertexOut) -> vec4<f32> {
             let v = gs_sample(layer_tex, in.uv0, in.depth);
             let vinyl = clamp(v.rgb * lit, vec3<f32>(0.0), vec3<f32>(1.0));
             rgb = mix(rgb, vinyl, clamp(v.a * in.color.a, 0.0, 1.0));
+            gs_alpha = v.a;
         }
         // Pass 3 (texture 2, `__envmap__`), when the view drew the map: STQ = the second texgen set 0.2 · clip.xy +
         // n_c.xy (I = 0.2, not divided by w) through the template's texture matrix (scale 1, slide 0.5), colour
@@ -1169,6 +1176,8 @@ fn shade_layers(in: VertexOut) -> vec4<f32> {
             let e = textureSample(env_tex, env_sampler, camera.view.x * (0.2 * in.clip_xy + in.clip_n.xy) + 0.5);
             let reflection = min(e.rgb * (255.0 / 128.0), vec3<f32>(1.0));
             rgb = mix(rgb, reflection, clamp(e.a * in.fresnel, 0.0, 1.0));
+            // Pass 3's As = (At · ⌊128 · F⌋) >> 7 (`envmap::paint_frame_alpha`): the gu128_onoff save's body alpha.
+            gs_alpha = floor(floor(e.a * 128.0 + 0.5) * floor(128.0 * in.fresnel) / 128.0) / 128.0;
         }
     }
     if (material.kind == 1u) {

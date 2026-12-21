@@ -2303,8 +2303,12 @@ fn apply_car_paint(
         scene.textures.push(mc3_assets::TextureData { width: n, height: n, rgba: map.chunks_exact(4).flat_map(|c| [c[0], c[1], c[2], 255]).collect(), mips: Vec::new(), ..Default::default() });
         let t = scene.textures.len() - 1;
         for m in &mut scene.materials {
-            if let mc3_assets::Layer::CarPaint { paint, .. } = &mut m.layer {
+            if let mc3_assets::Layer::CarPaint { paint, params, .. } = &mut m.layer {
                 *paint = Some(t);
+                // GU-126: the car update's paint-type row (FUN_002FC880 → FUN_002F78C8) over the registry defaults.
+                if let Some(p) = mc3_assets::paint::carpaint_params(job.paint_type) {
+                    *params = p;
+                }
             }
             // aa_trim / carpaint_novinyl bind the same map (FUN_003B5C50: `__metalflake__` → DAT_00616220) through
             // texgen (GU-12; carpaint_novinyl's pass 2 lays the environment map over it, `RigPasses::PaintFresnel`).

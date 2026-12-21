@@ -432,6 +432,13 @@ the centred sprite FUN_002CE570 draws (256 / 2 − 2 × inset … 256 − that):
 | 4 | 0.44, 0, 0.024, 1 | 2 | 0.5 | 52 |
 | 5 | 0.44, 0.15, 0.725, 1 | 2 | 0.2 | 0 |
 
+Rows +0x00..+0x0C are the carpaint shader's parameters (traced 2026-12-21, GU-126): each frame the car update
+FUN_002FC880 (0x2FCA74..0x2FCA94) passes row 0x6BE8E0 + 0x20 · `m_paintType` (car config +0x124C) to FUN_002F78C8,
+which writes (row[0], row[1] · 0.5, row[2] · 0.5, row[3] · 0.5) as (CarPaintEnvScale, FresnelMin, FresnelMax,
+FresnelScale) into the car's parameter array over the pack's registry defaults (vu1.md "`carpaint_3pass_dc`"). The
+values above were read from the gu128_onoff save's EE memory; its Jetta (type 1) uploads mem 53 = (0.44, 0.275, 1,
+0.675). Port: `paint::CARPAINT_ROWS`, `paint::carpaint_params`.
+
 The six groups of `paintjoblist.txt`, in file order, are Gloss, Metallic, ColorShift, Pearlescent, Matte and Enamel.
 Whether that order is `m_paintType` is not confirmed.
 

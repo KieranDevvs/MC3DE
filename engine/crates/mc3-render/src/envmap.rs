@@ -180,6 +180,17 @@ pub fn masked_frame_alpha(map_alpha: f32, mem42_w: f32) -> f32 {
     ((at * av) >> 7) as f32 / 128.0
 }
 
+/// The frame alpha carpaint's last pass leaves (GU-126; vu1.md "`carpaint_3pass_dc`"): the class's list is `colorwrite
+/// rgba`, `alphafunc always` (`gs::CARPAINT_STATES`), so pass 3 (the map) writes As = (At · Av) >> 7 with At the map
+/// texel's alpha and Av = ftoi0(F · mem 792.z · mem 42.w), F = clamp((n_c.w + 1) · FresnelScale, FresnelMin,
+/// FresnelMax) from `params` (EnvScale, FresnelMin, FresnelMax, FresnelScale), mem 792.z = 1 (FUN_002FD2E8) and mem
+/// 42.w = 0x80 (FUN_003B68D8's basecolor 0x80FFFFFF). In 0x80 = 1 units; scene.wgsl kind 5 computes the same.
+pub fn paint_frame_alpha(map_alpha: f32, n_c_w: f32, params: [f32; 4]) -> f32 {
+    let at = (map_alpha * 128.0).round() as u32;
+    let av = (128.0 * ((n_c_w + 1.0) * params[3]).max(params[1]).min(params[2])).floor() as u32;
+    ((at * av) >> 7) as f32 / 128.0
+}
+
 /// The frame alpha `default_shiny(_rim)` (`no_alpha` false) and `_no_alpha` leave (GU-128): pass 2 is `colorwrite
 /// rgba`, `alphafunc always`, its alpha the map's × ftoi0(F · mem 42.w) with F = clamp(n_c.w + 1, 0.2, 0.8) (mem 53 =
 /// [`SHINY_MEM53`]) and mem 42.w = 64 (basecolor alpha 127 → (127 + 1) >> 1) or 128 (255).
@@ -506,6 +517,21 @@ mod tests {
         assert_eq!(sprocket_alpha(0, 127.0), 0.0);
         // A 0x80 vertex byte would halve it: 128 · I · 128 = 64.25 → 64.
         assert_eq!(sprocket_alpha_byte(128), 64.0);
+    }
+
+    #[test]
+    fn carpaint_leaves_the_maps_alpha_by_its_fresnel() {
+        // The gu128_onoff save (the player's vp_jetta_03, mem 53 = (0.44, 0.275, 1.0, 0.675)): where the body faces the
+        // view F = FresnelMin, ⌊128 · 0.275⌋ = 35, and the map's backdrop alpha 48 gives (48 · 35) >> 7 = 13, the
+        // lower body's frame alpha; over the map's road (alpha 18 / 26 / 33) 4 / 7 / 9, the trunk's bands.
+        let jetta = [0.44, 0.275, 1.0, 0.675];
+        assert_eq!(paint_frame_alpha(48.0 / 128.0, -1.0, jetta), 13.0 / 128.0);
+        assert_eq!(paint_frame_alpha(18.0 / 128.0, -1.0, jetta), 4.0 / 128.0);
+        assert_eq!(paint_frame_alpha(26.0 / 128.0, -1.0, jetta), 7.0 / 128.0);
+        assert_eq!(paint_frame_alpha(33.0 / 128.0, -1.0, jetta), 9.0 / 128.0);
+        // Turned away, F grows to FresnelMax: the map's alpha whole.
+        assert_eq!(paint_frame_alpha(48.0 / 128.0, 1.0, jetta), 48.0 / 128.0);
+        assert_eq!(paint_frame_alpha(1.0, 0.0, [0.0, 0.2, 0.9, 0.99]), 115.0 / 128.0);
     }
 
     #[test]

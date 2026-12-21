@@ -98,7 +98,8 @@ failalpha 0, smoothshade 1. The scene loop FUN_0024A810 copies it in before the 
 FUN_002B3B30 for templated shaders, the shader classes' FUN_002B2158 / FUN_002B2418 for named ones such as
 `ambient_body` FUN_003B8D00) saves the states of its template's mask (template +8, or the record's +0x2C), replays each
 pass's stream and draws, then restores exactly those states: a material draws with the renderer's state plus its own
-and leaves nothing behind (carpaint's FUN_003B6DC8 is the exception: it only marks states 3, 4 and 9 for resend).
+and leaves nothing behind (carpaint's FUN_003B6DC8 is the exception: it only marks states 3, 4 and 9 for resend, so
+its list's alphafunc ALWAYS stays for the car's later pass-0x100 materials; GU-126).
 
 - **Traffic** (`<city>_traffic.pck` root +0x120 → the renderer: mask 0x34, slot 5, vtable 0x624DA8; begin FUN_00222860,
   draw FUN_0024A668 → FUN_0022AEC8 per car): the cars are posed and drawn in pass 0x20, where the begin sets lighting,
@@ -137,10 +138,12 @@ write Cs. The exporter writes each single-pass template's first-pass stream as t
   its template's compiled stream; the exporter writes it per material (`Model.MaterialStates`, the material's
   `extras.mc3.states`, ids 0, 3, 4, 5, 7, 9, 11, 12) when every instance behind the material key has the same list
   and a single-pass template, and the engine resolves it over `RenderState::CARS` (the defaults
-  with the sweeps' cull back, "Car draw sweeps"; `Scene::resolve_material_states`). Carpaint (R-11) replays its class list `01 01 03 00 09 07` (lighting dir, blend set 0,
-  colorwrite rgb; `gs::CARPAINT_STATES`, the carpaint materials' states: normal blend, NOTEQUAL 0, z write, culled →
-  `Pass::TypeBlend`) without restoring them; over the defaults that changes no resolved pass (blend set 0 is the
-  defaults', frame alpha is not drawn), so the materials after it resolve the same (`carpaint_leftovers_change_no_pass`).
+  with the sweeps' cull back, "Car draw sweeps"; `Scene::resolve_material_states`). Carpaint (R-11) replays its instance list `01 01 06 02 03 00 09 0F 04 01` (lighting dir,
+  depthfunc 2, blend set 0, colorwrite rgba, alphafunc always; corrected 2026-12-21, GU-126: the earlier `01 01 03 00
+  09 07` is `colored_glass`'s / `licenseplate`'s; `gs::CARPAINT_STATES` → `Pass::TypeBlendAlways`, culled) without
+  restoring them: over the defaults only the alpha test changes (`gs::CARS_AFTER_CARPAINT`), which would turn
+  `aa_trim` / `aa_chrome` (NOTEQUAL 0 from the defaults) into Cs writes of every texel and `licenseplate` into a blend
+  of every texel with depth when drawn after a carpaint (`carpaint_leftovers`); not applied to those passes yet (GU-126).
   The 350Z: `lit_textured` (normal, GEQUAL 32 → AREF 16, failalpha rgbaonly) blends with depth where As ≥ 16 / 128
   and without elsewhere; `aa_trim` / `aa_chrome` (alphablend 0 over NOTEQUAL 0) write Cs and drop As = 0;
   `black_matte`, `chrome`, `carbon_fiber` (`ps2blend 0 0 As Cs`, ALWAYS) write Cs; `car_window`, `car_decal`,

@@ -42,11 +42,13 @@ const LESS: u8 = 2;
 const GREATER: u8 = 6;
 const NOTEQUAL: u8 = 7;
 
-/// The carpaint class's state list (shader +0, `01 01 03 00 09 07 FF`, replayed by its draw FUN_003B6DC8 through
-/// FUN_002B1F40 for all three passes, vu1.md "Blend"): lighting dir, blend set 0, colorwrite rgb. The template's own
-/// `colorwrite rgba` / `alphafunc always` / `depthfunc closerequal` lines are not in it, so the passes draw with the
-/// sweep's states (`RenderState::CARS`) plus these: normal blend, alpha test NOTEQUAL 0, z write, back faces culled.
-pub const CARPAINT_STATES: [(u8, u32); 3] = [(1, 1), (3, 0), (9, 7)];
+/// The carpaint instances' state list (the shader object's pass record +8 → +0, replayed by its draw FUN_003B6DC8 through
+/// FUN_003B68D8 → FUN_002B2118 → FUN_002B1F40, vu1.md "Blend"; corrected 2026-12-21, GU-126): every car pack's
+/// `carpaint.shadert` instance holds `01 01 06 02 03 00 09 0F 04 01 FF`: lighting dir, depthfunc 2, blend set 0,
+/// colorwrite rgba, alphafunc always. (`01 01 03 00 09 07` is `colored_glass`'s / `licenseplate`'s.) The gu128_onoff
+/// PCSX2 save's DMA list shows it: the Jetta's 14 carpaint uploads (`UNPACK` 0x6C0C4300) follow ALPHA 0x44, TEST
+/// 0x50003, FRAME 0x80040 (FBMSK 0). So the passes blend normally under ALWAYS and write As (the last pass's).
+pub const CARPAINT_STATES: [(u8, u32); 5] = [(1, 1), (6, 2), (3, 0), (9, 0xF), (4, 1)];
 
 impl RenderState {
     /// The defaults table 0x615D10 (FUN_002A4EF0): cull 0, blend set 0 (normal), alphafunc 7 (NOTEQUAL) with
@@ -65,12 +67,13 @@ impl RenderState {
     /// lighting.
     pub const CARS: RenderState = RenderState { cull: 2, zwrite: true, alphablend: true, ..RenderState::DEFAULTS };
 
-    /// A car material drawn after the car's carpaint: carpaint's draw (FUN_003B6DC8) replays its list `01 01 03 00
-    /// 09 07` (lighting dir, blend set 0, colorwrite rgb) and restores nothing, so those carry over to the materials
-    /// after it. Blend set 0 is the defaults', so every pass resolves as over `CARS`
-    /// (`carpaint_leftovers_change_no_pass`); the left-over `colorwrite rgb` is the renderer's (`Batch::rgb_only`:
-    /// those draws keep the frame alpha).
-    pub const CARS_AFTER_CARPAINT: RenderState = RenderState { blend: 0, colorwrite: 7, ..RenderState::CARS };
+    /// The states carpaint's draw leaves for the car materials after it: FUN_003B6DC8 replays its list (lighting dir,
+    /// depthfunc 2, blend set 0, colorwrite rgba, alphafunc always) and restores nothing; it only marks states 3, 4 and
+    /// 9 for resend (0x3B6E58..0x3B6E98: their cached values set to −1, dirty bits 0x218). Blend set 0, depthfunc 2
+    /// and colorwrite 0xF are the defaults', so the frame alpha write is unchanged; the alpha test is not: ATST ALWAYS
+    /// stays for the rest of the car's pass 0x100 (the gu128_onoff save: `masked_chrome`'s pass 1 after the Jetta's
+    /// carpaint is sent TEST 0x50003). Not applied to the passes yet (`carpaint_leftovers`; GU-126).
+    pub const CARS_AFTER_CARPAINT: RenderState = RenderState { blend: 0, atst: ALWAYS, colorwrite: 0xF, ..RenderState::CARS };
 
     /// The trains (slot 6, FUN_0022FF80, pass mask 0x20): the loop's defaults; the begin FUN_0022FFD8 and the car
     /// draw FUN_00213DD0 set only the lighting.
@@ -285,18 +288,23 @@ mod tests {
     }
 
     #[test]
-    fn carpaint_draws_normal_blend_culled() {
+    fn carpaint_draws_normal_blend_always_culled() {
         let s = RenderState::CARS.with(&CARPAINT_STATES);
         assert_eq!(s, RenderState::CARS_AFTER_CARPAINT);
-        assert!(s.normal_blend() && s.zwrite && s.atst == NOTEQUAL && s.gs_aref() == 0);
-        assert_eq!(s.pass_and_cull(), (Some(Pass::TypeBlend), true));
+        assert!(s.normal_blend() && s.zwrite && s.atst == ALWAYS && s.colorwrite == 0xF);
+        assert_eq!(s.pass_and_cull(), (Some(Pass::TypeBlendAlways), true));
     }
 
     #[test]
-    fn carpaint_leftovers_change_no_pass() {
-        for s in [LIT_TEXTURED, BLACK_MATTE, AA_TRIM, AA_CHROME, CAR_WINDOW, LICENSEPLATE, EMISSIVE_HEADLIGHT, &[][..]] {
+    fn carpaint_leftovers() {
+        // Materials with an alpha test of their own resolve as over `CARS`.
+        for s in [LIT_TEXTURED, BLACK_MATTE, CAR_WINDOW, EMISSIVE_HEADLIGHT] {
             assert_eq!(RenderState::CARS.with(s).pass_and_cull(), RenderState::CARS_AFTER_CARPAINT.with(s).pass_and_cull());
         }
+        // Those that keep the defaults' NOTEQUAL 0 take the left-over ALWAYS after a carpaint (GU-126, not applied):
+        // `aa_trim` / `aa_chrome` would write every texel, `licenseplate` blend its As = 0 texels with depth.
+        assert_eq!(RenderState::CARS_AFTER_CARPAINT.with(AA_TRIM).pass_and_cull(), (Some(Pass::TypeOpaque), true));
+        assert_eq!(RenderState::CARS_AFTER_CARPAINT.with(LICENSEPLATE).pass_and_cull(), (Some(Pass::TypeBlendAlways), true));
     }
 
     #[test]

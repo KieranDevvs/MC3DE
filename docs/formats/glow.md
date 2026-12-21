@@ -185,11 +185,11 @@ does not apply to alpha. Mask 0xF = RGBA (the defaults table), 7 = RGB only (alp
   materials' colour masks (the car templates: 40 non-city templates `colorwrite rgba`, 35 `rgb`, 8 `a`, 26 the
   default). The port models the `rgb` mask on the non-city models' passes (cars, traffic, props drawn by their
   `.type` states; `Batch::rgb_only`, 2026-12-20): a material's own `colorwrite` (state 9) applies to its draw alone,
-  since the material draw restores its states (models.md "Who sets what"), except carpaint's FUN_003B6DC8, which
-  leaves `colorwrite rgb` behind for the rest of the car's pass 0x100 (`gs::CARS_AFTER_CARPAINT`); the car draw
-  FUN_002FD4A8 copies the defaults back per car and pass, so the glass sweeps (pass 0x400) start at `rgba`. Those
-  draws keep the frame alpha under them, so the number plates (`colorwrite rgb`), the carpaint and the lights drawn
-  after it no longer feed the glow. The city's class-2 template 6 `doublesided` (both
+  since the material draw restores its states (models.md "Who sets what"). Carpaint's FUN_003B6DC8 restores nothing,
+  but its list is `colorwrite rgba` (corrected 2026-12-21, GU-126: `01 01 06 02 03 00 09 0F 04 01`, vu1.md "Blend"),
+  the defaults' mask, so it leaves the mask as it was; the car draw FUN_002FD4A8 copies the defaults back per car
+  and pass. The number plates (`colorwrite rgb`) keep the frame alpha under them; the carpaint writes its own (below).
+  The city's class-2 template 6 `doublesided` (both
   passes `colorwrite rgb`; templates 5 `hdr_object` and 7 `double_sided_hdr_object` are `rgba`) is exported with its
   state 9 = 7 and keeps the frame alpha the same way (2026-12-21), as does `city_specular` (both PS2 passes
   `colorwrite rgb`; one material each in Atlanta, Detroit and San Diego, drawn in the decal slot).
@@ -229,12 +229,16 @@ does not apply to alpha. Mask 0xF = RGBA (the defaults table), 7 = RGB only (alp
     ⌊mem 42.w · F⌋ / 128, mem 42.w 64 (basecolor alpha 127) or 128, F = clamp(n_c.w + 1, 0.2, 0.8). All take the
     alpha-only draw whatever their pass's test (`envmap::masked_frame_alpha` / `shiny_frame_alpha`, scene.wgsl);
     not the own-texture `Shiny` (the pumpkin head) or the rider classes.
+  - Carpaint (program 13, `colorwrite rgba`, ALWAYS; GU-126, vu1.md "`carpaint_3pass_dc`"): pass 3's As = (At ·
+    ⌊128 · F⌋) >> 7 where the view drew the map (`envmap::paint_frame_alpha`), else the paint map's / vinyl's texel
+    alpha, through the alpha-only draw; F with the paint type's parameters (`paint::carpaint_params`).
   - Checked against PCSX2 (the gu128_onoff save `x_off`, a midnight race, software renderer, GS frame at page 0x800,
-    read 2026-12-21): the player
-    Jetta's badge writes 48 over its whole quad, transparent texels included: the map's intensity alpha, as above.
-    The Jetta's paint, though, is not transparent to the frame alpha: its body reads flat per-surface values (7, 10,
-    13 on the trunk and bumper, 17 on the rear glass) unlike the streaky road behind it. Which draw writes them is
-    not traced (carpaint's state list ends `09 07`, colour mask 7); GU-126.
+    read 2026-12-21): the player Jetta's badge writes 48 over its whole quad, transparent texels included: the map's
+    intensity alpha, as above. Its body reads flat per-surface values (13 on the lower body and bumper, 9 / 7 / 5
+    bands on the trunk, 17 on the rear glass) over the streaky road alpha: carpaint's pass 3 (13 = 48 · 35 >> 7, the
+    map's backdrop alpha by FresnelMin 0.275 · 128), whose writer the save's DMA list confirms (each carpaint upload
+    follows FRAME 0x80040, FBMSK 0). The port, rendering the Jetta in detroit_midnight_clear with the dynamic layers
+    off (they draw over the car with their own alpha, below), reads 13 on the lower body and 48 on the badge.
 
   Not modelled yet: the folded passes of `car_window` / the emissive lights under an alpha test other than always,
   the blended `opaque` parts (their blend pass writes 1), the riders' folds, AFAIL FB_ONLY's alpha write on the
