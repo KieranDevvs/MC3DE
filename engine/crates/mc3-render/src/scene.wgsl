@@ -465,6 +465,10 @@ fn fs_frame_alpha(in: VertexOut) -> @location(0) vec4<f32> {
 // texture's As (alphablend off, the slot's colour mask 0xF) and pass 2 is `colorwrite rgb`; `city_road` pass 2 (the
 // detail grain, no colorwrite of its own) writes the grain's As. Other kinds: the shaded alpha.
 fn frame_alpha(in: VertexOut, a: f32) -> f32 {
+    // ped.shadert. Rider materials (bit 27) use bit 31 for a specular texture instead.
+    if ((material.flags & 0x88000000u) == 0x80000000u) {
+        return 0.0;
+    }
     if (material.kind == 1u) {
         return clamp(gs_sample(base_tex, in.uv0, in.depth).a * in.color.a, 0.0, 1.0);
     }
@@ -1061,15 +1065,10 @@ fn shade_layers(in: VertexOut) -> vec4<f32> {
         }
         // Pass 2 is `colorwrite rgba`, `alphafunc always` in both templates: the frame keeps its As = the map's alpha
         // × ftoi0(F · mem 42.w) / 128, mem 42.w 64 (basecolor alpha 127) or 128 (255) (GU-128,
-        // `envmap::shiny_frame_alpha`). Not for the own-texture variant (bit 1), whose template is not traced here.
-        if (!shiny_own) {
-            var w = 64.0;
-            if ((material.flags & 1048576u) != 0u) {
-                w = 128.0;
-            }
-            gs_alpha = clamp(e.a * floor(w * fresnel) / 128.0, 0.0, 1.0);
-            gs_set = true;
-        }
+        // `envmap::shiny_frame_alpha`). The pumpkin head binds %1 directly, with the same pass state.
+        let w = select(64.0, 128.0, (material.flags & 1048576u) != 0u);
+        gs_alpha = clamp(e.a * floor(w * fresnel) / 128.0, 0.0, 1.0);
+        gs_set = true;
     }
     // `carpaint_novinyl`'s pass 2 (flags bit 23, GU-12), when the view drew the map: program 7's texgen at pass 1's
     // (texgen), the map × 255 / 128 laid over by its alpha × ⌊128 · F⌋ / 128, F = clamp((n_c.w + 1) · 0.99, 0.2, 0.9)

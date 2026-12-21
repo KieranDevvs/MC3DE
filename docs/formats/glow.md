@@ -228,7 +228,9 @@ does not apply to alpha. Mask 0xF = RGBA (the defaults table), 7 = RGB only (alp
     `default_shiny(_rim)` / `_no_alpha` pass 2 (`colorwrite rgba`, `alphafunc always`): the map's alpha ×
     ⌊mem 42.w · F⌋ / 128, mem 42.w 64 (basecolor alpha 127) or 128, F = clamp(n_c.w + 1, 0.2, 0.8). All take the
     alpha-only draw whatever their pass's test (`envmap::masked_frame_alpha` / `shiny_frame_alpha`, scene.wgsl);
-    not the own-texture `Shiny` (the pumpkin head) or the rider classes.
+    this includes the pumpkin's `default_shiny`, whose %1 is `fx_rider_vinyl_dot` even without the map.
+  - The 608 materials in the local pedestrian export all name `ped.shadert`. Its PS2 pass overwrites
+    RGBA unconditionally with basecolor alpha zero, so the opaque draw clears alpha even on opaque texels.
   - Carpaint (program 13, `colorwrite rgba`, ALWAYS; GU-126, vu1.md "`carpaint_3pass_dc`"): pass 3's As = (At ·
     ⌊128 · F⌋) >> 7 where the view drew the map (`envmap::paint_frame_alpha`), else the paint map's / vinyl's texel
     alpha, through the alpha-only draw; F with the paint type's parameters (`paint::carpaint_params`).
@@ -249,7 +251,7 @@ does not apply to alpha. Mask 0xF = RGBA (the defaults table), 7 = RGB only (alp
 
   Not modelled yet: the folded passes of `car_window` / the emissive lights under an alpha test other than always,
   the blended `opaque` parts (their blend pass writes 1), the riders' folds, AFAIL FB_ONLY's alpha write on the
-  `.type` passes, and pedestrians and particles (their materials' masks).
+  `.type` passes, and particles (their materials' masks).
 
 ## Phase 4: the reflection target and its alpha sprite (traced 2026-12-13)
 

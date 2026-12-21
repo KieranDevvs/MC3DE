@@ -445,7 +445,7 @@ fn frame_alpha(material: &mc3_assets::Material, pass: Pass, rgb_only: bool) -> b
     }
     let always = matches!(pass, Pass::TypeBlendAlways | Pass::TypeBlendAlwaysNoZ);
     match extra {
-        R::GlassMap | R::Masked { .. } | R::Shiny { texture: None, .. } => true,
+        R::GlassMap | R::Masked { .. } | R::Shiny { .. } => true,
         R::Window { .. } | R::Emissive => always && !rgb_only,
         _ => false,
     }
@@ -780,7 +780,9 @@ impl ModelBuilder {
                 // no vertex colour; tint = its mem 42 before the instance colour.
                 let vu15 = m.vu15.filter(|_| kind == 0 && matches!(m.layer, Layer::None | Layer::BaseColor));
                 let tint = vu15.unwrap_or(tint);
-                let flags = base.is_some() as u32 | paint_flags | (m.tex_matrix.is_some() as u32) << 4 | instance_flags | (vu15.is_some() as u32) << 2;
+                let flags = base.is_some() as u32 | paint_flags | (m.tex_matrix.is_some() as u32) << 4 | instance_flags | (vu15.is_some() as u32) << 2
+                    // Bit 31 outside the rider layout: ped.shadert's opaque overwrite has basecolor alpha zero.
+                    | (u32::from(m.name == "ped.shadert") << 31);
                 let (scale, uv_scroll, pad) = match m.tex_matrix {
                     Some([su, sv, fu, fv, ou, ov]) => ([su, sv], [fu, fv], [ou, ov, 0.0, 0.0]),
                     None => (scale, m.uv_scroll, [0.0; 4]),
@@ -4444,7 +4446,7 @@ mod mip_tests {
         assert!(super::frame_alpha(&m(masked(true), false), Pass::TypeBlend, true));
         let shiny = |texture| m(RigPasses::Shiny { no_alpha: false, specular: false, texture }, false);
         assert!(super::frame_alpha(&shiny(None), Pass::TypeBlendGequal, false));
-        assert!(!super::frame_alpha(&shiny(Some(0)), Pass::TypeBlendGequal, false));
+        assert!(super::frame_alpha(&shiny(Some(0)), Pass::TypeBlendGequal, false));
         // `colored_glass`: pass 2's own `colorwrite rgba` and test, whatever pass 1's mask.
         assert!(super::frame_alpha(&m(RigPasses::GlassMap, false), Pass::TypeBlend, true));
         assert!(!super::frame_alpha(&m(RigPasses::None, false), Pass::TypeBlendAlways, false));

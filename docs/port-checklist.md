@@ -2374,8 +2374,9 @@ values below are interim placeholders that keep the engine runnable; each must b
         Interims left: the alpha draw of `car_window` / the emissive lights is taken only under an always-passing
         pass (a folded pass under another test, e.g. `TypeBlend`, keeps the folded alpha);
         the water's depth is the colour draw's (pass 1 writes z where its As ≠ 0); the blended `opaque` parts (Pass
-        Default) still write 1; the riders' folds and the own-texture `Shiny` (pumpkin head), pedestrians and particles beyond the above write the port's
-        alpha; debris preserves alpha and trains write the last passing As (glow.md). With the view's map not drawn the folded passes keep pass 1's (the port leaves pass 2 out); the PS2's
+        Default) still write 1; the riders' folds and particles beyond the above write the port's alpha.
+        Debris preserves alpha, trains write the last passing As, ped.shadert clears alpha and the pumpkin head
+        takes its own texture's shiny pass (glow.md). With the view's map not drawn the folded passes keep pass 1's (the port leaves pass 2 out); the PS2's
         alpha above 0x80 is clamped at 0x80 (the frame is 8-bit unorm with 1.0 = 0x80).
       - A scene that is not 512 × 448 (any but the PS2 look) is copied as the PS2 frame would be: each PS2 pixel is
         the mean of the scene pixels it covers, and the composite maps the scene's pixel centres onto the PS2 frame's.
@@ -2583,7 +2584,8 @@ values below are interim placeholders that keep the engine runnable; each must b
         `CAMERA`, `ENTITYANIM`, `ENTITYPOS`, `SETVISIBILITY`, `MODIFYSCENE`, `ENDSCENE`, …), called by FUN_00315138, vt+0xC
         of the `ENDSCENE` event (factory FUN_005BEBF8, vtable 0x628420), which sets the event's +4 and calls its owner's
         vt+0x14. So at a scene's `ENDSCENE` each actor (+0x10 list, count +0x14) gets FUN_0045FA50(actor, 0) and
-        FUN_0045FD20(actor, 4, 0); what state 4 draws was not traced, and the engine still hides the actors at the end.
+        FUN_0045FD20(actor, 4, 0); slot 4 starts idle immediately at rate 1 (peds.md). The engine still hides
+        actors at the end. The lifetime of a released pool entry remains unverified.
         The cutscene actors (ported 2026-12-13): a `cast.ian`
         actor is a pedestrian instance; its `rider.ppf` body's colour scale is each template's first-pass mem 42
         (`cutscene::first_pass_lit_scale`), a pass without `basecolor` taken at 255 (the state the pass inherits is

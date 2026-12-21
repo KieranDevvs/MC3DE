@@ -238,8 +238,14 @@ Thus the re-placed cast uses the pedestrian draw site, including starters.
 
 Ported: `Ped::slice` (+0x19A, set per update), `Ped::relight` (bit 3, set at spawn), `Ped::rig` and `Ped::light`
 (`rig_due`), the point `peds::rig_point`; main.rs `sync` runs the frustum and occluder tests with this frame's
-camera and occluders (now built before the pedestrians) and draws the cutscene actors under `Rig::RESET`.
-FUN_0026C8E0's hand-over is not ported (the engine hides the actors when the scene ends; its caller is not traced).
+camera and occluders (now built before the pedestrians) and refreshes the placed cast's rig as above.
+At ENDSCENE the listener FUN_0026C8E0 calls FUN_0045FA50(actor, 0), then FUN_0045FD20(actor, 4, 0)
+(0x26C934..50). The 4 is a clip index, idle in the walker groups. Both rates are 1 (0x45FD78..88).
+FUN_00462C30 looks up that slot on the type's group. A different clip starts immediately, since the last
+argument is zero (FUN_00463420 calls FUN_004633B0, resetting time and clearing the pending clip).
+An already active idle keeps its phase and drops the pending clip (0x45FDC0..C4).
+The port still hides the cast at scene end. The listener does not establish how long a released actor
+survives in the pedestrian pool or which of those idle frames reach the screen.
 
 ### Walking (traced 2026-12-13, X-11)
 
