@@ -1855,9 +1855,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       - The GS's bilinear weights (4-bit fractions) and its per-step byte rounding are approximated in float with
         the result floored to a byte at each step (the sun's chain likewise).
       - Draw order around the glow: the glow lists, sparks, particle fog and the race's vt+0xA8 draw (the pickups)
-        are traced to the view draw after 0x511C18 and drawn after it; the tyre particles, traffic glass and body bits
-        (drawn through FUN_001F5470 / FUN_001F1A58, whose callers were not followed) are drawn before it with the
-        scene loop's renderers.
+        are traced to the view draw after 0x511C18 and drawn after it; (resolved 2026-12-21) the tyre smoke, traffic glass,
+        window glass and body bits are particle-library emitters (FUN_001D9980; emitter vtable 0x624428, draw vt+0x0C
+        FUN_001F5470), drawn by the library draw FUN_001D9558 at 0x511C74, after the glow, as the port's layers now
+        are; the debris strips (FUN_001F1A58) are drawn by the renderer FUN_001CEED0 (vtable 0x623F4C, its only
+        caller 0x1CFD28) in the scene loop's pass 8, before the glow, as the port's `debris_layer` is.
       - The sun (since 2026-12-13, glow.md "Sun", `mc3_render::sun`): the immediate renderer's alpha test state its
         draws inherit is not traced (ATE / ATST / AREF / AFAIL as the draws before 0x511D48 leave them; FUN_001D0878,
         run by FUN_001D0420 at 0x511D08, turns ATE on without restoring it, with ATST as the last FUN_0052EEC0 left
