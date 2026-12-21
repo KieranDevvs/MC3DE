@@ -1921,6 +1921,11 @@ values below are interim placeholders that keep the engine runnable; each must b
         branch is never selected"), so `chrome headlight` stays at lift 0 as in the game.
       - `aa_chrome`'s draw also switches an anti-aliasing state when DAT_00618980 (FUN_002AD160(1, 1, 0, 0),
         FUN_0052FA68(DAT_00618984)); not modelled.
+        Traced 2026-12-21: FUN_002AD160(a, b, c, d) stores a<<4 | b<<7 | c<<8 | d<<9 in DAT_00615E20, which the state
+        flush FUN_002AD1D8 (0x2AD468) ors with IIP<<3, FGE<<5 and ABE<<6: the GS PRMODE bits TME, AA1, FST and CTXT. So
+        (1, 1, 0, 0) is texturing with AA1 (GS edge anti-aliasing) on; (1, 0, 0, 0) after the draw turns it off.
+        Callers: 0x3BB620, 0x3BBB88 and FUN_003BDFF0 (`more_chrome_wheel_hi_lod_aa`), plus 0x2AE670. Still open: what
+        PCSX2, the reference, draws for AA1 on triangles.
       - The rims' chrome (`more_chrome_wheel_hi_lod`, program 17): traced and drawn since 2026-12-13 (vu1.md
         "`light_texgen_dc`"); its interims are GU-127.
       - `car_window`'s second pass (vu1.md "`specular2_dc`", drawn since 2026-12-13): its vertex alpha ⌊255 · F⌋ is
