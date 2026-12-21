@@ -141,6 +141,12 @@ public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnly
     /// <summary>Material keys drawn by the `ambient_body` shader class (0x2E), whose base colour is the instance's
     /// `ambientBodyColor` parameters (the traffic cars' paint and fade); exported as `extras.mc3.kind` = basecolor.</summary>
     public IReadOnlySet<string> BaseColor { get; init; } = new HashSet<string>();
+    /// <summary>`.type` models: material keys whose template's first pass runs VU program 15 (`cpv_distort_vtx_dc`:
+    /// the traffic's `ambient_body`, `ambient_emissive_brakelight` and `lit_textured_damage_noHDR`), which reads no
+    /// vertex colour: its colour is ftoi0(min(rig, 1) × mem 42) and its alpha ftoi0(mem 42.w) (vu1.md program 15).
+    /// Value: mem 42 in PS2 units (1 = 0x80) as the template's first pass makes it (<see cref="Program15Scale"/>), which
+    /// the engine multiplies by the instance colour. Exported as `extras.mc3.vu15` (GU-125).</summary>
+    public IReadOnlyDictionary<string, Vector4> Program15 { get; init; } = new Dictionary<string, Vector4>();
     /// <summary>Cars: the wheel rims' chrome keys (`rim.ppf`'s `more_chrome_wheel_hi_lod` / `_aa` through VU program 17,
     /// `more_chrome_wheel`'s pass 2), whose colour and ambient lift are the car's `rim_chrome_color_r..a`: the car update
     /// FUN_002FC880 writes the carcfg's `RimChromecolor` (car +0x1310) there every frame (FUN_002F7D10), so the engine
@@ -303,6 +309,7 @@ public sealed class ModelLoader
         var parts = new List<ModelPart>();
         if (level is null) return new Model(typePath, type, lod, parts, ["No LOD level with meshes."]);
         var baseColor = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var program15 = new Dictionary<string, Vector4>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var part in level.Parts)
         {
@@ -333,6 +340,22 @@ public sealed class ModelLoader
                 textures[k] = key;
                 baseColor.Add(key);
             }
+            // VU program 15 (`ps2microcode cpv_distort_vtx_dc`) reads no vertex colour (GU-125): such materials get their
+            // own key (`#vu15`, aliasing the texture, unless already `ambient_body`'s) so a texture shared with another
+            // template (the shells' `va_*_share` under `emissive_headlight`) keeps that template's vertex colour.
+            for (int k = 0; k < mesh.Materials.Count; k++)
+            {
+                int si = mesh.Materials[k].ShaderIndex;
+                if (si >= type.Shaders.Count || textures[k] is not { } tex) continue;
+                string template = Path.GetFileNameWithoutExtension(type.Shaders[si].Shader);
+                var first = TemplateFirstPass(template);
+                if (first.Program != "cpv_distort_vtx_dc" || TemplateStatesOf(template) is { MultiPass: true }) continue;
+                bool body = baseColor.Contains(tex);
+                string key = body ? tex : tex + "#vu15";
+                if (!body && !_slotTextures.ContainsKey(key) && LoadTexture(tex) is { } t) _slotTextures[key] = t;
+                textures[k] = key;
+                program15[key] = Program15Scale(first, body);
+            }
             // Materials whose template draws opaquely (TemplateStates.IsOpaque) get their own Opaque part; the rest
             // keep the default pass, split by their template's first-pass render states (exported as
             // `extras.mc3.states`, which the engine resolves over the drawing renderer's state, R-08).
@@ -361,7 +384,21 @@ public sealed class ModelLoader
                 if (name.Length >= 2 && name[^2] == '_' && char.IsLetter(name[^1])) glows[tag + name[^2..]] = m;
             }
         }
-        return new Model(typePath, type, level.Name, parts, warnings) { Exhausts = glows, BaseColor = baseColor };
+        return new Model(typePath, type, level.Name, parts, warnings) { Exhausts = glows, BaseColor = baseColor, Program15 = program15 };
+    }
+
+    /// <summary>GU-125: mem 42 of a program-15 `.type` pass in PS2 units (1 = 0x80), before the instance colour: the
+    /// state replay FUN_002AD1D8 makes it basecolor × the instance colour (a neutral 0x80FFFFFF side takes the other as
+    /// is), rgb × 1 under `texcombine modulate2x`, else × 128 / 255, alpha (a + 1) >> 1 (vu1.md "Lighting"). A template
+    /// without a `basecolor` line keeps the renderer's: the traffic begin's 0x00FFFFFF until the first car's body,
+    /// 0x80FFFFFF after it (models.md "Material render states"), i.e. 255 / alpha 255 here, the window aside (GU-125).
+    /// `ambient_body`'s class (FUN_003B8BD8) writes the base colour from the instance's paint, which the engine carries
+    /// as the instance colour in units of 0x80: its scale is the texcombine factor alone, with alpha 1.</summary>
+    public static Vector4 Program15Scale((string? Program, string TexCombine, int R, int G, int B, int A) pass, bool ambientBody)
+    {
+        float k = pass.TexCombine == "modulate2x" ? 1f : 128f / 255f;
+        if (ambientBody) return new Vector4(k, k, k, 1f);
+        return new Vector4(pass.R * k / 128f, pass.G * k / 128f, pass.B * k / 128f, ((pass.A + 1) >> 1) / 128f);
     }
 
     private readonly Dictionary<string, TemplateStates?> _templateStates = new(StringComparer.OrdinalIgnoreCase);

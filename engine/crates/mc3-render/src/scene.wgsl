@@ -19,7 +19,7 @@ struct Camera {
                                  // zw = the view's size in pixels (the AA1 edge draw, vs_aa1_edge)
     car_rig: array<vec4<f32>, 8>, // the car light rig: 0..2 directions, 3..5 colours, 6 ambient, 7.x = set
     car_dent: array<vec4<f32>, 64>, // 16 cars' 16 damage zone scales (VU mem 792..807 .w), four vec4 per car
-    object_rigs: array<vec4<f32>, 512>, // 64 objects' own rigs in car_rig's rows (instance rig k > 0: entry k − 1)
+    object_rigs: array<vec4<f32>, 1024>, // 128 objects' own rigs in car_rig's rows (instance rig k > 0: entry k − 1)
 };
 
 struct MaterialParams {
@@ -225,7 +225,7 @@ fn vs_prop_default(v: VertexIn) -> VertexOut {
 
 // Row j of rig r (0: the frame's car rig, k > 0: object rig k − 1; car_rig's layout).
 fn rig_row(r: u32, j: u32) -> vec4<f32> {
-    if (r == 0u || 64u < r) {
+    if (r == 0u || 128u < r) {
         return camera.car_rig[j];
     }
     return camera.object_rigs[(r - 1u) * 8u + j];
@@ -249,6 +249,11 @@ fn scene_vertex(v: VertexIn) -> VertexOut {
     // The instance colour multiplies the vertex colour, except for the other materials of a model whose `ambient_body`
     // materials take it as their GS base colour (flags bit 9; the traffic paint, FUN_003B8BD8).
     out.color = v.color * select(v.tint, vec4<f32>(1.0), (material.flags & 512u) != 0u);
+    // A `.type` pass of VU program 15 (flags bit 2 on kind 0 without bit 3; GU-125): the +128 quad is the bone weights,
+    // not a colour, so only the instance colour (the traffic paint for `ambient_body`, else neutral) is kept.
+    if ((material.flags & 12u) == 4u && material.kind == 0u) {
+        out.color = select(v.tint, vec4<f32>(1.0), (material.flags & 512u) != 0u);
+    }
     // `ambient_body` (bit 8): VU program 15 takes no vertex colour; its alpha is the base colour's alone (the shells'
     // vertex alpha is 0 or 1/255).
     if ((material.flags & 256u) != 0u) {
@@ -332,19 +337,32 @@ fn vs_unfogged(v: VertexIn) -> VertexOut {
     return out;
 }
 
-@vertex
-fn vs_sky(v: VertexIn) -> VertexOut {
+fn sky_vertex(v: VertexIn) -> VertexOut {
     let model = mat4x4<f32>(v.m0, v.m1, v.m2, v.m3);
     var out: VertexOut;
     out.clip = camera.sky_view_proj * model * vec4<f32>(v.position, 1.0);
     out.depth = out.clip.w;
-    out.clip.z = out.clip.w * 0.99999; // at the far plane: behind everything
     out.color = vec4<f32>(v.color.rgb * camera.camera_pos.w, v.color.a * camera.fog_color.w);
     out.uv0 = v.uv0;
     out.uv1 = v.uv1;
     out.normal = v.normal;
     out.fog = 0.0;
     return out;
+}
+
+@vertex
+fn vs_sky(v: VertexIn) -> VertexOut {
+    var out = sky_vertex(v);
+    out.clip.z = out.clip.w * 0.99999; // at the far plane: behind everything
+    return out;
+}
+
+// The sky hat's second mesh in the car environment map (GU-126): FUN_0025C1E8 draws it at the map camera with ZTST
+// GEQUAL and no z write after the city objects, from its own geometry's Z (the hat's radius is about 101 m), so it
+// covers the objects beyond it. In the main view the sky is drawn first and untested, hence `vs_sky`'s far plane.
+@vertex
+fn vs_env_sky(v: VertexIn) -> VertexOut {
+    return sky_vertex(v);
 }
 
 fn fogged(in: VertexOut, c: vec4<f32>) -> vec4<f32> {
@@ -838,6 +856,20 @@ fn shade_layers(in: VertexOut) -> vec4<f32> {
         alpha = base.a * in.color.a;
     }
     var rgb = base.rgb * in.color.rgb;
+    // VU program 15 on a `.type` model (flags bit 2, kind 0, no bit 3; GU-125, `lighting::program15_bytes`): the colour
+    // ftoi0(min(rig, 1) × mem 42) with alpha ftoi0(mem 42.w), no vertex colour, then the GS's (T · C) >> 7. mem 42 =
+    // tint (the pass's, PS2 units) × the instance colour; without a rig (no light grid) the rig term is 1.
+    if ((material.flags & 12u) == 4u && material.kind == 0u) {
+        var lit = vec3<f32>(1.0);
+        if (in.rig_ambient.w > 0.0) {
+            lit = min(in.rig_color, vec3<f32>(1.0));
+        }
+        let cv = floor(vec4<f32>(lit, 1.0) * material.tint * in.color * 128.0);
+        let tb = floor(base * vec4<f32>(255.0, 255.0, 255.0, 128.0) + 0.5);
+        let c = min(floor(tb * cv / 128.0), vec4<f32>(255.0));
+        rgb = c.rgb / 255.0;
+        alpha = c.a / 128.0;
+    }
     if ((material.flags & 134217728u) != 0u) {
         let fold = rider_fold(in, rider_uv, min(rgb, vec3<f32>(1.0)), alpha, base_sample.a);
         return vec4<f32>(clamp(fold.rgb, vec3<f32>(0.0), vec3<f32>(1.0)), clamp(fold.a, 0.0, 1.0));

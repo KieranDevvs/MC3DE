@@ -168,13 +168,27 @@ exports each as `out/engine/<va>.glb` with its bound. The shells' vertex colours
 no morph stage and reads no vertex colour (vu1.md): the template's "deform by cpv info" comment notwithstanding, the
 traffic bodies do not deform (R-20); their damage shows as the loose parts below. Its
 `ps2blend Cd Cs 0 As 0` parses (operands fall back to Cs / As when unmatched, FUN_002AFFE0) to (Cd − Cs)·As + Cs,
-and with the shells' vertex alpha (0 or 0.0039) and modulate As ≈ 0, so the body is drawn opaque (R-08). The four
+and As is mem 42.w, the base colour's alpha (0 unless the car is fading; the shells' vertex alpha, 0 or 0.0039, is
+not read), so the body is drawn opaque (R-08). The four
 Tokyo shells (`va_bus_t`, `va_cargotruck_t`, `va_cop_t`, `va_taxi_t`) each have one vertex of alpha 1, which keeps
 them out of the exporter's opaque part, so they go out with the template's states (`[3, 0x10001], [4, 1], [5, 0],
 [9, 15]`). Since program 15 reads no vertex colour that vertex changes nothing, and since 2026-12-21 the engine
 resolves those states, as any (Cd − Cs)·As + Cs / ALWAYS / depth-write state, to `Pass::BaseColor` like the other
 shells (`gs::RenderState::pass`, GU-125); before, they drew in the default pass, whose GREATER 0x37 test drops every
 texel of a base alpha 0 (an opaque car).
+
+**Program-15 colour (traced and ported 2026-12-21, GU-125).** `ambient_body`, `ambient_emissive_brakelight` and
+`lit_textured_damage_noHDR` all run program 15: colour ftoi0(min(S, 1) × mem 42), alpha ftoi0(mem 42.w), S the car's
+own rig +0x1A0 (uploaded through DAT_00615D08 before its model draw, 0x22B7E8) and no vertex colour (vu1.md "Colour
+and alpha, exactly"). Before this the port drew them with the shells' vertex colours, cpv data near (0.5, 0.5, 0.5, 0):
+the bodies at about the paint × the texel without the rig, and the brake lenses (a normal blend, ALWAYS) at As ≈ 0,
+so not at all. Now the exporter marks those materials (`extras.mc3.vu15`), and each drawn car's instances take its rig
+(`CityTraffic::instance_rigs`, at most `mc3_render::OBJECT_RIGS` = 128 object rigs a frame with the opponents', the
+trains' and the loose parts'; past that a car falls back to the frame's car rig). The lens draws as its texel under the
+rig, with the texel's alpha; `lit_textured_damage_noHDR` (the undercarriage) writes frame alpha 0. Still the
+interim: the first drawn car's lenses before its body (models.md "Material render states") draw like every other
+car's, not with As = 0 (GU-125). `ambient_wheel` and `default` (program 1's lit branch) and `ambient_chrome` /
+`emissive_headlight` / `emissive_taillight` (programs 6 and 10) are not rig-lit in the traffic draw yet either.
 
 **Paint and draw distance (traced 2026-12-13, GU-113 / GU-114).** `ambient_body` is shader class 0x2E: its
 parameters `ambientBodyColorR/G/B/A` become the GS base colour (FUN_003B8BD8: R·255, G·255, B·255, ((int)(A·255) +

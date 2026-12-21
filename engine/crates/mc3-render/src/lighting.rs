@@ -65,6 +65,13 @@ pub fn builtin_lit_bytes(sum: Vec3, vertex: [u8; 4], mem42: Vec4) -> [u32; 4] {
     (s * v * mem42).to_array().map(|x| x.max(0.0) as u32)
 }
 
+/// VU program 15's colour (`cpv_distort_vtx_dc`, 0xCB..0xF7, vu1.md program 15; GU-125): ftoi0(min(S, 1) × (1, 1, 1,
+/// 1) × mem 42) with S.w = 1 (mem 28..30.w = 0, mem 31.w = 1), so no vertex colour (the +128 quad is the bone
+/// weights) and the alpha is mem 42.w alone (scene.wgsl flags bit 2).
+pub fn program15_bytes(sum: Vec3, mem42: Vec4) -> [u32; 4] {
+    (sum.min(Vec3::ONE).extend(1.0) * mem42).to_array().map(|x| x.max(0.0) as u32)
+}
+
 /// The GS's MODULATE (TFX 0): (T · C) >> 7 per channel, clamped to 255 (texel alpha 0x80 = 1).
 pub fn gs_modulate(texel: [u32; 4], colour: [u32; 4]) -> [u32; 4] {
     std::array::from_fn(|i| ((texel[i] * colour[i]) >> 7).min(255))
@@ -175,6 +182,26 @@ mod tests {
         assert_eq!(builtin_lit_bytes(Vec3::splat(3.0), [255; 4], m), [127, 127, 127, 127]);
         // A dark rig scales it: 0.5 → 63.
         assert_eq!(builtin_lit_bytes(Vec3::splat(0.5), [255; 4], m)[0], 63);
+    }
+
+    #[test]
+    fn program_15_takes_no_vertex_colour() {
+        // GU-125: the traffic's `ambient_emissive_brakelight` after the first car's body: basecolor 0x80FFFFFF over
+        // the neutral instance colour, `modulate`: mem 42 = 128 each, so a saturated rig gives the texel itself with
+        // its own alpha, whatever the shell's vertex alpha (0 or 1 / 255 in the data).
+        let neutral = [0xFF, 0xFF, 0xFF, 0x80];
+        let brake = Vec4::new(128.0, 128.0, 128.0, 128.0);
+        assert_eq!(program15_bytes(Vec3::splat(2.0), brake), [128; 4]);
+        assert_eq!(gs_modulate([200, 100, 50, 96], program15_bytes(Vec3::splat(2.0), brake)), [200, 100, 50, 96]);
+        // A dark rig scales the colour, not the alpha.
+        assert_eq!(program15_bytes(Vec3::new(0.5, 0.25, 0.0), brake), [64, 32, 0, 128]);
+        // The first car's window: basecolor 0x00FFFFFF, mem 42.w = 0, As = 0 (depth only under the normal blend).
+        assert_eq!(program15_bytes(Vec3::ONE, mem42([255, 255, 255, 0], neutral, false))[3], 0);
+        // `ambient_body`: the paint byte × 128 / 255 and the fade's alpha byte; `lit_textured_damage_noHDR`
+        // (basecolor 255 255 255 0): alpha 0, and 255 × 128 / 255 is 128 in f32.
+        let body = mem42([200, 100, 50, 0], neutral, false);
+        assert_eq!(program15_bytes(Vec3::ONE, body), [100, 50, 25, 0]);
+        assert_eq!(program15_bytes(Vec3::ONE, mem42([255, 255, 255, 0], neutral, false)), [128, 128, 128, 0]);
     }
 
     #[test]

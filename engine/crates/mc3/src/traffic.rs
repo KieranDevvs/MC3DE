@@ -2467,6 +2467,15 @@ impl CityTraffic {
         pooled.chain(scripted).collect()
     }
 
+    /// The object light rig +0x1A0 of each of `model`'s cars, in `instance_cars` order: what the draw FUN_0022AEC8
+    /// uploads through DAT_00615D08 before the car's model draw (0x22B7E8, refreshed by `set_rig` for a car it draws),
+    /// which lights its program-15 passes (GU-125). None until the car's first rig.
+    pub fn instance_rigs(&self, model: usize) -> Vec<Option<crate::lightrig::Rig>> {
+        let m = &self.models[model];
+        let pooled = (m.first_slot..m.first_slot + m.size).map(|i| self.cars[i].rig);
+        pooled.chain(m.scripted.iter().map(|&k| self.scripted[k].car.rig)).collect()
+    }
+
     /// The cars of `model` in `instance_cars` order, as FUN_0022AEC8 lists them for the sense of speed: (the list stamp,
     /// the position +0x64, the velocity FUN_0022AAE0).
     pub fn blur_cars(&self, model: usize) -> Vec<(u64, Vec3, Vec3)> {

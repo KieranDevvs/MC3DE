@@ -2576,7 +2576,30 @@ values below are interim placeholders that keep the engine runnable; each must b
         (`Renderer` env steps `PropGround` / `PropDefault` with `fs_decal`, the garage props added to the env mask in
         the garage): the chrome and paint in the garage now reflect the room and its grey floor (texture RGB about
         (135, 132, 122)), so the rims are much brighter than before (an empty, dark map); the goldens have no garage
-        interior. Not compared with PCSX2). The map's depth is 32-bit float, the game's 16-bit.
+        interior. Not compared with PCSX2).
+      - (Resolved 2026-12-21: the map's depth is the game's 16-bit Z, and the sky hat is tested with its own depth.
+        FUN_00561540 makes `EnvMap Depth` with 0x10 bits per pixel. A PCSX2 save (scratch rival_icons state, the
+        software renderer's GS dump, a midnight race with one local player) holds it at TBP 0x39C0 as PSMZ16S (the only
+        one of the four 16-bit layouts that decodes coherently) beside the colour at 0x3BC0, and both map cameras'
+        mem 8.z / 9.z = ∓2047.97: GS Z = ⌊65535 · (1 − depth)⌋, with DAT_0070E5C0 = 65535 for a 16-bit display
+        (FUN_00527C38) and FUN_00530F30's ∓DAT_0070E5C0 / 2 · 1/16; the colour's alpha is 48 wherever only the intensity
+        sprite wrote, as ported. The sky hat's second mesh (FUN_0025C1E8: ZTST GEQUAL, z write off) is drawn from its own
+        geometry (radius about 101 m, 43 m high) at the map camera: in the save 143 city pixels at Z 153..205 near the
+        horizon carry the sky's As (27..34) instead of 48, so the hat, nearer there, was drawn over them; the port drew
+        it at the far plane, behind every object. Ported: `envmap::DEPTH_FORMAT` (`Depth16Unorm`), `envmap::gs_depth`
+        on both of the map's matrices (half a Z step added, so the stored round(65535 · depth) is 65535 − the GS Z and
+        LessEqual compares as GEQUAL, ties included) and scene.wgsl `vs_env_sky` (the true depth; the main view's
+        `vs_sky` keeps the far plane, the sky being drawn first and untested there); vu1.md "The environment map",
+        Depth. Verified by unit tests (`the_map_depth_compares_as_the_ps2s_16_bit_z`: 30000+ distances to 150 m, ties)
+        and the goldens against renders of the same tree with each part reverted: the 16-bit depth alone changes
+        atlanta_drive_4s by 323 px (179 over 24, where the car reflects surfaces that now tie), the garage scenes by
+        74..180 px (max 8..19); the sky's depth changes detroit_garage_street by 16,730 px (max 78, darker: the hat now
+        covers the reflected buildings beyond it), sd_garage_street 6,978 (brighter), tokyo_garage_street 3,552,
+        atlanta_drive_4s 506; the fly scenes are identical. detroit_garage_street now exceeds the golden mean (2.10 with
+        these, 1.75 before; not re-stored). Within one Z step two differences remain: the VU truncates each vertex's Z
+        before the GS interpolates it (the port interpolates the exact depth), and the GPU's float-to-unorm conversion
+        is exact only to its API's tolerance. Found in passing: the frame's own depth buffer is 16-bit too (the same
+        global; glow.md "Sense of speed"), while the port's main depth is `Depth32Float`, outside this entry.)
       - (Resolved 2026-12-21: the glows are drawn into it. FUN_005641E8 → FUN_00254130 draws mcGlow's flag-0x40 list
         (+0x2CC, FUN_002514F0) through program 21 in an orthographic −1..1 frame with the projection's x and y negated:
         a glow lands at map NDC (−x, −y), half-size `size`, `fx_envmap_glow` mirrored left to right, colour RGB halved,
@@ -2685,12 +2708,24 @@ values below are interim placeholders that keep the engine runnable; each must b
         goldens pass and are byte-identical to renders of the same build with the condition removed (each golden car is
         the player's at level 0); not compared with PCSX2.
       - `masked_chrome` (vu1.md "`masked_chrome`", drawn since 2026-12-13): the two passes are one fragment of pass 2's
-        colour with As = pass 1's Ad, normal-blended with z written. Where pass 1's texel alpha is 0 its alpha test fails
-        and the frame keeps an earlier alpha (whatever the draws before it wrote), which pass 2 then blends by; the
-        port takes Ad = 0 there (the frame colour kept): blending by the frame's own alpha would need the folded
-        fragment to read Ad, which one draw cannot (interim). What pass 2 leaves is modelled since 2026-12-21 (GU-128):
-        its `colorwrite rgba` / `alphafunc always` writes its As = the map texel's alpha, by an alpha-only draw. Texel alpha above 0x80 (Ad up
-        to 255 / 128, the blend overshooting) is clamped to 1 by the texture decode, as everywhere in the port.
+        colour with As = pass 1's Ad, normal-blended with z written; pass 2's own As (`colorwrite rgba`, `alphafunc
+        always`) is written by an alpha-only draw (GU-128). Interim: at pass 1's holes the port takes Ad = 0 (the frame
+        colour kept). Traced 2026-12-21: the template sets no `alphafunc` / `failalpha` and a draw replays only its own
+        states over the car defaults (table 0x615D10: NOTEQUAL, AREF 0, failalpha 0; models.md "Who sets what"), so pass
+        1 (`colorwrite a`) fails where As = 0 and keeps the frame; pass 2 (ALPHA 0x54, (Cs − Cd)·Ad + Cd) then blends by
+        the alpha left there. Under the body that is not the paint's (carpaint's class list ends `09 07`, colorwrite rgb:
+        no alpha written) but whatever wrote the frame alpha before the car (phase 4's composite FUN_00561F18, alpha
+        sprite with colour mask 8 / blend preset 2, and the car's earlier materials). The port's frame alpha there is
+        GU-128's interim, so the trace does not settle the value. A destination-alpha draw for the holes was tried:
+        detroit_garage_street gained a textured rectangle right of the 350Z's rear badge (up to 79 levels, 1,125 px),
+        sd_garage_street likewise; a `vp_jetta_03` render changed by at most 5 levels, and the rival_icons PCSX2 frame (a
+        Jetta from behind) shows plain paint there. No PS2 image of a 350Z badge exists, so the draw was removed and the
+        interim kept. To close: the frame alpha under the car body when pass 0x100 draws (GU-128), or a PCSX2 frame of
+        a car whose badge has transparent texels. Texel alpha above 0x80 is clamped to 1, as everywhere in the port.
+      - Remaining (2026-12-21): `masked_chrome`'s holes (above), and a whole-map comparison with PCSX2. The one usable save (rival_icons) gives the map's
+        formats, depth scale, intensity alpha and the sky's depth test (above), but the port cannot put its car and
+        camera where the save's are, and the garage map (props, 100° camera) and a 350Z's badges need states reached by
+        pad input. The sub-step depth differences and the frame alpha's range above 0x80 (GU-128) stay as noted.
 - [ ] GU-125 `.type` material state interims (`mc3_assets::gs`, R-08; opened 2026-12-13): the traffic and train
       materials draw with their templates' first-pass states over their renderer's (models.md "Material render
       states"), with these choices, closed 2026-12-20 with the last two traced (the changed images not compared with the PS2 game):
@@ -2713,11 +2748,29 @@ values below are interim placeholders that keep the engine runnable; each must b
         material, before the body, in `va_civic_sh`, `va_cop_a`, `va_cop_s`, `va_explorer_sh`, `va_lifeguard_s` and
         `va_taxi_a` / `_d` / `_s`; `va_civic_sh`'s second brake block comes after the body. On the PS2 that block
         blends with As = 0 under ALWAYS with z write: it writes depth only, and the body drawn after it fails the z
-        test there. Still the interim: the port has no per-instance state for one car's primitives. A related gap
-        found the same day (from the export and shader code, not seen in a render): program 15 reads no vertex colour.
-        The port's type passes take As = texel × vertex alpha, and the shells' exported vertex alpha is 0 or 1/255.
-        So the port's brake lenses (program 15, `Pass::TypeBlendAlways`) likely blend at As ≈ 0 on every car. Fixing
-        that needs the exporter to mark the program-15 materials, as it marks `ambient_body`, and a re-export.)
+        test there. Still the interim: the port has no per-instance state for one car's primitives. Porting it needs
+        the exporter to split a shell's brake block before the body from one after it (`va_civic_sh`'s two blocks
+        are two primitives of one material, nothing telling them apart), a per-instance flag for the one window
+        car (its instance colour is taken by the body and ignored by the other materials, flags bits 8 / 9), and the
+        car's materials drawn in its own order
+        (the port draws each pass's instances together, the lenses' `Pass::TypeBlendAlways` before `Pass::BaseColor`),
+        so it is left as described. Evaluated 2026-12-21.)
+        (Resolved 2026-12-21: the program-15 colour, a gap found the same day. VU program 15 (vu1.md "Colour and alpha,
+        exactly", vu15.dis 0xB0..0xF7) writes ftoi0(min(S, 1) × mem 42) with alpha ftoi0(mem 42.w): S.w = 1 from mem
+        31.w, and the +128 quad is only the bone weights. The port drew the traffic's three program-15 templates
+        (`ambient_body`, `ambient_emissive_brakelight`, `lit_textured_damage_noHDR`) with the shells' vertex colours
+        instead (cpv data near (0.5, 0.5, 0.5, 0)), so the brake lenses blended at As ≈ 0, i.e. not at all, and the
+        bodies were not rig-lit. The exporter now marks them (`Model.Program15`, `extras.mc3.vu15` = mem 42 before the
+        instance colour; the lenses and the undercarriage get a `#vu15` key, as `emissive_headlight` shares the shells'
+        texture), the engine drops the vertex colour and draws ftoi0(min(rig, 1) × mem 42) through the GS modulate
+        (scene.wgsl flags bit 2), and each drawn car takes its own rig +0x1A0 (`CityTraffic::instance_rigs`;
+        `OBJECT_RIGS` 64 → 128). The 42 `va_*` models were re-exported into out/engine. Unit tests
+        `Program_15_scale_is_mem_42_before_the_instance_colour`, `Traffic_program_15_materials_are_marked` (local data),
+        `program_15_takes_no_vertex_colour`, `program_15_type_materials_carry_their_mem_42`. Goldens: against the same
+        build with the previous export, only `atlanta_drive_4s` differs, 280 px (94 over 24) in x 972..1073, y 360..368:
+        the three cars ahead show their red lens texels and rig-lit bodies; repeatable on a second run.
+        `detroit_garage_street` fails the golden tolerance (mean 2.13) with and without this change and with the
+        2026-12-13 export, so not from it. Not compared with a running PS2 game.)
         (Resolved 2026-12-21: the far node mask. A car at view depth 75 m or more without a trailer draws with
         +0x2C8 (0x22C484), from which FUN_0021F988 clears every `whl_l%d` / `whl_r%d` bone: on the PS2 a far car has no
         wheels. The port drew them at rest. The masks of every packed pool in the four `<city>_traffic.pck` files agree

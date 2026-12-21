@@ -33,7 +33,8 @@ pub struct EnvMap {
     /// The environment camera's projection × view without translation: the sky hat is drawn at the camera
     /// (FUN_0025C1E8 places it at the matrix position + the skyhat `offset`, 0 in every variant).
     pub sky_view_proj: Mat4,
-    /// The camera's whole projection × view, for the city objects (FUN_00563C58).
+    /// The camera's whole projection × view, for the city objects (FUN_00563C58). The renderer draws both matrices
+    /// through [`gs_depth`] into the 16-bit target.
     pub view_proj: Mat4,
     /// The camera's position and z row (FUN_002410D8's, the view depth's axis).
     pub eye: Vec3,
@@ -332,6 +333,44 @@ pub fn fold_normal(c1: Vec3, a1: f32, c2: Vec3, a2: f32) -> (Vec3, f32) {
     ((c1 * a1 * (1.0 - a2) + c2 * a2) / a, a)
 }
 
+/// The map's depth target: 16-bit like the game's `EnvMap Depth` (FUN_00561540 makes it with 0x10 bits per pixel;
+/// read from the PS2's GS memory it is PSMZ16S, 0x39C0 in the rival_icons save). Every draw into the map tests it
+/// with GEQUAL (the city objects and garage props with z write, the sky hat's second mesh without), so surfaces that
+/// fall in the same 16-bit Z step tie as on the PS2.
+pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth16Unorm;
+
+/// The largest GS Z of the 16-bit buffer: DAT_0070E5C0 = 65535 (FUN_00527C38 for a 16-bit display), the viewport's
+/// +0x78 / +0x88 = ∓65535 / 2 (FUN_00530F30), so mem 8.z / 9.z = ∓2047.97 and `ftoi4` gives Z = ⌊65535 · (1 −
+/// depth)⌋ for the engine's 0..1 depth (read for both of the map's cameras in the rival_icons save).
+pub const GS_Z_MAX: f64 = 65535.0;
+
+/// The GS Z (PSMZ16S, ⌊65535 · (1 − depth)⌋, truncated as the VU's `ftoi4` and the GS's per-pixel conversion) of an
+/// engine depth: larger is nearer, and the map's GEQUAL keeps the nearer or equal Z.
+pub fn gs_z(depth: f64) -> u32 {
+    (GS_Z_MAX * (1.0 - depth)).clamp(0.0, GS_Z_MAX).floor() as u32
+}
+
+/// Half a 16-bit Z step, added to every depth drawn into the map ([`gs_depth`]).
+pub const DEPTH_HALF_STEP: f32 = 0.5 / 65535.0;
+
+/// `p` with half a Z step added to its depth (clip z += [`DEPTH_HALF_STEP`] · clip w). A `Depth16Unorm` target stores
+/// round(65535 · depth); with the step that is ⌈65535 · depth⌉ = 65535 − ⌊65535 · (1 − depth)⌋, so two surfaces compare
+/// (LessEqual on the stored value) exactly as their GS Zs do under GEQUAL. Everything drawn into the map lies within
+/// about 150 m (the city objects within 100 m, the sky hat's radius about 101 m), far from the far plane the step
+/// moves to 1000 · (1 − 2e-6) m.
+pub fn gs_depth(p: Mat4) -> Mat4 {
+    let mut cols = p.to_cols_array_2d();
+    for c in &mut cols {
+        c[2] += DEPTH_HALF_STEP * c[3];
+    }
+    Mat4::from_cols_array_2d(&cols)
+}
+
+/// What `Depth16Unorm` stores for a fragment depth (round to nearest).
+pub fn unorm16(depth: f32) -> u32 {
+    (depth.clamp(0.0, 1.0) as f64 * 65535.0).round() as u32
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -524,6 +563,36 @@ mod tests {
             assert!((two - one).length() < 1e-6, "{two} {one}");
         }
         assert_eq!(fold_normal(c1, 0.0, c2, 0.0).1, 0.0);
+    }
+
+    #[test]
+    fn the_map_depth_compares_as_the_ps2s_16_bit_z() {
+        // The GS Z of the map's camera: 65535 at the near plane, about 146 at the sky hat's rim (101 m).
+        let r = FAR as f64 / (NEAR as f64 - FAR as f64);
+        let depth = |d: f64| (r * NEAR as f64 - r * d) / d;
+        assert_eq!(gs_z(depth(NEAR as f64)), 65535);
+        assert_eq!(gs_z(depth(101.0)), 145);
+        assert_eq!(gs_z(1.0), 0);
+        // Through the half step, the stored Depth16Unorm value is 65535 − the GS Z at every distance up to 150 m
+        // (skipping the few whose 65535 · depth lies within f32 rounding of a step boundary).
+        let q = gs_depth(projection(FOV.to_radians(), NEAR, FAR));
+        let mut checked = 0;
+        for i in 0..40000 {
+            let d = 0.26 + i as f64 * 0.00375;
+            let x = GS_Z_MAX * (1.0 - depth(d));
+            if (x - x.round()).abs() < 0.05 {
+                continue;
+            }
+            let c = q * Vec4::new(0.0, 0.0, -d as f32, 1.0);
+            assert_eq!(65535 - unorm16(c.z / c.w), gs_z(depth(d)), "{d}");
+            checked += 1;
+        }
+        assert!(checked > 30000, "{checked}");
+        // Two surfaces in one Z step tie (GEQUAL passes), as on the PS2: 100 m and 100.2 m share Z 147.
+        let s = |d: f64| unorm16({ let c = q * Vec4::new(0.0, 0.0, -d as f32, 1.0); c.z / c.w });
+        assert_eq!(gs_z(depth(100.0)), gs_z(depth(100.2)));
+        assert_eq!(s(100.0), s(100.2));
+        assert!(s(90.0) < s(100.0));
     }
 
     #[test]

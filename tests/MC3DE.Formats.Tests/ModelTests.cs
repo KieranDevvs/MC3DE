@@ -79,4 +79,44 @@ public class ModelTests(ITestOutputHelper output)
         output.WriteLine($"{withParts} with geometry, {warnings} warnings");
         Assert.Empty(failures);
     }
+
+    [Fact]
+    public void Program_15_scale_is_mem_42_before_the_instance_colour()
+    {
+        // GU-125 (vu1.md program 15): basecolor × (1 under modulate2x, else 128 / 255) / 128, alpha ((a + 1) >> 1) / 128.
+        // A template without `basecolor` keeps the renderer's 0x80FFFFFF (255, alpha 255 here): (1, 1, 1, 1).
+        var brake = ModelLoader.Program15Scale(("cpv_distort_vtx_dc", "modulate", 255, 255, 255, 255), false);
+        Assert.Equal(1f, brake.X, 5);
+        Assert.Equal(1f, brake.W);
+        // lit_textured_damage_noHDR: basecolor 255 255 255 0 → alpha 0.
+        Assert.Equal(0f, ModelLoader.Program15Scale(("cpv_distort_vtx_dc", "modulate", 255, 255, 255, 0), false).W);
+        // modulate2x keeps the basecolor: 255 / 128.
+        Assert.Equal(255f / 128f, ModelLoader.Program15Scale(("cpv_distort_vtx_dc", "modulate2x", 255, 255, 255, 255), false).X, 5);
+        // ambient_body: the class's basecolor is the instance's paint (the engine's instance colour, / 128), so only the
+        // texcombine factor remains.
+        var body = ModelLoader.Program15Scale(("cpv_distort_vtx_dc", "modulate", 255, 255, 255, 255), true);
+        Assert.Equal(128f / 255f, body.X, 5);
+        Assert.Equal(1f, body.W);
+    }
+
+    [GameFact]
+    public void Traffic_program_15_materials_are_marked()
+    {
+        // GU-125: `ambient_body`, `ambient_emissive_brakelight` and `lit_textured_damage_noHDR` run program 15; the
+        // shells' `emissive_headlight` (program 10) on the same texture keeps its own key.
+        using var a = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        var loader = new ModelLoader(a);
+        var m = loader.Load("vehicle/va_cop_a/va_cop_a.type");
+        Assert.Equal(
+            ["vehicle/va_cop_a/texture/va_cop_a.tex#ambient_body", "vehicle/va_cop_a/texture/va_cop_a.tex#vu15", "vehicle/va_cop_a/texture/va_undercar_1.tex#vu15"],
+            m.Program15.Keys.Order(StringComparer.Ordinal).ToArray());
+        Assert.Equal(new System.Numerics.Vector4(1, 1, 1, 0), m.Program15["vehicle/va_cop_a/texture/va_undercar_1.tex#vu15"]);
+        Assert.Contains(m.Parts, p => p.MaterialTextures.Contains("vehicle/va_cop_a/texture/va_cop_a.tex"));
+        // Every traffic shell's body is marked.
+        foreach (var t in a.Entries.Select(e => e.Name.ToLowerInvariant()).Where(n => n.StartsWith("vehicle/va_") && n.EndsWith(".type")).Distinct())
+        {
+            var model = loader.Load(t);
+            Assert.Equal(model.BaseColor.Count, model.Program15.Keys.Count(k => k.EndsWith("#ambient_body", StringComparison.Ordinal)));
+        }
+    }
 }

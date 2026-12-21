@@ -123,8 +123,8 @@ struct FrameUniform {
     object_rigs: [[[f32; 4]; 8]; OBJECT_RIGS],
 }
 
-/// How many objects' own light rigs a frame holds (the train cars, FUN_00213DD0; R-13).
-pub const OBJECT_RIGS: usize = 64;
+/// How many objects' own light rigs a frame holds (the train cars, FUN_00213DD0, R-13; the traffic cars, GU-125).
+pub const OBJECT_RIGS: usize = 128;
 
 /// A light rig as the renderer takes it: three directions (light → object), three colours and the ambient.
 pub type RigTuple = ([[f32; 3]; 3], [[f32; 3]; 3], [f32; 3]);
@@ -700,7 +700,11 @@ impl ModelBuilder {
                     _ if base_colored => 1 << 9,
                     _ => 0,
                 };
-                let flags = base.is_some() as u32 | paint_flags | (m.tex_matrix.is_some() as u32) << 4 | instance_flags;
+                // Bit 2 (kind 0, without bit 3): a `.type` pass of VU program 15 (`Material::vu15`, GU-125), which reads
+                // no vertex colour; tint = its mem 42 before the instance colour.
+                let vu15 = m.vu15.filter(|_| kind == 0 && matches!(m.layer, Layer::None | Layer::BaseColor));
+                let tint = vu15.unwrap_or(tint);
+                let flags = base.is_some() as u32 | paint_flags | (m.tex_matrix.is_some() as u32) << 4 | instance_flags | (vu15.is_some() as u32) << 2;
                 let (scale, uv_scroll, pad) = match m.tex_matrix {
                     Some([su, sv, fu, fv, ou, ov]) => ([su, sv], [fu, fv], [ou, ov, 0.0, 0.0]),
                     None => (scale, m.uv_scroll, [0.0; 4]),
@@ -2298,7 +2302,7 @@ impl Renderer {
                 vertex: wgpu::VertexState { module: &shader, entry_point: Some(vs), compilation_options: Default::default(), buffers },
                 primitive: Default::default(),
                 depth_stencil: depth.map(|(compare, write)| wgpu::DepthStencilState {
-                    format: DEPTH_FORMAT,
+                    format: envmap::DEPTH_FORMAT,
                     depth_write_enabled: Some(write),
                     depth_compare: Some(compare),
                     stencil: Default::default(),
@@ -2321,7 +2325,8 @@ impl Renderer {
         ];
         let env = EnvTarget {
             view: env_view,
-            depth: reflect_texture("envmap depth", DEPTH_FORMAT, 1),
+            // GU-126: 16-bit, as the game's `EnvMap Depth` (`envmap::DEPTH_FORMAT`).
+            depth: reflect_texture("envmap depth", envmap::DEPTH_FORMAT, 1),
             // FUN_00563C58: ALPHA 0x0A (Cs) with ABE off, ATST ALWAYS, ZTST GEQUAL, z write, no fog or lighting; a
             // material's own states replace these. The alpha is the intensity's, written over the target afterwards.
             city: {
@@ -2343,7 +2348,7 @@ impl Renderer {
             group: env_group,
             // The sky hat's second mesh: blend set 5 (overwrite, Cs) with ABE on and colour mask 0xF, so it writes its
             // colour and As (FUN_00562F68 → FUN_0025C1E8).
-            sky: make_env("envmap-sky", "vs_sky", "fs_env_sky", None, wgpu::ColorWrites::ALL, &model_buffers, Some((wgpu::CompareFunction::LessEqual, false))),
+            sky: make_env("envmap-sky", "vs_env_sky", "fs_env_sky", None, wgpu::ColorWrites::ALL, &model_buffers, Some((wgpu::CompareFunction::LessEqual, false))),
             // The backdrop: blend set 1 (add, Cs·FIX / 0x80 + Cd), colour mask 7.
             backdrop_pipeline: make_env("envmap-backdrop", "vs_fullscreen", "fs_env_backdrop", Some(add_one), wgpu::ColorWrites::COLOR, &[], Some((wgpu::CompareFunction::Always, false))),
             backdrop: None,
@@ -4014,7 +4019,7 @@ impl Renderer {
     /// In the garage the mask also holds every garage prop (FUN_00563C58's passes 2 and 0x20). Interim (GU-126): the
     /// glows of FUN_005641E8 are not drawn.
     fn draw_env_map(&self, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, main: &FrameUniform, env: &envmap::EnvMap) {
-        let u = FrameUniform { view_proj: env.view_proj.to_cols_array(), sky_view_proj: env.sky_view_proj.to_cols_array(), fog_color: [0.0, 0.0, 0.0, 1.0], fog: [0.0, 1.0, 0.0, 0.0], time: [main.time[0], main.time[1], env.scroll, env.intensity], ..*main };
+        let u = FrameUniform { view_proj: envmap::gs_depth(env.view_proj).to_cols_array(), sky_view_proj: envmap::gs_depth(env.sky_view_proj).to_cols_array(), fog_color: [0.0, 0.0, 0.0, 1.0], fog: [0.0, 1.0, 0.0, 0.0], time: [main.time[0], main.time[1], env.scroll, env.intensity], ..*main };
         queue.write_buffer(&self.env.buffer, 0, bytemuck::bytes_of(&u));
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("envmap"),
@@ -4218,7 +4223,7 @@ mod mip_tests {
             name: "m".into(), base: None, base_color: [1.0; 4],
             layer: Layer::Rig { scale: [1.0; 4], morph: false, texgen: None, tinted: false, opaque: false, extra },
             uv_scroll: [0.0; 2], tex_matrix: None, slot: None, states: Vec::new(), pass: None, sweep: None, cull: false,
-            rim, rim_insert: false, brake: None, rider: None,
+            rim, rim_insert: false, brake: None, rider: None, vu15: None,
         };
         let masked = |lit| RigPasses::Masked { texgen: [0.0; 4], specular: false, lit, overlay: false };
         let window = m(RigPasses::Window { params: [0.0; 4] }, false);

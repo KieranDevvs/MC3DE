@@ -12282,6 +12282,11 @@ impl Game {
                     let per = t.nodes_per_car(i);
                     let mut colors = vec![[1.0; 4]; transforms.len()];
                     let cars = t.instance_cars(i, eye, self.traffic_draw);
+                    // GU-125: each drawn car's own rig (+0x1A0, uploaded through DAT_00615D08 before its model draw),
+                    // which its program-15 passes take (scene.wgsl flags bit 2); 0 (the frame's car rig) once the
+                    // frame's object rigs are full.
+                    let car_rigs = t.instance_rigs(i);
+                    let mut rig_index = vec![0u32; transforms.len()];
                     let mut drawn = vec![false; cars.len()];
                     for (k, (active, p, r, d, paint)) in cars.into_iter().enumerate() {
                         let range = k * per..(k + 1) * per;
@@ -12299,7 +12304,11 @@ impl Game {
                             let f = if b < 0x40 { (255 - 4 * b as i32) as f32 / 255.0 } else { 0.0 };
                             let alpha = ((((f * 255.0) as i32) & 0xFF) + 1 >> 1) as f32 / 128.0;
                             let c = paint.unwrap_or(Vec3::ONE);
-                            colors[range].fill([c.x, c.y, c.z, alpha]);
+                            colors[range.clone()].fill([c.x, c.y, c.z, alpha]);
+                            if object_rigs.len() < mc3_render::OBJECT_RIGS {
+                                object_rigs.push(car_rigs.get(k).copied().flatten().map(|r| r.tuple()));
+                                rig_index[range].fill(object_rigs.len() as u32);
+                            }
                         }
                     }
                     if let Some(player) = blur_player {
@@ -12328,7 +12337,7 @@ impl Game {
                             }
                         }
                     }
-                    renderer.set_instances_colored(queue, id, &transforms, &colors);
+                    renderer.set_instances_colored_rigged(queue, id, &transforms, &colors, &rig_index);
                 }
             }
         }

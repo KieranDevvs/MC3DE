@@ -225,6 +225,12 @@ public static class GltfExporter
             // `ambient_body` (shader class 0x2E): the engine sets the base colour per instance (the traffic paint).
             if (key is not null && model.BaseColor.Contains(key))
                 mat["extras"] = new JsonObject { ["mc3"] = new JsonObject { ["kind"] = "basecolor" } };
+            // GU-125: a `.type` pass of VU program 15, which reads no vertex colour; its mem 42 before the instance colour.
+            if (key is not null && model.Program15.TryGetValue(key, out var vu15))
+            {
+                if (mat["extras"]?["mc3"] is not JsonObject vuMc3) mat["extras"] = new JsonObject { ["mc3"] = vuMc3 = new JsonObject() };
+                vuMc3["vu15"] = new JsonArray(vu15.X, vu15.Y, vu15.Z, vu15.W);
+            }
             // Car paint (carpaint.shadert): the engine lays the car's vinyl (`__decal__`, pass 2) over it.
             if (key == "colour:carpaint")
                 mat["extras"] = new JsonObject { ["mc3"] = new JsonObject { ["kind"] = "carpaint" } };

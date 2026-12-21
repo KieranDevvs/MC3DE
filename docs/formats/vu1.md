@@ -346,6 +346,26 @@ local player, DAT_00619B10 +0x4C = 1), so the cars of the same view (passes 0x10
   As > 0x20 (a second draw: AFAIL RGB_ONLY keeps the colour of the failing pixels).
 - **Sampling.** The target's texture object (FUN_002B9070, vtable 0x6271F8) has TEX0 PSMCT32 with TCC 1 and TFX 0
   (modulate), TEX1 0x121 (bilinear, level 0) and CLAMP 0 (repeat).
+- **Depth (traced 2026-12-21, GU-126).** FUN_00561540 makes `EnvMap Depth` with format 2 and 0x10 bits per pixel
+  (texture library vt+0x14). In the GS memory of a PCSX2 save (rival_icons, a midnight race (intensity 0.374), one local
+  player; the software renderer's GS dump) the manager's texture objects give the colour at TBP 0x3BC0 (256 × 256,
+  BW 4) and the depth at 0x39C0; decoded with the four 16-bit layouts, PSMZ16S is the only coherent one (summed
+  neighbour difference 25.5 against 50..58). Its Z is GS Z = ⌊65535 · (1 − depth)⌋ for the engine's 0..1 depth:
+  DAT_0070E5C0 = 65535 (FUN_00527C38 stores 0x477FFF00 for a 16-bit display, 0xFFFFFF / 2^32 − 256 for 24 / 32 bits),
+  FUN_00530F30 puts the viewport's z scale / offset at ∓DAT_0070E5C0 / 2 (DAT_00715C90 = 0) and × 1/16 into mem 8.z /
+  9.z, and the save holds mem 8.z = −2047.97, 9.z = 2047.97 for both the map's cameras (+0x38, +0x3C), so `ftoi4`
+  yields Z. The frame's own buffer is 16-bit too (the same global, glow.md "Sense of speed"). Background Z is 0 (the
+  clear), the city objects in that save span Z 150..5440 (about 100 m down to 3 m).
+  The sky hat's second mesh (FUN_0025C1E8: DAT_70000078 = 2, ZTST GEQUAL; z write cleared) is tested with its own
+  geometry's Z, the hat (radius about 101 m, height 43 m) placed at the map camera: in the save 143 city pixels at Z
+  153..205 (an object near the horizon) carry the sky's As (27..34) instead of the intensity's 48, i.e. the hat, nearer
+  there, was drawn over them, while the nearer city pixels kept 48. Ported: the map's depth target is `Depth16Unorm`
+  (`envmap::DEPTH_FORMAT`), both of its matrices go through `envmap::gs_depth` (half a Z step added, so the stored
+  round(65535 · depth) is 65535 − the GS Z and LessEqual compares as GEQUAL on Z, ties included), and the sky draws
+  through scene.wgsl `vs_env_sky` with its true depth (the main view's `vs_sky` keeps the far plane, as the sky is
+  drawn first and untested there). Two differences remain below one Z step: the VU truncates each vertex's Z before
+  the GS interpolates it, where the port interpolates the exact depth, and the GPU's float-to-unorm conversion is
+  exact only to its API's tolerance.
 
 Ported (`mc3_render::envmap`, `Renderer::draw_env_map`): per view, before the scene, clear to (0, 0, 0, intensity)
 (steps 1 and the clear: nothing else writes before the alpha sprite in the port), the reflection sky (`Pass::SkyReflect`,
@@ -445,6 +465,16 @@ their own arguments ((0.65, 0, 0, lift 0.2) and (1, 1, 1, 0.2)). Ported: the exp
 = the setup's texgen, states normal blend / ALWAYS / rgba, `CarDefinition.SecondLayerTextures`), and scene.wgsl
 flags bit 14 draws pass 2's colour with As = Ad, normal-blended (`envmap::masked_pass`); flags bit 16 (masked_chrome,
 not the rims' program-17 `more_chrome_wheel`) leaves the rig out.
+
+Pass 1's holes (2026-12-21, GU-126): the template sets no `alphafunc` or `failalpha`, and the draw replays only its
+own states over the car defaults (models.md "Who sets what": NOTEQUAL 0, failalpha 0), so pass 1 runs NOTEQUAL 0 with
+AFAIL KEEP: a texel whose As is 0 writes nothing, and pass 2 (ALPHA 0x54, (Cs − Cd)·Ad + Cd) blends there by the frame
+alpha the earlier draws left. Under the body that is not the paint's: carpaint's class list ends `09 07` (colorwrite
+rgb), so its passes write no alpha, and the value comes from what wrote the frame's alpha before the car (among them
+phase 4's composite FUN_00561F18, whose second sprite writes alpha with colour mask 8 and blend preset 2) and the car's
+earlier materials. The port's frame alpha there is GU-128's interim model; a draw blending by it (tried 2026-12-21)
+put a textured rectangle on the 350Z's rear badge in detroit_garage_street, which no PS2 image confirms, so the port
+keeps Ad = 0 at the holes (the frame colour kept) until that alpha is settled.
 
 ## `light_texgen_dc` (program 17): the rims' chrome (traced 2026-12-13, R-13)
 
@@ -609,6 +639,27 @@ vertex's X, zero under its quadword-alignment rule. +128 is the row register for
 0x7F, 0 or 1), mask 0x55555555): w0 = 127 / 128, second bone 127. The first bone is then VU (768 + X) mod 1024, a
 data-dependent address whose contents are runtime VU1 memory (a PCSX2 read at a car-part draw, which needs pad
 input); the exported car parts are placed rigidly and match the game's layout, so the skinning is left open.
+
+**Colour and alpha, exactly (traced 2026-12-21, GU-125; scratch vu15.dis 0xB0..0xF7).** The +128 quad is loaded into
+vf30 (0xB0) only for its weights and bone index; 0xBB overwrites vf30.xyz with the three clamped dots (`maxx` 0) and
+0xCB..0xCF make vf30 = mem 28 · d0 + mem 29 · d1 + mem 30 · d2 + mem 31 · 1 in all four lanes (`mulax.xyzw` …
+`maddw.xyzw vf30, vf13, vf0w`). Mem 28..30.w are 0 and mem 31.w is 1 (FUN_002AE2F8's (colour, 0) / (ambient, 1)), so
+S.w = 1. Then `miniw` (0xE3) clamps to ≤ 1, `mul vf31, vf31, vf19` (0xE7) multiplies by (1, 1, 1, 1) (vf19 from
+`maxw.xyzw vf19, vf0, vf0w`, 0xC6), `mul vf27, vf31, vf18` (0xEB) by mem 42 (vf18, 0xDA) and `ftoi0` (0xF7) stores it:
+colour = ftoi0(min(S, 1) × mem 42.rgb), alpha = ftoi0(mem 42.w). No vertex colour reaches either. The templates that
+run it as their first pass (`ps2microcode cpv_distort_vtx_dc`): `ambient_body`, `ambient_emissive_brakelight`,
+`ambient_emissive_taillight`, `emissive_thirdbrakelight`, `lit_textured`, `lit_textured_bike_forks`,
+`lit_textured_damage`, `lit_textured_damage_noHDR`, `motion_blur`, `player_third_brakelight`. Of the 42 `va_*` models,
+`ambient_body` (39), `ambient_emissive_brakelight` (20) and `lit_textured_damage_noHDR` (35) use it; no other exported
+`.type` model does (the `fx/head_*` models are drawn from `shared_tex.ppf`). Their mem 42 in the traffic pass:
+`ambient_body` the class's paint and fade (traffic.md "Paint and draw distance") × 128 / 255; the brake lens the
+renderer's basecolor, 0x80FFFFFF after the first car's body (models.md "Material render states"), so (128, 128, 128,
+128) under `modulate`: the lens texel itself under the rig, with its own alpha; `lit_textured_damage_noHDR`'s
+`basecolor 255 255 255 0` (128, 128, 128, 0). Ported 2026-12-21: the exporter marks those `.type` materials
+(`Model.Program15`, `extras.mc3.vu15` = mem 42 in PS2 units before the instance colour; non-body ones get their own
+`#vu15` key, since `emissive_headlight` shares the shells' texture), the engine drops the vertex colour and draws
+ftoi0(min(rig, 1) × tint × instance colour) through the GS modulate (scene.wgsl flags bit 2, `lighting::program15_bytes`),
+and each drawn traffic car takes its own rig +0x1A0 as its instance rig (`CityTraffic::instance_rigs`).
 
 Programs 6 (`noise_cn_lighttexgen_dc`: `chrome`, `aa_trim`, `brake_caliper`, …), 7 (`noise_cn_pointlight_dc`:
 `colored_glass`, `licenseplate`, the coplight passes, …) and 8 (`noise_pointlight_dc`) have the identical vertex loop
