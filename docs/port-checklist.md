@@ -1923,7 +1923,11 @@ values below are interim placeholders that keep the engine runnable; each must b
         equal, as measured; the hotel facade lifts likewise. But the sky renderer's begin FUN_0025BDD8 sets fog +0x68 =
         0 and the dome is ~100 m away (fog 0.13 if it were on), so the trace does not give this: a lead, not a fix.
         Next: whether anything after the scene (or the sky's VU program with fog off) mixes toward the fog colour,
-        e.g. the GS FOGCOL with FGE left on from the city draw.
+        e.g. the GS FOGCOL with FGE left on from the city draw. The begin FUN_0025BDD8 (0x25BDD8..0x25BEBC) calls
+        FUN_002A4DE0(0, 0), then sets the state-replay slots 0x70000068 = 0 (dirty bit 0x4 of 0x7000010C) and
+        0x7000007C = 0 (bit 0x80), and 0x70000064 = DAT_00615D04 (0 if negative, bit 0x2); city.md reads slot 0x68 as
+        the fog. Still to show: that slot 0x68 is the same switch as the VU fog bit (draw-state word bit 0x8,
+        FUN_0052EE00) the city programs test; if it is not, the sky keeps whatever fog bit the last draw left.
       - Frame alpha (the source weight with `m_useFbAlpha`, 19 of 39 files): the port writes each draw's own As where
         the GS writes As (blending never touches it; the clear writes 0, the sky hat and single-texture city / prop
         draws their texel × vertex alpha, `city_window` its base texture's alpha, `city_road` its grain's, the decal
