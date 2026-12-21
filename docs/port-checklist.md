@@ -1967,6 +1967,13 @@ values below are interim placeholders that keep the engine runnable; each must b
         `m_paintColor1` at job +0x2C), but the player object's +0x14 (0x19A23F0 in the dump) is not that car: its
         +0x1218 reads 0x7E7E7E7E. Next: the object that embeds the job (the car model / customisation object the
         player's car points to).
+        Found (live, rival_icons state 5 s after load, RAM 0x100000..0x2000000 over PINE): the vehicle update
+        FUN_002DA1C0 copies each car's body matrix to its render object +0xA0..+0xCC, then FUN_002FBF40 calls the
+        configuration apply FUN_002C6678 on render object +0x304. The player's render object 0x199E600 (+0xC4 =
+        (−679.88, 0.02, −252.95), the car's position) points to 0x199B2B0: PaintType 1, PaintPreset 17, `m_paintColor1`
+        (0.05, 0.0078, 0.0078). The stock `vp_jetta_03.carcfg` the port loads has the same type 1 / preset 17, and the
+        port resolves it to the same colour (`paint::tests::stock_jetta_paint_matches_pcsx2`). So the paint is the
+        same and PCSX2's brighter, redder body is in the shading (lights, reflection, paint map), not the choice.
       - Frame alpha (the source weight with `m_useFbAlpha`, 19 of 39 files): the port writes each draw's own As where
         the GS writes As (blending never touches it; the clear writes 0, the sky hat and single-texture city / prop
         draws their texel × vertex alpha, `city_window` its base texture's alpha, `city_road` its grain's, the decal

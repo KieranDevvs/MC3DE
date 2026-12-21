@@ -356,6 +356,20 @@ mod tests {
     }
 
     #[test]
+    fn stock_jetta_paint_matches_pcsx2() {
+        // vp_jetta_03.carcfg: PaintType 1, PaintPreset 17. PCSX2 (rival_icons state, in race) holds the player's
+        // job at configuration object +0x122C with `m_paintColor1` (+0x2C) = (0.05, 0.0078, 0.0078) (GU-128).
+        let Some(p) = packs() else { return };
+        let g = PaintJob::groups(&p).unwrap();
+        let cfg = crate::tune::Tune::parse("type: a\nCarCfg {\n  PaintType 1 \n  PaintPreset 17 \n}\n");
+        let job = PaintJob::from_carcfg(&cfg, &g).unwrap();
+        assert_eq!(job.paint_type, 1);
+        for (a, b) in job.color1.iter().zip([0.05, 0.0078, 0.0078]) {
+            assert!((a - b).abs() < 1e-4, "{:?}", job.color1);
+        }
+    }
+
+    #[test]
     fn palette_ramps_from_stop_0_to_paint_colour() {
         let job = PaintJob { color1: [1.0, 0.5, 0.0], ..PaintJob::default() };
         let p = job.palette();

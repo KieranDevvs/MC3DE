@@ -550,6 +550,11 @@ texture upload path, not traced.
   of the gradient's stop-0 colour (the highlight) towards the middle. Enamel (inset 0, an empty sprite) is the flat
   `m_paintColor1`. Then, with `m_additivePaint` (1 for every job: additive), the nearby city lights are added.
 
+**Runtime path (observed 2026-12-21, PCSX2).** The vehicle update FUN_002DA1C0 copies each car's body matrix to its
+render object +0xA0..+0xCC and calls FUN_002FBF40, which applies the configuration (FUN_002C6678) to render object
++0x304, the object that holds the paint fields below. In a San Diego race the player's object read PaintType 1,
+PaintPreset 17, `m_paintColor1` (0.05, 0.0078, 0.0078), as the stock `vp_jetta_03.carcfg` gives.
+
 **Selection (0x2C6BF0..0x2C6D90, FUN_002C8C90; ported in `mc3_assets::paint`).** The car embeds its job at
 +0x122C. `PaintType` (cfg +0x3B) → car +0x1218 and the job's `m_paintType`; `PaintPreset` (+0x3C, signed) → car
 +0x121C. A preset ≥ 0 copies job `groups[type][preset]` (FUN_002CBCE0; both clamped, type 0..6, preset to the
