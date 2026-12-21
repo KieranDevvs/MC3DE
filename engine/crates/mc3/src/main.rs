@@ -2919,6 +2919,9 @@ struct Game {
     /// slot, sized at the upload).
     icon_params: icons::Params,
     icon_model: Option<(Scene, Option<ModelId>)>,
+    /// The icon slots per view and the views (M-01: each local player's view draws its own set, FUN_003DB3E8 run
+    /// per view player).
+    icon_views: (usize, usize),
     /// The type-3 world icon `ctf_flag` (DAT_00711C0C): capture the flag's carrier (FUN_003E4580) and tag's it car
     /// (FUN_003CE540).
     flag_icon_model: Option<(Scene, Option<ModelId>)>,
@@ -3638,6 +3641,7 @@ impl Game {
             marker_models: Vec::new(),
             icon_params: icons::Params::default(),
             icon_model: None,
+            icon_views: (1, 1),
             flag_icon_model: None,
             icon_transparency: args.settings.icon_transparency,
             race_bangers: Vec::new(),
@@ -5315,7 +5319,12 @@ impl Game {
         }
         // One icon slot per racer car (the opponents, AI and local players); the flag icon one per flag (+0x1394, at
         // most 3: FUN_003E4580's carriers +0x1328..+0x1330), then one per flag column (FUN_003CA320).
-        let slots = self.opponents.len().max(1);
+        // With several local players each view has its own icon set (the AI racers and the other local players,
+        // player 1 included), masked to that view.
+        let views = 1 + self.opponents.iter().filter(|o| o.local.is_some()).count();
+        let per_view = if views > 1 { self.opponents.len() + 1 } else { self.opponents.len().max(1) };
+        self.icon_views = (per_view, views);
+        let slots = per_view * views;
         for (model, n) in [(&mut self.icon_model, slots), (&mut self.flag_icon_model, 3 + ctf::FLAG_COLUMNS)] {
             if let Some((scene, id)) = model {
                 let per = scene.instances.len();
@@ -5330,6 +5339,13 @@ impl Game {
                 })).collect();
                 *id = Some(renderer.add_model(device, queue, scene));
                 scene.instances.truncate(per);
+            }
+        }
+        if let (Some((scene, Some(id))), true) = (&self.icon_model, views > 1) {
+            let per = scene.instances.len();
+            for v in 0..views {
+                let mask: Vec<bool> = (0..slots * per).map(|j| j / per / per_view == v).collect();
+                renderer.set_view_mask(*id, v, Some(&mask));
             }
         }
         self.upload_bangers(renderer, device, queue);
@@ -11359,10 +11375,16 @@ impl Game {
         // The racers' world icons (race slot +0x11C, FUN_003DB3E8, before the markers): unless paused (DAT_00616330,
         // cleared by the pause state's FUN_001A3AA8) or the HUD is off (manager +0x98), `fx_opponent_icon` (type 1)
         // over each AI racer whose car is not a ghost (+0x139), then over every other local player (colour 0, no
-        // team session). Split-screen views share player 0's set. Capture the flag (FUN_003E4810 → FUN_003E4580) and
+        // team session; player 1 in the others' views). Each view builds its own set from its own eye (M-01). Capture the flag (FUN_003E4810 → FUN_003E4580) and
         // tag (FUN_003CE540) have their own slots, with the `ctf_flag` (type 3) over a carrier / the it car.
         if let Some(w) = &self.world {
-            let eye = view.inverse().w_axis.truncate();
+            let (per_view, views) = self.icon_views;
+            let mut flag_icons: Vec<(&vehicle::Car, icons::Icon)> = Vec::new();
+            let mut icon_mats = vec![glam::Mat4::ZERO; per_view * views];
+            let mut icon_cols = vec![[0.0f32; 4]; per_view * views];
+            for viewer in 0..views {
+            let (vproj, _, eye) = self.player_matrices(viewer, aspect);
+            let tan_half = 1.0 / vproj.y_axis.y;
             let mut icons_drawn: Vec<(&vehicle::Car, icons::Icon)> = Vec::new();
             if self.hud_on {
                 let list = vehicle_list(&self.opponents);
@@ -11379,7 +11401,11 @@ impl Game {
                     let ai = list.iter().enumerate().filter(|(_, v)| v.is_some_and(|k| self.opponents[k].local.is_none()));
                     let locals = list.iter().enumerate().filter(|(_, v)| v.is_none_or(|k| self.opponents[k].local.is_some()));
                     for (i, v) in ai.chain(locals) {
-                        let icon = icons::ctf_icon(c.carried(i).is_some(), v.is_none(), c.bomb, c.cooldown.get(i).copied().unwrap_or(0.0));
+                        let own = match v {
+                            None => viewer == 0,
+                            Some(k) => self.opponents[*k].local == Some(viewer),
+                        };
+                        let icon = icons::ctf_icon(c.carried(i).is_some(), own, c.bomb, c.cooldown.get(i).copied().unwrap_or(0.0));
                         if let (Some(icon), Some(car)) = (icon, car_of(v)) {
                             icons_drawn.push((car, icon));
                         }
@@ -11395,31 +11421,55 @@ impl Game {
                         .filter(|o| o.local.is_none())
                         .enumerate()
                         .map(|(i, o)| (&o.car, plain(by_team(paint.map_or(0, |pt| pt.locals) + i).unwrap_or_else(|| icons::racer_color(o.cop)))));
-                    let locals = self.opponents.iter().filter(|o| o.local.is_some()).enumerate().map(|(i, o)| (&o.car, plain(by_team(1 + i).unwrap_or(0))));
-                    icons_drawn.extend(ai.chain(locals));
+                    // Every other local player (FUN_003DB3E8 offline): player 1 in the other players' views too.
+                    let player = self.car.as_ref().filter(|_| viewer != 0).map(|c| (c, plain(by_team(0).unwrap_or(0))));
+                    let locals = self
+                        .opponents
+                        .iter()
+                        .filter(|o| o.local.is_some())
+                        .enumerate()
+                        .filter(|(_, o)| o.local != Some(viewer))
+                        .map(|(i, o)| (&o.car, plain(by_team(1 + i).unwrap_or(0))));
+                    icons_drawn.extend(ai.chain(player).chain(locals));
                 }
             }
             // FUN_002FF480: car +0x139 (not a ghost) and, unless `always`, not paused.
             icons_drawn.retain(|(car, icon)| !car.ghost && (icon.always || !self.hud_paused));
-            for (kind, model, slots) in [(1u8, &self.icon_model, self.opponents.len().max(1)), (3, &self.flag_icon_model, 3 + ctf::FLAG_COLUMNS)] {
-                let Some((scene, Some(id))) = model else { continue };
+            for (k, (car, icon)) in icons_drawn.iter().filter(|(_, i)| i.kind == 1).enumerate().take(per_view) {
+                let pos = car.pose(w).w_axis.truncate();
+                let d = pos.distance(eye);
+                icon_mats[viewer * per_view + k] = icons::matrix(pos, car.bound_top(), self.clock, icons::scale_of(1, d, tan_half));
+                icon_cols[viewer * per_view + k] = markers::mem42(self.icon_params.color(icon.colour, icon.pulse, icon.immune, self.clock, icons::fade(d)), 1.0);
+            }
+            // The `ctf_flag` model has one set: player 1's view's.
+            if viewer == 0 {
+                flag_icons = icons_drawn.into_iter().filter(|(_, i)| i.kind == 3).collect();
+            }
+            }
+            if let Some((scene, Some(id))) = &self.icon_model {
+                let per = scene.instances.len();
+                let base: Vec<glam::Mat4> = scene.instances.iter().map(|i| i.transform).collect();
+                let m: Vec<glam::Mat4> = icon_mats.iter().flat_map(|m| base.iter().map(move |b| *m * *b)).collect();
+                let c: Vec<[f32; 4]> = icon_cols.iter().flat_map(|c| std::iter::repeat_n(*c, per)).collect();
+                renderer.set_instances_colored(queue, *id, &m, &c);
+            }
+            let eye = view.inverse().w_axis.truncate();
+            if let Some((scene, Some(id))) = &self.flag_icon_model {
+                let slots = 3 + ctf::FLAG_COLUMNS;
                 let per = scene.instances.len();
                 let mut mats = vec![glam::Mat4::ZERO; slots];
                 let mut cols = vec![[0.0f32; 4]; slots];
-                for (k, (car, icon)) in icons_drawn.iter().filter(|(_, i)| i.kind == kind).enumerate().take(slots) {
+                for (k, (car, icon)) in flag_icons.iter().enumerate().take(3) {
                     let pos = car.pose(w).w_axis.truncate();
                     let d = pos.distance(eye);
-                    mats[k] = icons::matrix(pos, car.bound_top(), self.clock, icons::scale_of(kind, d, tan_half));
-                    let fade = if kind == 1 { icons::fade(d) } else { 1.0 };
-                    cols[k] = markers::mem42(self.icon_params.color(icon.colour, icon.pulse, icon.immune, self.clock, fade), 1.0);
+                    mats[k] = icons::matrix(pos, car.bound_top(), self.clock, icons::scale_of(3, d, tan_half));
+                    cols[k] = markers::mem42(self.icon_params.color(icon.colour, icon.pulse, icon.immune, self.clock, 1.0), 1.0);
                 }
                 // FUN_003CA320's flag over its column (slots 3..): the defaults' state (FUN_002A4EF0,
                 // FUN_002A4DE0(0, 0)), colour `m_iconColor`.
-                if kind == 3 {
-                    for (j, (m, c)) in column_flags.iter().enumerate().take(ctf::FLAG_COLUMNS) {
-                        mats[3 + j] = *m;
-                        cols[3 + j] = *c;
-                    }
+                for (j, (m, c)) in column_flags.iter().enumerate().take(ctf::FLAG_COLUMNS) {
+                    mats[3 + j] = *m;
+                    cols[3 + j] = *c;
                 }
                 let base: Vec<glam::Mat4> = scene.instances.iter().map(|i| i.transform).collect();
                 let m: Vec<glam::Mat4> = mats.iter().flat_map(|m| base.iter().map(move |b| *m * *b)).collect();

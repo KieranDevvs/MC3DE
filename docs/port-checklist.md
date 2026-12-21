@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 404 / 429 items checked (94%)**
+**Progress: 404 / 430 items checked (94%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1008,6 +1008,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       1 on a miss). Ported per car and frame (`mc3_assets::trim_lift`, `Renderer::set_trim_lift`), from this frame's probe
       where the game reads the previous one's. Verified by unit test and the values logged on the road and in the
       garage; not compared with the PS2 game.
+- [ ] GU-176 The capture-the-flag / tag flag icon in split-screen (M-01; opened 2026-12-21). FUN_003E4810 /
+      FUN_003E4580 run per view player like FUN_003DB3E8 (the viewer's own car only while it carries); the port's
+      `ctf_flag` model has one instance set, built for player 1's view (its eye and own car), so player 2's view shows
+      player 1's view's flag icons. Remaining: per-view sets as `fx_opponent_icon` has (multiplayer.md "Gaps" 5).
 - [x] GU-175 Player 2's car in split-screen (M-01; opened 2026-12-21; resolved 2026-12-21: player 2 keeps its own
       choice — garage slot 0 after a loaded save with garage cars, showroom 0 otherwise — and races that car, set up as
       the player's; verified by a two-player render with a different car for player 2, multiplayer.md "Gaps" 2). The race spawns every extra local player in a
@@ -6151,8 +6155,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (FUN_0033DF48, `frontend::step_players`) and the GO carries it into the race; the frame step is capped at 1/20 s
       with two players (FUN_001A7288 / FUN_001A7000, `max_step`); player 2 races its own car from its arcade row
       (FUN_004B6BD8's copy, `local_car`; GU-175 resolved); autocross keeps each local player's splits and delta
-      (FUN_003F26C8, `Autocross::others`). Open (multiplayer.md "Gaps"): the
-      extra players' pads' own maps and press actions, per-view world icons, pause / results for
+      (FUN_003F26C8, `Autocross::others`); each view draws its own world icons (FUN_003DB3E8 per view). Open (multiplayer.md "Gaps"): the
+      extra players' pads' own maps and press actions, the flag icon per view (capture the flag), pause / results for
       player 2, two-player replays (2026-12-07: each has its own camFX, the player update's
       DrivingRumble from its speed, its slipstream fire's Shake, applied to its camera or its transition view; no player activates a special ability in
       split-screen — 0x513BE8 takes the IN_ZONE press only when DAT_00619B10 +0x50 is 1 — and the look-back and
