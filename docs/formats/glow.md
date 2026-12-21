@@ -158,8 +158,9 @@ does not apply to alpha. Mask 0xF = RGBA (the defaults table), 7 = RGB only (alp
   draws keep the frame alpha under them, so the number plates (`colorwrite rgb`), the carpaint and the lights drawn
   after it no longer feed the glow. The city's class-2 template 6 `doublesided` (both
   passes `colorwrite rgb`; templates 5 `hdr_object` and 7 `double_sided_hdr_object` are `rgba`) is exported with its
-  state 9 = 7 and keeps the frame alpha the same way (2026-12-21). Not modelled yet: `colorwrite a` (alpha only), the
-  city's other `rgb` passes (water passes 2 / 3, `city_specular` pass 1) and the per-pass alpha of the folded layered
+  state 9 = 7 and keeps the frame alpha the same way (2026-12-21), as does `city_specular` (both PS2 passes
+  `colorwrite rgb`; one material each in Atlanta, Detroit and San Diego, drawn in the decal slot). Not modelled yet:
+  `colorwrite a` (alpha only), the water's `rgb` passes 2 / 3 and the per-pass alpha of the folded layered
   passes (GU-128).
 
 ## Phase 4: the reflection target and its alpha sprite (traced 2026-12-13)

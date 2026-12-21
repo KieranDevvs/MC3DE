@@ -819,6 +819,8 @@ struct Pipelines {
     /// `template_blend_z` / `template_test_z` without the frame alpha write (template 6 `doublesided`'s
     /// `colorwrite rgb`, `Batch::rgb_only`); the template's no-z and fail pipelines write colour only already.
     template_blend_z_rgb: wgpu::RenderPipeline,
+    /// `decal` without the frame alpha write (`city_specular`, drawn in the decal slot, `Batch::rgb_only`).
+    decal_rgb: wgpu::RenderPipeline,
     template_test_z_rgb: wgpu::RenderPipeline,
     cutout_pass: wgpu::RenderPipeline,
     cutout_fail: wgpu::RenderPipeline,
@@ -941,6 +943,7 @@ impl Pipelines {
             (&c.type_gequal_fail, &oc.type_gequal_fail),
             (&self.template_blend_z, &self.template_blend_z_rgb),
             (&self.template_test_z, &self.template_test_z_rgb),
+            (&self.decal, &self.decal_rgb),
         ]
         .into_iter()
         .find(|(p, _)| std::ptr::eq(*p, pipeline))
@@ -1746,6 +1749,7 @@ impl Renderer {
             // AFAIL RGB only: a failing texel keeps the frame alpha.
             city_blend_fail: make_full("city-blend-fail", "vs_main", "fs_city_blend_fail", Some(normal), false, None, wgpu::ColorWrites::COLOR),
             decal: make("decal", "fs_decal", None, true),
+            decal_rgb: make_full("decal-rgb", "vs_main", "fs_decal", None, true, None, wgpu::ColorWrites::COLOR),
             translucent: make("translucent", "fs_translucent", Some(normal), true),
             // City road reflectors: in the decal slot (pass 8: ABE 0, so Cs; ALWAYS; z write), with their own
             // `colorwrite rgba` and basecolor, so they write As (city.md "Road reflectors").
