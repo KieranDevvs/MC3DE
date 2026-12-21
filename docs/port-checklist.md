@@ -2103,7 +2103,14 @@ values below are interim placeholders that keep the engine runnable; each must b
         the shared `Lcg`, engine_sound.rs `VehicleEngineSound::update`), driven by the drive state and the frame's
         `dt`; the drive state replays exactly, so the open question is whether the sound's `dt` in playback is the
         recorded step or the real frame time (a different draw count would shift the seed the car simulation also
-        draws from). Needs a live, unmuted record-and-replay in the app.
+        draws from). Answered from the code the same day: the app passes the
+        sound the wall-clock frame time (`App::update`, `let dt = (now - self.last)…min(0.1)`), live and in playback.
+        The voice sets draw once per update (engine_sound.rs: the RPM warble, modes 1 / 2, and each layer's volume
+        warble when its volume is not 0), so the count follows the rendered frames (one per replay packet) but the
+        volume draws depend on `dt`-smoothed values; a playback at a different frame rate can draw a different number
+        of times and shift the seed the car simulation shares. Next: trace which step the game's vehAudio update
+        (FUN_002D14B8 and its caller) is given (likely the world step DAT_00618E20, which the replay reproduces) and
+        pass the engine sounds that step instead of the wall-clock time.
       - Frame rate: the engine records one packet per rendered frame, so above 60 Hz the 128 KiB stream fills sooner
         than on the PS2 (the cap still drops silently).
       - (Resolved 2026-12-20: race end. FUN_003ECB40 case 6 offline (DAT_00619D5C +0x10 < 0; ≥ 0 is online) calls
