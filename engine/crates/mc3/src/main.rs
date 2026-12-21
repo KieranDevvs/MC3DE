@@ -225,11 +225,16 @@ fn replay_car(w: &World, car: &Car) -> replay::CarView {
     }
 }
 
-fn game_step(frame: f32, warp: f32) -> (f32, f32) {
+/// The race's longest frame step (FUN_001A7288 sets the step mode's rate +0x50 = 25, or 20 with DAT_00619B14 +0x50 ≥ 2
+/// local players; FUN_001A7000 makes DAT_00618E34 = 1 / rate).
+fn max_step(players: usize) -> f32 {
+    if players >= 2 { 1.0 / 20.0 } else { 1.0 / 25.0 }
+}
+
+fn game_step(frame: f32, warp: f32, max: f32) -> (f32, f32) {
     const MIN: f32 = 1e-4;
-    const MAX: f32 = 1.0 / 25.0;
-    let real = ((frame.clamp(MIN, MAX) * 65535.0) as u32 & 0xFFFF) as f32 / 65535.0;
-    (real, (real * warp).clamp(MIN, MAX))
+    let real = ((frame.clamp(MIN, max) * 65535.0) as u32 & 0xFFFF) as f32 / 65535.0;
+    (real, (real * warp).clamp(MIN, max))
 }
 
 /// What a frame through the replay recorder ends with (`Game::run_frame`).
@@ -7380,6 +7385,7 @@ impl Game {
     /// (FUN_001BEE80: every 30th frame the player's position). Playing (state 3) the same values are read in their
     /// place (FUN_0050F098) and the position compared. Without a recorder (the headless runs) just the frame.
     fn run_frame(&mut self, controls: Controls, dt: f32) -> ReplayFrame {
+        let max = max_step(self.local_players());
         let Some(r) = self.replay.as_mut().filter(|r| r.coder.recording() || r.coder.playing()) else {
             self.tick(controls, dt);
             return ReplayFrame::Continue;
@@ -7391,7 +7397,7 @@ impl Game {
         let (warp, step) = if playing {
             (r.coder.read_u16(), r.coder.read_u16())
         } else {
-            let (w, s) = (replay::quantise_warp(self.time_scale), replay::quantise_step(dt.clamp(1e-4, 1.0 / 25.0)));
+            let (w, s) = (replay::quantise_warp(self.time_scale), replay::quantise_step(dt.clamp(1e-4, max)));
             r.coder.write_u16(w);
             r.coder.write_u16(s);
             (w, s)
@@ -7523,15 +7529,16 @@ impl Game {
         // than 1/25 s runs slow as in the game.
         // Through the replay recorder (`run_frame`) the frame's warp and quantised step are the recorded ones, and the
         // fixed physics steps follow that quantised world step, so a replay meets the same steps.
+        let max = max_step(self.local_players());
         let (real_dt, dt, physics_dt) = match self.replay_step.take() {
             Some((warp, real)) => {
-                let world = (real * warp).clamp(1e-4, 1.0 / 25.0);
+                let world = (real * warp).clamp(1e-4, max);
                 (real, world, world)
             }
             None => {
                 let warp = (self.time_scale.clamp(0.0, 1.0) * 65535.0) as u32 as f32 / 65535.0;
-                let physics_dt = (dt.clamp(1e-4, 1.0 / 25.0) * warp).clamp(1e-4, 1.0 / 25.0);
-                let (real_dt, dt) = game_step(dt, warp);
+                let physics_dt = (dt.clamp(1e-4, max) * warp).clamp(1e-4, max);
+                let (real_dt, dt) = game_step(dt, warp, max);
                 (real_dt, dt, physics_dt)
             }
         };
@@ -14061,6 +14068,8 @@ struct Arcade {
     /// Per vehicle, FUN_004D4678's `IsUnlocked(VAI, car, 1)`: MenuCustom's opponent car takes only these. Without a
     /// profile the port has no unlock rows, so every car passes (the default).
     car_ai_allowed: Vec<bool>,
+    /// The connected controllers for `CM_<n>_Players` (`frontend::step_players`), refreshed before each change.
+    pads: usize,
 }
 
 /// FUN_00363A40 (vt+0xE4, after each change too): a player's garage choice past the garage's cars (DAT_006E08FC)
@@ -15175,6 +15184,7 @@ impl Arcade {
             flag_transfer_off: false,
             sel: CarSelect::new(game, args),
             car_ai_allowed,
+            pads: 1,
         };
         a.rebuild();
         Ok(a)
@@ -15215,8 +15225,8 @@ impl Arcade {
             pause::Action::ArcadeCity => self.setup.step_city(&self.world, dir),
             pause::Action::ArcadeType => self.setup.step_type(&self.world, dir),
             pause::Action::ArcadeRace => self.setup.step_race(&self.world, dir),
-            // FUN_0033DF48 offline: 1 .. min(2, the connected pads); one local player here (M-01).
-            pause::Action::ArcadePlayers => self.setup.players = 1,
+            // FUN_0033DF48 offline: 1 .. min(2, the connected pads), player i on controller i.
+            pause::Action::ArcadePlayers => self.setup.players = frontend::step_players(self.setup.players, dir, self.pads),
             pause::Action::ArcadeCar(i) => {
                 self.sel.step(i, dir);
             }
@@ -21577,6 +21587,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         let dir = if pressed & 0x8000 != 0 { -1 } else if pressed & 0x2000 != 0 { 1 } else { 0 };
         if dir != 0 {
             a.screen.menu.side(dir);
+            a.pads = self.input.pad_count().max(1);
             a.change(dir, &self.game.strings);
             if let Some(k) = a.sel.current {
                 self.game.pick_slot(k);
@@ -21616,6 +21627,8 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             // and slots.
             self.args.user_race = a.user_race().cloned();
             self.args.laps = Some(laps);
+            // FUN_0034C870 copies the players (set-up +0x50) and their layout (+0x54: 0, or 2 for two) to the session.
+            self.args.players = a.setup.players.clamp(1, 2) as usize;
             self.args.last_man_out = a.race_type.is_some_and(|t| t.last_man_out);
             // FUN_0034C870 copies the set-up (its limit +0x2C) to the session.
             self.args.point_limit = Some(a.battle.limit);
@@ -24515,12 +24528,14 @@ mod frustum_tests {
 
     #[test]
     fn game_step_clamps_to_a_twenty_fifth_and_quantises() {
-        let (r, w) = game_step(1.0 / 60.0, 1.0);
+        let (r, w) = game_step(1.0 / 60.0, 1.0, max_step(1));
         assert_eq!(r, 1092.0 / 65535.0);
         assert_eq!(w, r);
-        assert_eq!(game_step(0.2, 1.0).0, 2621.0 / 65535.0);
-        assert_eq!(game_step(0.0, 1.0).1, 1e-4);
-        let (r, w) = game_step(1.0 / 30.0, 0.239);
+        assert_eq!(game_step(0.2, 1.0, max_step(1)).0, 2621.0 / 65535.0);
+        // Two local players: 1/20 s (FUN_001A7288).
+        assert_eq!(game_step(0.2, 1.0, max_step(2)).0, 3276.0 / 65535.0);
+        assert_eq!(game_step(0.0, 1.0, max_step(1)).1, 1e-4);
+        let (r, w) = game_step(1.0 / 30.0, 0.239, max_step(1));
         assert!((w - r * 0.239).abs() < 1e-9);
     }
 

@@ -34,7 +34,7 @@ writer. Recommendation at the end.
 
 | Area | Game behaviour | Doc | Port |
 | --- | --- | --- | --- |
-| Players item | MenuArcade `CM_<n>_Players` FUN_0033DF48: offline cycles 1 .. min(2, max(pads in state 4 at DAT_006BB574 stride 0x1C0 ×4, Logitech wheels FUN_00459E50 on DAT_00619408)); writes B18 +0x4C = +0x50 = n, records' +0x10 = i | frontend.md "Arcade" (line 303), this doc | **pinned to 1** (main.rs `ArcadePlayers => players = 1`) |
+| Players item | MenuArcade `CM_<n>_Players` FUN_0033DF48: offline cycles 1 .. min(2, max(pads in state 4 at DAT_006BB574 stride 0x1C0 ×4, Logitech wheels FUN_00459E50 on DAT_00619408)); writes B18 +0x4C = +0x50 = n, records' +0x10 = i | frontend.md "Arcade" (line 303), this doc | ported 2026-12-21 (`frontend::step_players`; the gilrs pads, the keyboard counting as player 1's controller when none is connected, a PC choice; MenuCustomRaceType's GO carries the count into the race) |
 | Car pick, player 2 | per-player car row FUN_0033E520 → FUN_00348018(player), labels `P%d Owned:` / `P%d Stock:`; FUN_004B6BD8 applies both configs | frontend.md "Arcade" | rows exist (`frontend.rs` 801) but only player 1 reaches the race; `--players` spawns copies of player 1's car (main.rs 3030) |
 | Layout | B10 +0x54 = 2, halves stacked | camera.md "Split-screen viewports", this doc | ported (`split_layout`, `split_viewport`, `render_views`) |
 | Opponents | capped at 3 (FUN_0034B3A8 / FUN_0034C870) | frontend.md "Race options" | ported (`max_opponents`) |
@@ -49,7 +49,7 @@ writer. Recommendation at the end.
 | Glow / prop glow | buffers per player, caps 350 / n, prop draw distance halved | glow.md 298, 398 | ported |
 | Sparks | unstretched in split screen | particles.md 256 | ported (`spark_streaks`) |
 | Pickups | view range ±2 | abilities.md 159 / 183 | ported |
-| Frame step | clamp max 1/20 s with B14 +0x50 ≥ 2 (else 1/25) | main.rs 143 comment (abilities.md 450) | **not applied** (`game_step` hard-codes 1/25) |
+| Frame step | clamp max 1/20 s with B14 +0x50 ≥ 2 (else 1/25) | abilities.md "In a race the step mode" | ported 2026-12-21: FUN_001A7288 sets the step mode's rate +0x50 = 25.0, or 20.0 with DAT_00619B14 +0x50 ≥ 2, and FUN_001A7000 makes DAT_00618E34 = 1 / rate (`max_step`) |
 | World icons | per-view icon sets | race.md "World icons" (line 650) | **not ported**: every view shows player 0's set |
 | Replay | packet 0x1F bytes with +0x50 == 2 (FUN_0042FCF8), both cars' controls FUN_0050F2C8 | replay.md §2 / §3 | replay itself is X-22 (open) |
 | Damage / wreck | +0x50 < 2 gates (damage.md 53 / 176), stats per local player | damage.md | ported |
@@ -59,10 +59,19 @@ writer. Recommendation at the end.
 
 ### Gaps (prioritised)
 
-1. **Front end → race with two players** (traced). Let `CM_<n>_Players` cycle 1..min(2, connected pads) as
-   FUN_0033DF48 does (gilrs pad count; wheels count too), carry `setup.players` into the race launch (currently
-   only `--players` sets it), and use the layout from FUN_0034C870 (0 / 2). Docs: frontend.md "Arcade"; this file §0.
-2. **Player 2's own car** (traced). Spawn player 2 from car config +0x120 + 0x2C (its garage slot or showroom car,
+1. ~~Front end → race with two players~~ (done 2026-12-21). FUN_0033DF48 offline: n = +0x4C + dir; the
+   controllers = max(pads in state 4 at DAT_006BB574 stride 0x1C0 over four ports, Logitech wheels FUN_00459E50 on
+   DAT_006D8F84 / DAT_006D9044), capped at 2; one controller keeps 1, two wrap n into 1..2 ((n − 1) mod 2 + 1), none
+   leaves n unwrapped (the port counts the keyboard, so never none); +0x4C = +0x50 = n and the records' +0x124 +
+   0x2C·i = i (controller i). The GO copies it to the race (`args.players`).
+2. **Player 2's own car** (traced, 2026-12-21 further). The per-player choice is the byte DAT_006F2CF0 + p (0 a
+   garage slot, 1 a showroom car) and the u16 DAT_006F2CF2 + 2p (the index); FUN_00348018 indexes them so
+   (0x3480B4..0x3480DC, 0x348100..0x348110). They are BSS (past the file's 0x677074) and outside the saved options
+   structure (0x6E0398 .. 0x6F2CBC), so not saved; FUN_00577980 (the profile reset: a new save FUN_0037EBC8, Continue
+   Without Saving FUN_0037E230 / FUN_0037E5A0, MenuConfirm's yes 0x26 FUN_0033BAF0, and FUN_005750C0 at 0x575360)
+   sets both players to showroom index 0 (0x5779C8..0x5779D8). Still to trace: whether loading an existing save
+   passes through FUN_00577980 (else player 2 starts on garage index 0), and the race start's copy of player 2's
+   record (+0x120 + 0x2C) into its car (FUN_004B6BD8). Spawn player 2 from car config +0x120 + 0x2C (its garage slot or showroom car,
    paint, parts, tune, vinyl, ability) instead of cloning player 1's (main.rs 3030..3066). Docs: frontend.md
    "Arcade" car select; customisation.md 290 (split-screen players' configs). The ability is one kind per session
    (player 0's, FUN_005102C8), and nobody activates it in split-screen anyway.

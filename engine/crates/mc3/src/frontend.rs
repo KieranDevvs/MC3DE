@@ -871,6 +871,16 @@ impl ArcadeSetup {
 
 }
 
+/// FUN_0033DF48 offline (DAT_00617AE0 = 0): MenuArcade's `CM_<n>_Players` stepped by `dir` and wrapped into
+/// 1 ..= min(2, controllers), the controllers being the pads in state 4 (DAT_006BB574, stride 0x1C0, four ports) or the
+/// Logitech wheels (FUN_00459E50), whichever is more; with one controller it stays 1. With none the game leaves the
+/// stepped count unwrapped; the port counts the keyboard as player 1's controller (PC-only), so `pads` ≥ 1 here.
+pub fn step_players(players: i32, dir: i32, pads: usize) -> i32 {
+    let count = pads.clamp(1, 2) as i32;
+    let n = players + dir;
+    if count == 1 { 1 } else { (n - 1).rem_euclid(count) + 1 }
+}
+
 /// FUN_0034B3A8: the set-up's opponent maximum (+0x40 when MenuArcade's cross sets it): autocross (21) 6, else the
 /// race record's `OpponentCount` (+0x0F) capped at 5 (3 with two players or more); user races 4 / 5 (paint, 20) /
 /// 3 are not offered here.
@@ -1531,6 +1541,15 @@ pub fn traffic_label(v: i32) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn players_wrap_over_the_controllers() {
+        use super::step_players;
+        assert_eq!((step_players(1, 1, 1), step_players(1, -1, 1)), (1, 1));
+        assert_eq!((step_players(1, 1, 2), step_players(2, 1, 2), step_players(1, -1, 2)), (2, 1, 2));
+        // Four pads still cap at two.
+        assert_eq!((step_players(2, 1, 4), step_players(1, 0, 4)), (1, 1));
+    }
+
     #[test]
     fn nickname_needs_two_characters() {
         assert!(!super::nickname_accepted(""));

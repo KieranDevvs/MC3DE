@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 403 / 428 items checked (94%)**
+**Progress: 403 / 429 items checked (94%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1008,6 +1008,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       1 on a miss). Ported per car and frame (`mc3_assets::trim_lift`, `Renderer::set_trim_lift`), from this frame's probe
       where the game reads the previous one's. Verified by unit test and the values logged on the road and in the
       garage; not compared with the PS2 game.
+- [ ] GU-175 Player 2's car in split-screen (M-01; opened 2026-12-21). The race spawns every extra local player in a
+      copy of player 1's car (model, paint, tune). The game gives each player its own choice (DAT_006F2CF0 + p, index
+      DAT_006F2CF2 + 2p; showroom 0 after the profile reset FUN_00577980) and copies it into the set-up's +0x120 +
+      0x2C·p. Remaining: the arcade's per-player car row, the load path's initial value and FUN_004B6BD8's copy
+      (multiplayer.md "Gaps" 2).
 - [ ] GU-174 Cutscene actors' shader passes (F-51; opened 2026-12-21 with F-19's rider passes). A cutscene actor is a
       pedestrian instance (FUN_0045E968) drawn by FUN_00460350 through program 1's skinned entry; whether that draw
       runs the rider shader classes' draws (vt+0x28: the record colours, mem 53, the reflection scale) and the
@@ -6140,8 +6145,12 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       own), drawn in its viewport (hud.md "Splashes": centre at viewport x + w/2, y + h · Height, Height ≥ 0.272
       with several players, images 50 lower with two). Their lap-counter messages (Final Lap, Best Lap) too. Their splashes play their own sounds
       (each HUD manager's splash has its own sound object, FUN_00449AF8 in place, played by FUN_00297090; the
-      countdown therefore plays once per HUD). Open: the
-      extra players' own cars from the front end (U-03) (2026-12-07: each has its own camFX, the player update's
+      countdown therefore plays once per HUD). 2026-12-21: MenuArcade's `CM_<n>_Players` steps 1..min(2, controllers)
+      (FUN_0033DF48, `frontend::step_players`) and the GO carries it into the race; the frame step is capped at 1/20 s
+      with two players (FUN_001A7288 / FUN_001A7000, `max_step`). Open (multiplayer.md "Gaps"): the
+      extra players' own cars from the front end (U-03; player 2 still races a copy of player 1's car, GU-175), their
+      pads' own maps and press actions, per-view world icons, players 2..n's cinematic camera, pause / results for
+      player 2, split-screen autocross (2026-12-07: each has its own camFX, the player update's
       DrivingRumble from its speed, its slipstream fire's Shake, applied to its camera or its transition view; no player activates a special ability in
       split-screen — 0x513BE8 takes the IN_ZONE press only when DAT_00619B10 +0x50 is 1 — and the look-back and
       ability time warpers are disabled with several players (FUN_0051C150's enabled flag), as now ported;

@@ -168,6 +168,11 @@ impl Input {
         self.pad_state().map_or(0, |p| p.buttons)
     }
 
+    /// The connected gamepads (gilrs order: player n + 1 on pad n).
+    pub fn pad_count(&self) -> usize {
+        self.gilrs.as_ref().map_or(0, |g| g.gamepads().count())
+    }
+
     /// The first gamepad as the game sees a pad: button word and stick bytes (0 = left / up, 255 = right / down).
     pub fn pad_state(&mut self) -> Option<PadState> {
         self.pad_state_of(0)
