@@ -22445,6 +22445,16 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                 let m = c.pose(w);
                 let p = m.w_axis;
                 let h = m.z_axis.x.atan2(m.z_axis.z).to_degrees();
+                // The view's direction and vertical field of view (degrees), unprojected from the last view-projection.
+                let (look, fovy) = match self.game.last_view_proj {
+                    Some(vp) => {
+                        let inv = vp.inverse();
+                        let at = |x: f32, y: f32| -> Vec3 { (inv.project_point3(Vec3::new(x, y, 0.5)) - self.game.last_eye).normalize_or_zero() };
+                        let (top, bottom) = (at(0.0, 1.0), at(0.0, -1.0));
+                        (at(0.0, 0.0), top.dot(bottom).clamp(-1.0, 1.0).acos().to_degrees())
+                    }
+                    None => (Vec3::ZERO, 0.0),
+                };
                 // The car rig as the update leaves it (slot 1 is added at the draw), for PCSX2 comparisons (GU-128).
                 let r = &self.game.car_rig.rig;
                 let v = |v: Vec3| format!("[{:.4},{:.4},{:.4}]", v.x, v.y, v.z);
@@ -22452,7 +22462,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                     "{{\"dirs\":[{},{},{}],\"colors\":[{},{},{}],\"ambient\":{}}}",
                     v(r.directions[0]), v(r.directions[1]), v(r.directions[2]), v(r.colors[0]), v(r.colors[1]), v(r.colors[2]), v(r.ambient)
                 );
-                format!("{{\"pos\":[{:.2},{:.2},{:.2}],\"heading\":{h:.1},\"speed\":{:.2},\"rig\":{rig},\"eye\":{}}}", p.x, p.y, p.z, c.speed(w), v(self.game.last_eye))
+                format!("{{\"pos\":[{:.2},{:.2},{:.2}],\"heading\":{h:.1},\"speed\":{:.2},\"rig\":{rig},\"eye\":{},\"look\":{},\"fovy\":{:.2}}}", p.x, p.y, p.z, c.speed(w), v(self.game.last_eye), v(look), fovy)
             }
             _ => "null".into(),
         };

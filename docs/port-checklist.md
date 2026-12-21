@@ -2027,6 +2027,12 @@ values below are interim placeholders that keep the engine runnable; each must b
         448 frames (about 190 pixels) but the PS2's runs from the roof at y ≈ 215 to the bumper at ≈ 400 and the
         port's from ≈ 250 to ≈ 420 (the horizon about level in both). Next: the PS2's look-at / view matrix and its
         projection (vertical scale) from the state against the port's.
+        The port's view there (control `state` `look` / `fovy`, unprojected from the last view-projection): direction
+        (0.977, 0.0016, −0.213), level (0.09°), vertical field of view 40.0°. In the PS2 state an orthonormal matrix
+        with the same eye sits at EE 0x19F314 (rows x (0.216, 0, 0.976), y (0.255, 0.965, −0.057), z (−0.942, 0.262,
+        0.209): looking along −z, 15.2° down), but it is not shown to be the render view: the far rail / horizon sits
+        at about the same row in both frames, which a 15° difference in pitch would move by well over 100 pixels.
+        Still to find: the PS2's actual view and projection (the matrix the city draw uploads to VU1).
       - The same matched frame shows the player's Jetta from behind: PCSX2's paint reads brighter and redder (boot
         lid (50, 44, 43) vs the port's (35, 32, 32); rear panel (47, 21, 21) vs (29, 15, 15)) with its camera a little
         closer. Not a fair paint check yet: the port loaded the stock `vp_jetta_03`, while the state's car may carry
