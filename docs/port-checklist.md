@@ -1867,8 +1867,14 @@ values below are interim placeholders that keep the engine runnable; each must b
         test 1 and no z write (FUN_0052EE80(0)) and restores none; the view draw sets ATST 1 (GS ALWAYS,
         FUN_0052F360 packs DAT_0070E5AC raw) only around its clear (0x511828, restored at 0x511898); most of the 54
         FUN_0052EEC0 callers save and restore DAT_0070E5AC (e.g. FUN_001D0420 0x1D0554, FUN_001D9558 0x1D9600,
-        FUN_001F5470 0x1F5514), so the value at the sun is the last unrestored setter's, which needs their order (or a
-        PCSX2 GS read at the sun draw). Its depth tests take the port's depth buffer as the GS's: the sky hat
+        FUN_001F5470 0x1F5514), so the value at the sun is the last unrestored setter's. The unrestored ones in the view
+        draw's path: the scene loop's debris renderer FUN_001CEED0 (6) and FUN_005641E8 (6, from FUN_0024A810),
+        0x511AE0 FUN_0052F678 (7) after the city draw, then the glow copy FUN_001C9398 (1, from FUN_001CD4E8 at
+        0x511C18, one view only); after the glow only savers run (the library FUN_001D9558, the trails
+        FUN_001D0420) apart from FUN_001D7BA0 (ATST = DAT_0069E394, reached from FUN_001D7690 ← FUN_001D647C, no
+        caller or table entry found). Inference: with one view and FUN_001D7BA0 not run, the sun inherits ATST 1
+        (ALWAYS), i.e. untested, as the port draws it; with two views (no glow) it would be 7 from 0x511AE0 (not
+        modelled; the port has one view's sun). Open: FUN_001D647C's role. Its depth tests take the port's depth buffer as the GS's: the sky hat
         writes no depth there (resolved 2026-12-21: the scene loop FUN_0024A810 calls each renderer's vt+0xC begin, vt+0x14 draw
         and vt+0x10 end (0x24AA10..0x24AA38); the sky renderer's vtable 0x625268 has begin FUN_0025BDD8 (z write
         +0x7C = 0 at 0x25BE94, fog +0x68 = 0), draw FUN_0025BF50 (blend set 5, then FUN_0025C1E8 at 0x25BFBC, which
