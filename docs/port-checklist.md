@@ -2560,7 +2560,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       port the same view as PCSX2 at 0:24 (the bridge, lamp and tower), so the reading and the heading convention
       hold. But the car coasts after the load: that position was read ~4 s in, while the icon frame is at 0:07.30
       (by the HOTEL sign), so the read must be taken in the first frame (pause or read at once) and the racers'
-      positions read too (player list slots 8 + 4k) to place them in the port.
+      positions read too to place them in the port. Read at once on load (memory is restored before the first frame
+      shows): the player at (−749.04, 0.01, −237.53); only player 0 is in the list's slots, so the racers are elsewhere.
+      A heap scan (0x1000000..0x2000000) for a rotation + position finds six matrix pairs 0xB0 apart at
+      0x12AF1A0..0x12AF930, 55..250 m ahead along the road and heading the same way (inferred: the racers' cars).
+      Placing racers at given spots needs a port debug option that does not exist yet, so this route stops here; the
+      brightness question may be settled statically instead (the icon's rig light sum × the colour).
 - [x] GU-95 The career's dynamic difficulty at the race set-up (`difficulty::career_preset`, G-04; opened
       2026-12-08): the checkpoint mediator's vt+0x34 FUN_003F6D60 sets the current race record's difficulty
       (+0x10 / +0x14 ratio through FUN_003F65B8, once, +0x07) and FUN_003F68F8 writes the throttle scale +0x3C
