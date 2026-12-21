@@ -1955,6 +1955,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       sprites four times wider), re-stored; in the matched San Diego view the larger haze brings the sky from
       (34, 30, 21) to (38, 33, 24) against the PS2's (37, 32, 23) and the far street from (36, 31, 27) to (42, 37, 32)
       against (41, 35, 31).
+      The flare is drawn on the PS2, only weaker: with pass 3 left out the port's lamp centre reads (165, 160, 157)
+      against the PS2's (191, 187, 210) (at a quarter size (221, 208, 219); at r 2..20 all three agree within a few
+      levels). Pass 3 differs from pass 1 only in its texture bind (FUN_0052C508 with the `fx_glowstar` object +0x13C;
+      FUN_005268F8 at 0x2536F8 is a DMA flush when the packet buffer is full), so the next places to look are that
+      texture object's TEX0 / TEX1 words (TFX, TCC, mip or LOD settings) and the condition's live `starScale` /
+      `starMultiply`.
 - [ ] GU-128 Frame-buffer glow interims (R-15; opened 2026-12-13): the chain FUN_001CD4E8 is drawn as glow.md "Pass
       chain" traces it (`mc3_render::fbglow`, fbglow.wgsl; one view only), with these choices, closed 2026-12-20 with the last two traced (the changed images not compared with the PS2 game):
       - A PCSX2 comparison (tried 2026-12-21 with GU-94's night state `rival_icons.p2s`, sd_midnight_clear): PCSX2's
