@@ -426,11 +426,11 @@ tires.SetAction(r =>
     // CarConfig.TyreSlot: eleven car designs by eight profiles, then the ten bike tyres at 88 (BikeTyreSlot).
     for (int slot = 0; slot < 98; ++slot)
     {
-        var model = loader.LoadSlot("resources/vehicle/tire.ppf", slot);
+        var model = loader.LoadTyre(slot);
         if (model.Parts.FirstOrDefault() is not { } part) continue;
         var (min, max) = ModelLoader.Bounds(part.Mesh);
         var centred = part with { Transform = System.Numerics.Matrix4x4.CreateTranslation(-(min + max) / 2) };
-        GltfExporter.Export(model with { Parts = new[] { centred } }, loader, Path.Combine(dir.FullName, $"tire_{slot}.glb"));
+        GltfExporter.Export(model with { Parts = model.Parts.Select(p => p with { Transform = centred.Transform }).ToList() }, loader, Path.Combine(dir.FullName, $"tire_{slot}.glb"));
         count++;
     }
     Console.WriteLine($"Exported {count} tyre slots.");

@@ -81,13 +81,29 @@ impl Value {
             Value::Bool(b) => b.to_string(),
             Value::Float(f) if *f == (*f as i32) as f32 => (*f as i32).to_string(),
             // FUN_0020E800 uses %f. StringExtract can see every decimal.
-            Value::Float(f) => format!("{f:.6}"),
+            Value::Float(f) => fixed(*f, 6),
             _ => String::new(),
         }
     }
     fn is_str(&self) -> bool {
         matches!(self, Value::Str(_))
     }
+}
+
+/// The game's `%.Nf` (FUN_0042F328, its own printf FUN_0042F508): the whole part, then the fraction times ten per digit
+/// in single precision, rounded towards zero as the EE does, and cut to an integer. Nothing is rounded up.
+pub fn fixed(v: f32, digits: usize) -> String {
+    let sign = if v < 0.0 { "-" } else { "" };
+    let v = v.abs();
+    let mut frac = v.fract();
+    for _ in 0..digits {
+        let exact = f64::from(frac) * 10.0;
+        frac = exact as f32;
+        if f64::from(frac) > exact {
+            frac = frac.next_down();
+        }
+    }
+    if digits == 0 { format!("{sign}{}", v.trunc()) } else { format!("{sign}{}.{:0digits$}", v.trunc(), frac as i32) }
 }
 
 /// A clip instance (FUN_0020D3D0's fields): the place matrix and colour transform, the script properties, the
@@ -1313,11 +1329,21 @@ impl Player {
 mod tests {
     use super::*;
 
+    /// Read live in the garage: the tune's values and the text drawn from them, and the movie's bar figures.
+    #[test]
+    fn decimals_are_cut_not_rounded() {
+        let read = [0.249_977_99, 0.069_978, 1.85, 2.100_797, 2.359_193_8, 2.609_991].map(|v| fixed(v, 3));
+        assert_eq!(read, ["0.249", "0.069", "1.850", "2.100", "2.359", "2.609"]);
+        let bars = [28.4, 27.4, 13.6, 25.7, 20.7].map(|v: f32| fixed(v, 6)[..4].to_owned());
+        assert_eq!(bars, ["28.3", "27.3", "13.6", "25.7", "20.7"]);
+        assert_eq!([fixed(-0.5, 1), fixed(3.0, 2), fixed(9.99, 0)], ["-0.5", "3.00", "9"]);
+    }
+
     #[test]
     fn movie_float_text_preserves_the_fraction_before_string_extract() {
         assert_eq!(Value::Float(25.8).text(), "25.799999");
         assert_eq!(Value::Float(13.6).text(), "13.600000");
-        assert_eq!(Value::Float(20.7).text(), "20.700001");
+        assert_eq!(Value::Float(20.7).text(), "20.700000");
         assert_eq!(Value::Float(25.0).text(), "25");
     }
 

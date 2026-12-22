@@ -49,7 +49,7 @@ fn view(menu: &str, side_exhaust: bool, current: usize) -> Option<usize> {
 }
 
 /// The array naming a menu's rows, for the menus whose rows are menus themselves.
-fn rows(menu: &str) -> Option<&'static str> {
+pub(super) fn rows(menu: &str) -> Option<&'static str> {
     Some(match menu {
         "Body Upgrades" => "BodyUpgradeNames",
         "Wheels" => "WheelUpgradesNames",
@@ -99,13 +99,13 @@ fn is_side_pipe(node: &str) -> bool {
 
 impl Screen {
     fn menu_view(&self, stack: Stack, side_exhaust: bool, current: usize) -> Option<usize> {
-        // Both camera matrices in the supplied showroom state match the
-        // Scion RearBumperCamera and LookRearBumper, relative to CarSpotsd.
-        if !self.shop && stack[0] == 3 {
-            return Some(2);
-        }
-        if !self.shop || stack[0] == 0 {
+        // The first menu goes to the overview, which the top level's lists have no case for (read live: neither the
+        // showroom nor a list moves the camera; a rear view there is the idle tour's, whose angles its end keeps).
+        if stack[0] == 0 {
             return Some(OVERVIEW);
+        }
+        if !self.shop {
+            return None;
         }
         view(&menu(&self.player, stack), side_exhaust, current)
     }
@@ -119,7 +119,7 @@ impl Screen {
         let changed = self
             .camera_choice
             .stack
-            .map_or(self.shop || stack[0] == 3, |previous| previous != stack)
+            .map_or(self.shop, |previous| previous != stack)
             || (moved && self.shop && menu(&self.player, stack) == "Exhaust");
         self.camera_choice.stack = Some(stack);
         if g.cam.tour {

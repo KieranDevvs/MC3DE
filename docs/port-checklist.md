@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 431 / 440 items checked (98%)**
+**Progress: 433 / 441 items checked (98%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1135,7 +1135,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       images are unchanged). Carpaint's pass 3 too (resolved 2026-12-21): program 13 runs both texgen sets through the one
       texture matrix at VU mem 16..18 and its three passes share the coordinates (vu1.md "`carpaint_3pass_dc`"), so
       pass 3 reads the +0x1C record the class rescales; the three garage goldens were re-stored one at a time after
-      checking that every changed pixel lies on the car (the paint's reflection, up to 1.67 % of pixels). Not drawn: `tire` (lod 0.5; the engine draws no tyre texgen pass).
+      checking that every changed pixel lies on the car (the paint's reflection, up to 1.67 % of pixels). `tire` (lod 0.5) is drawn since
+      2026-12-22 (vu1.md "The tyre class").
 - [x] GU-172 Car shaders' undrawn second passes (R-11; opened 2026-12-20, found while closing GU-12). The engine
       draws only the first pass of these templates' two (shaderlib, PS2 section), so the layer the second lays over the
       car is missing:
@@ -1195,44 +1196,18 @@ values below are interim placeholders that keep the engine runnable; each must b
       Each needs its class setup (mem 53, basecolor, blend) traced from the template and the class's vt+0x3C, as done
       for `carpaint_novinyl` (GU-12) and `masked_chrome` (vu1.md). Counts from a probe of every car pack's shader
       bindings (`CarDefinition.ReadShaderBindings` / `SecondLayerTextures`).
-- [ ] GU-167 Garage movies (C-01 / C-05 / U-04, garage_movie.rs, 2026-12-16). The original
-      toplevel and mechanical shop run with localised selection names and single-part career purchases.
-      Customize Vehicle opens Performance and Visual Shops. Keep the shop timeline after purchases.
-      Return to its entry in Customize Vehicle on Triangle. Start remains a shortcut. Auto Upgrade previews, cancels,
-      buys and reports completion or no eligible parts. The performance breadcrumb uses ShopName and
-      NamesLevel1/2. The confirmation uses the in-game dialog style with interim dimming and defaults to No.
-      2026-12-16: garage.pck draws cash and Select help. R3 hides menus. Dialogs suppress zoom.
-      Interim help mapping by id and R3 toggle. Confirm against moving reference footage.
-      2026-12-17: Manage Vehicles supports load, rename, duplicate, delete version and sale. The showroom
-      lists and sells cars. Interim host dialogs, name editor, and scene reload.
-      Retain the final model until the empty garage is supported. Price and availability need comparison
-      across vehicles. Six body slots include hood and tail light styles. Added part views, chassis
-      air/hydraulics, showroom test drive and return, free paint presets and state plate backgrounds.
-      2026-12-17: Scion reference matched to rear view 2. Added 4:3 letterboxing, garage-only glow
-      adjustment, shoulder paint cycling through test drive and purchase, named component colours and
-      vinyl styles. Interim view on entry and garage lighting. Still open: scene geometry and lighting
-      (the garage draws the frame-buffer glow, now on in the port: its mirrored room and floor draw in their traced prop
-      passes, 2026-12-20; the resulting floor look is not yet compared with PCSX2, customisation.md)
-      (2026-12-20: both 0.03 s camera moves at the garage's start are re-centres on the overview the camera
-      already stands on, as the port starts; every other camera move time is a code constant
-      the port matches, customisation.md "Camera move times"; the row-opening cheat override DAT_00619B22 is never set in the retail
-      game, so it has nothing to port, customisation.md "Which rows are open"; the row every list opens on, FUN_0032A710,
-      is ported for the Visual, Paint and Detail Shops and the wheel dimensions; customisation.md "The row a list
-      opens on"). Confirm additional vehicle palettes, cameras and prices against PCSX2.
-      2026-12-20: the airbag and hydraulics previews (FUN_00330E90 / FUN_00330F98) and every menu's view (FUN_0032D4B8)
-      are ported (customisation.md "Suspension previews", "Menu views"); seen live on the Impala '64, not compared with
-      the PS2 game. The wheelie bar, chop top, one-shot kit, mud flap, brush guard, grille, louvre, side exhaust, hood
-      material, taillight material and rear exhaust tip menus are open (FUN_0032BDD0, customisation.md "Part menus",
-      "Rear exhaust tips"), and so are the bikes' rider and muffler material menus ("Bike menus").
-      2026-12-20: the Paint Shop finds its menus by name, so vehicles other than the 350Z's kind open the right colours;
-      exhaust and trim colours are in (customisation.md).
-      2026-12-20: the shown car drives out before the next one loads, after the game's 0.5 s hold (customisation.md
-      "Drive-out"), with its class's stream (audio.md). 2026-12-21: the next car loads on its thread behind the running
-      garage and swaps in without a loading screen (`App::begin_background_load`), as the game swaps it in place.
-      2026-12-21: the room and floor take their light maps (`garage_lightmap_subtract*`, city.md "Garage light maps") and
-      were compared with PCSX2's software frame of the Buy Vehicles save: room within 3 to 7 %, bodywork 11 to 16 % bright
-      (customisation.md "The garage against the software frame"). The shown car's lights are off until it drives out.
-      See customisation.md for evidence, interim behaviour and native save checks.
+- [x] GU-167 Garage movies (C-01 / C-05 / U-04, garage_movie.rs; opened 2026-12-16, closed 2026-12-22). The top level and
+      the four shops run on the shipped movies, which own every list, prompt, answer and the name editor; the engine is
+      their host (customisation.md "The garage movies"). No interim choice is left in `garage_movie/`:
+      - 2026-12-16 to 12-21: the shops, the views (FUN_0032D4B8), the opened rows (FUN_0032A710), the locks
+        (FUN_0032A098), the suspension previews, the drive-out, the room's prop passes, light maps and glow.
+      - 2026-12-22: the host dialogs replaced by the movie's (`vehicles.rs`); every list's row statuses; the performance
+        figures and bars (`stats.rs`); the Select help by the five shops' functions (`help.rs`); numbers cut, not rounded;
+        the display brightness; the car paint, windows, tyres and own-colour rims (vu1.md, R-11).
+      - Verified: movie-driven tests on the shipped packs; live garage states (names, statuses, help text, figures); the
+        same garage view against the PS2's software frame, mean error 15.56 → 9.67 of 255; purchases, sales, renames, test
+        drive and every way out run in the port.
+      - Not measured: what makes up the remaining 9.67. The wheel dimensions' fit test is its own entry, GU-199.
 - [x] GU-166 The career map screen (U-04, `navsys.rs`, `App::navsys_open` / `navsys_update`; opened 2026-12-15;
       frontend.md "Career map (navsys)"). Interim: Select in a career cruise or race (race state 4) opens the
       `navsys` / `navsys_t` / `navsys_inrace` movie over the paused game with its fixed texts, the city, cash and
@@ -3124,6 +3099,15 @@ values below are interim placeholders that keep the engine runnable; each must b
       - Kept city: states 1 and 2 kept or reloaded look the same, because every entry to app state 2 runs FUN_001A3AA8,
         which puts the props, windows and made parts back (FUN_003920C8) and resets traffic, peds and cops. Garage
         props in the port's city scene only cost a reload. The difference is load time alone.
+- [ ] GU-199 The wheel dimensions' greyed rows (Visual Shop, Wheels, the Dimensions menus; opened 2026-12-22, found by the
+      function audit). The port offers every rim size, profile and ride height; the game greys (status `6`) those that do
+      not fit. Traced: FUN_0032A098 → FUN_00329430 → FUN_002C7478 → FUN_004AF9B0 tests half the tyre's diameter
+      (FUN_004AF978) and the ride-height offset DAT_00669B48[index] against the car's limits (render object +0x314); Rear
+      Dimensions also limits the rim size to 2 steps and the ride height to 5 from the reference value and refuses every
+      profile when the vehicle record's +8 is not 4; ride-height rows, and the Ride Height row itself, are greyed at
+      suspension level 0 (FUN_004AE568 category 2); FUN_00328158 greys the Dimensions row through FUN_004B2158. To do: port
+      the rules, then compare a car's lists with a live state.
+      (Numbers GU-187..GU-198 are the function audit's, on the branch `function-audit`; its GU-197 lists this too.)
 - [x] GU-186 A scared walker's head turn (X-11, `peds::HeadTurn`; opened and closed 2026-12-22, found while tracing
       FUN_004607E8): an alert walker, or one beside a stopped car, within 14 m turns its head to the player's car. Traced, ported and
       read live (peds.md "Head turn"); test `a_scared_head_turns_to_the_car`. Not compared as images.
@@ -4398,8 +4382,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       (`CarDefinition.ReadWindowTint` / `ReadRegistryValue`), 50 % alpha; `black_matte`), and every instance's
       first-pass state list (instance +8, FUN_002B1F40 format) now supplies its own `basecolor` (state 8, the
       template arguments substituted: `black_matte`'s `tint` 0 → black; `CarDefinition.ReadShaderStates`; test
-      `Window_tint_and_instance_states`). The windows' pass-2 Fresnel env map (`WinFresnel*`) is not drawn (R-13
-      extra passes). **Texture objects in the arrays (2026-12-07):** a shader instance's texture array (+0x10) holds
+      `Window_tint_and_instance_states`). The windows' pass-2 Fresnel env map (`WinFresnel*`) is drawn since R-13
+      with the car's own values (vu1.md "A car's windows"). **Texture objects in the arrays (2026-12-07):** a shader instance's texture array (+0x10) holds
       by-name bindings (0x007A1260) or the pack's resident texture objects themselves (tag 0x007A14A0, name +0x78):
       the H2's rubber points at `vp_h2_03_trim`, most `colored_glass` at `window`, `distort` at `noalpha`;
       `CarDefinition.ReadShaderBindings` reads both, which textured every rubber / default_shiny / lit_textured /
@@ -5043,7 +5027,7 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       modifier, `mAmbientLight`, the directional rotation / elevation / colour, `light_glow_size`, `flare_size`,
       road shine and reflection width / height, `m_globalLightMod`; the export applies Hue / Saturation / Value.
       `fog_threshold` and the `indoor_*` set have no effect (FUN_00257D78 uses threshold 0 and lerps to indoor with
-      weight 0); `Brightness` has no reader. The eight sites that take the parFileIO's address (DAT_00615B40 + 0x40:
+      weight 0); `Brightness` is the present copy's level (corrected 2026-12-22, glow.md "Display output"). The eight sites that take the parFileIO's address (DAT_00615B40 + 0x40:
       0x1DB4FC, 0x251BD8, 0x25245C, 0x25779C, 0x2FB790 → FUN_0025D1E0 the light direction, 0x38A3D0, 0x38E2AC,
       0x390D84) read only ported fields (+0xA0 ambient, +0xC0 / +0xC4 direction, +0x88 flare size, +0x48 / +0x4C the
       ambient tweak, +0x120 reflection width, +0x138 Hue). Found since (root offset = field + 0x40):
@@ -5671,7 +5655,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       fully traced, customisation.md "Resolved": flat `m_paintColor1`, the centred ramp sprite at half alpha, then the
       additive city lights; `mc3_assets::paint` reads the 76 jobs, selects the car's from `PaintType` / `PaintPreset`
       (or custom wheel colours) and builds the map without the lights. The engine draws it: carpaint pass 1 samples
-      the map at the program-13 texgen (CarPaintEnvScale · clip.xy + clip-space normal.xy, slide 0.5), modulate2x
+      the map at the program-13 texgen (0.2 · clip.xy, plus the clip-space normal's xy, slide 0.5; corrected 2026-12-22 from CarPaintEnvScale), modulate2x
       with the lit colour (scene.wgsl kind 5; the stock 350Z is `coppermetallic`; parameters: the class defaults, GU-40).
       The reflected city lights are drawn into the map each frame (FUN_002CDE70: the light-camera half-vector spot,
       sized and faded by the paint type's table values, the nearest 10 lights of the light grid; axes traced, GU-41;
@@ -5789,8 +5773,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (`CityColourTable`, vertex COLOR_0). Sky: the layer speeds `layer0..7` and `offset` are 0 in all 90 skyhat
       files and every pack's angles are 0, so the dome is static (city.md "Sky hat"), as drawn. The per-variant
       mcColorFilter is drawn (F-40); the `.gma` ramps are never read by the PS2 executable (no `gma` string).
-      Moved: the ambient / directional / skylight parameters to R-13; `Brightness` (+0x134) has no reader on the
-      lighting object (FUN_00255068's +0x174 read, from the car-light code at 0x3107AC, is on a glow object; R-15))
+      Moved: the ambient / directional / skylight parameters to R-13; `Brightness` (+0x134) is read by the
+      present copy (corrected 2026-12-22, glow.md "Display output"; FUN_00255068's +0x174 read, from the car-light code at 0x3107AC, is on a glow object; R-15))
 - [x] R-15 Glow/bloom, light flares, starfield (`.mcglow`, `.mcfbglowparams`, `.mcstarfield`) (2026-12-13: the
       frame-buffer glow is ported (`mc3_render::fbglow`, fbglow.wgsl, glow.md "Pass chain"): `hdrparam0` only
       (FUN_001C9120), 128 × 128 work buffers (+0xD8 = 0x80), drawn for one view only (0x511C18 tests the player count)
@@ -5869,8 +5853,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       is silent in the shipped game and in the engine alike. **Sense of speed / motion blur** (traced 2026-12-13): `g_motionBlurFadeStart` / `End` (0x614840 /
       0x614844) are read only by FUN_001DF1A0(clut, shift), which fills a 256-entry CLUT (FUN_0052FC50, uploaded by
       FUN_0052FF80): entry j takes v = (j << shift) & 0xFF where (−2 · shift) & 0xFF & j is 0, else 255, and stores
-      clamp((v / 255 − start) / (end − start), 0, 1) · 255 in all four bytes. **The per-view blur of FUN_001DD580 is
-      dead**: it is the frame's post hook (FUN_00528B78, set in the state enters at 0x1A5894 / 0x1A5A04 / 0x1A6734
+      clamp((v / 255 − start) / (end − start), 0, 1) · 255 in all four bytes. **Wrong, corrected 2026-12-22 (it is
+      the live present copy with the city's brightness, glow.md "Display output"):** the per-view blur of FUN_001DD580 is
+      dead: it is the frame's post hook (FUN_00528B78, set in the state enters at 0x1A5894 / 0x1A5A04 / 0x1A6734
       while DAT_00614440 is set), but FUN_001DCD90 returns at once for every view because FUN_001DC9A8 sets
       DAT_00614758 and zeroes the per-view camera table DAT_00614750, whose setter FUN_001DCCE0 has no caller; its
       jittered copy also needs a bit of DAT_00614759, which is only ever cleared (0x1DCB50). The live effect is
@@ -7137,7 +7122,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 
 ## 12. Garage and customisation (`C`)
 
-- [ ] C-01 Garage scene (`<city>_garage.gma`) and showroom cameras (`.mcgarage` look/camera points)
+- [x] C-01 Garage scene (`<city>_garage.gma`) and showroom cameras (`.mcgarage` look/camera points)
       (2026-12-08: the garage is app state 5 over the front end's game state 4, customisation.md "Where the garage
       runs"; `garage.garageshared` is ported, `garage::Shared` with the per-city turn FUN_00325B38; the car's place
       and the overview camera are ported, `--garage`, shot-checked in sd and atlanta, customisation.md "Car and
@@ -7155,8 +7140,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       marked changed, then the save with MenuSaveMessage; from A-06 / A-08: the garage music list and mix event are
       ported, `GameAudio::music_garage` / `garage_sounds`, and since 2026-12-20 start and stop with the port's garage,
       `App::sync_menu_music`: offline test, and the list seen loading on a silent live entry. From V-05: the garage's
-      hydraulics demo, FUN_00330F98, is ported, 2026-12-20.) Open here: the scene's geometry and lighting against the
-      original (GU-167)
+      hydraulics demo, FUN_00330F98, is ported, 2026-12-20.) Closed 2026-12-22 with GU-167: the room is within 3 to 7 % of the
+      PS2's software frame and the car's materials follow the traced shaders (customisation.md "The garage against the
+      software frame")
 - [x] C-02 Dealerships: buy/sell cars, car classes (2026-12-08: `garage::Garage` slots with profile names; buying is
       the movie's charge plus `readytoduplicate` (FUN_00333D28) with the rating FUN_0032F578 (`garage::rating`),
       rename / `DeleteProfile` (FUN_004BB6A0), selling at 80 %; reward cars FUN_003DD9B8 → FUN_0032EE98 (`add`);

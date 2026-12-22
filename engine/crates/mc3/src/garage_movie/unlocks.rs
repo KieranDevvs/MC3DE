@@ -32,6 +32,10 @@ impl<F: Fn(&str) -> bool> Unlocks<F> {
         if part.is_empty() { 1.0 } else { Self::most((self.open)(&format!("{}{part}", class_name(self.class)))) }
     }
 
+    pub(super) fn named(&self, rule: &str) -> bool {
+        (self.open)(rule)
+    }
+
     pub(super) fn plates(&self) -> f32 {
         Self::most((self.open)("RockstarPlates"))
     }

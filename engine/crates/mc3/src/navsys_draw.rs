@@ -6,7 +6,7 @@ use mc3_render::ui::{Sprite, UiLayer, UiSampling, UiTexture};
 
 /// TEX level zero. See MC3DE.Formats/Textures/Texture.cs: linear indices, BGRA palette,
 /// low nibble first for P4 and PA4. The navsys textures are not in the PNG HUD export.
-fn decode(data: &[u8]) -> Result<(u32, u32, Vec<u8>)> {
+pub fn decode(data: &[u8]) -> Result<(u32, u32, Vec<u8>)> {
     ensure!(data.len() >= 14, "missing TEX header");
     let word = |i: usize| u16::from_le_bytes([data[i], data[i + 1]]);
     let (w, h) = (word(0) as usize, word(2) as usize);

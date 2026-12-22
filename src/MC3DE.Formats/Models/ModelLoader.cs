@@ -81,6 +81,9 @@ public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnly
     /// 127 127 127 255, `blendset normal`) lays the map × ⌊127 · 128 / 255⌋ / 128 = 63 / 128 over pass 1 by its alpha ×
     /// ⌊128 · clamp(n_c.w + 1, 0.8, 1)⌋ / 128. Exported as `extras.mc3.rubber`.</summary>
     public IReadOnlyDictionary<string, bool> Rubber { get; init; } = new Dictionary<string, bool>();
+    /// <summary>The tyres' keys (`tire`, class 0x1F, vtable 0x62E9C0; <see cref="TyreParts"/>), whose second pass adds
+    /// `__specular__` by the texel alpha (vu1.md "The tyre class"). Exported as `extras.mc3.tyre`.</summary>
+    public IReadOnlySet<string> Tyre { get; init; } = new HashSet<string>();
     /// <summary>Cars: the emissive light keys (`emissive_headlight` / `_brakelight` / `_taillight` / `_reverselight`,
     /// `player_taillight`; program 10 `specular2_dc`, GU-172) whose texture 1 is `__envmap__`. Their class setups
     /// (FUN_003C2200 / FUN_003C15F0 / FUN_003C0980 / FUN_003C0FA0) upload mem 52 = (127, 127, 127, 255) and mem 53 =
@@ -877,6 +880,7 @@ public sealed class ModelLoader
         var texgenKeys = new Dictionary<string, Vector4>();
         var paintFresnelKeys = new HashSet<string>();
         var rubberKeys = new Dictionary<string, bool>();
+        var tyreKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var emissiveKeys = new HashSet<string>();
         var lightKeys = new Dictionary<string, string>();
         var glassMapKeys = new HashSet<string>();
@@ -1555,8 +1559,14 @@ public sealed class ModelLoader
                 int axle = wheels.Count == 2 ? wheels.ToList().IndexOf(w) : w.Z < 0 ? 0 : 1;
                 int tyreSlot = wheels.Count == 2 ? cfg?.BikeTyreSlot ?? 88 : cfg?.TyreSlot(axle) ?? 0;
                 if (tyreSlot >= Ppf("resources/vehicle/tire.ppf").Slots.Count) tyreSlot = 0;
-                var tslot = LoadSlot("resources/vehicle/tire.ppf", tyreSlot);
-                if (tslot.Parts.FirstOrDefault() is not { } tp) continue;
+                var tyreParts = TyreParts(tyreSlot, BakeCityLayers ? [0] : TyreLooks);
+                if (tyreParts.FirstOrDefault() is not { } tp) continue;
+                foreach (var key in tyreParts.SelectMany(p => p.MaterialTextures).OfType<string>().Distinct())
+                {
+                    tyreKeys.Add(key);
+                    keyPasses[key] = [TyrePass];
+                    keyTemplates[key] = [TyreTemplate];
+                }
                 var b = Bounds(tp.Mesh);
                 var centre = (b.Min + b.Max) / 2;
                 float outer = Math.Max(b.Max.Y - b.Min.Y, b.Max.Z - b.Min.Z) / 2;
@@ -1586,7 +1596,7 @@ public sealed class ModelLoader
                 var turn = w.X > 0 ? Matrix4x4.CreateScale(-1, 1, -1) : Matrix4x4.Identity;
                 var mirror = w.X > 0 ? Matrix4x4.CreateScale(-1, 1, 1) : Matrix4x4.Identity;
                 var t = Matrix4x4.CreateTranslation(-centre) * Matrix4x4.CreateScale(widthScale, radial, radial) * turn * Matrix4x4.CreateTranslation(w);
-                parts.Add(tp with { Transform = t });
+                parts.AddRange(tyreParts.Select(p => p with { Transform = t }));
 
                 // The brake caliper (model +0xD0, FUN_00304278 0x30470C..): the `brake.ppf` model of BrakeMdlIdx at the
                 // axle bone (it steers but does not spin): row 0 keeps the tyre's 2 · width, rows 1 and 2 are
@@ -1775,6 +1785,7 @@ public sealed class ModelLoader
             Texgen = texgenKeys,
             PaintFresnel = paintFresnelKeys,
             Rubber = rubberKeys,
+            Tyre = tyreKeys,
             Emissive = emissiveKeys,
             Lights = lightKeys,
             GlassMap = glassMapKeys,
@@ -1799,11 +1810,65 @@ public sealed class ModelLoader
                 .Where(kv => kv.Value.Count == 1 && RigPrograms.Contains(kv.Value.First().Program ?? ""))
                 .ToDictionary(kv => kv.Key, kv =>
                 {
-                    var p = kv.Value.First();
-                    float d = p.TexCombine == "modulate2x" ? 128f : 255f;
-                    float alpha = ((p.A + 1) >> 1) / 128f;
-                    return new Vector4(p.R / d, p.G / d, p.B / d, alpha);
+                    return LitScale(kv.Value.First());
                 }, StringComparer.OrdinalIgnoreCase),
+        };
+    }
+
+    /// <summary>mem 42 (basecolor × 1 / 128 under `modulate2x`, / 255 under `modulate`; alpha (a + 1) >> 1) in PS2 units.</summary>
+    private static Vector4 LitScale((string? Program, string TexCombine, int R, int G, int B, int A) p)
+    {
+        float d = p.TexCombine == "modulate2x" ? 128f : 255f;
+        return new Vector4(p.R / d, p.G / d, p.B / d, ((p.A + 1) >> 1) / 128f);
+    }
+
+    private const string TyrePath = "resources/vehicle/tire.ppf", TyreTemplate = "tire";
+    /// <summary>`tire.shadert`: `specular2_dc`, `modulate2x`, basecolor 127 127 127 255.</summary>
+    private static readonly (string? Program, string TexCombine, int R, int G, int B, int A) TyrePass = ("specular2_dc", "modulate2x", 127, 127, 127, 255);
+    /// <summary>The looks exported per tyre, numbered as the rims': the still texture and the two spin-blur ones.</summary>
+    private static readonly int[] TyreLooks = [0, 2, 3];
+
+    /// <summary>
+    /// A tyre's level-0 mesh (FUN_00304278 always asks for it) in each of `looks`: the class draw FUN_003BF000 binds the
+    /// slot's `%s` while the wheel turns at most π / 8 a frame (instance +0x44), `%s_b1` up to π / 2 (+0x40), else
+    /// `%s_b2`, a missing one falling back to the one before (setup FUN_003BEAF0).
+    /// </summary>
+    private List<ModelPart> TyreParts(int slot, IEnumerable<int> looks)
+    {
+        if (LoadSlot(TyrePath, slot).Parts.FirstOrDefault() is not { } part) return [];
+        var pack = Ppf(TyrePath);
+        if (SlotLevel(pack, slot, 0) is { } level && pack.Meshes(slot).Where(m => level.Contains((m.Header, 0))).Select(m => m.Mesh.ToMesh()).ToList() is { Count: > 0 } meshes)
+            part = part with { Mesh = MergeMeshes(meshes) };
+        var textures = pack.Textures(slot).Where(t => t.Name is not null).ToList();
+        string? Image(string suffix) => textures.FirstOrDefault(t => suffix.Length == 0
+            ? !System.Text.RegularExpressions.Regex.IsMatch(t.Name!, "_b[12]$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+            : t.Name!.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) is not { } tex ? null : Register(tex);
+        string Register(PpfTexture tex)
+        {
+            string key = $"{TyrePath}#{slot}@{tex.ObjectOffset:x}@{TyreTemplate}";
+            if (!_slotTextures.ContainsKey(key))
+                _slotTextures[key] = new Texture { Width = tex.Tex0.Width, Height = tex.Tex0.Height, Format = TexFormat.PA8, Flags = 0, Flags2 = 0, Palette = [], Mips = [], Rgba = pack.DecodeRgba(tex) };
+            return key;
+        }
+        string? still = Image(""), b1 = Image("_b1") ?? still, b2 = Image("_b2") ?? b1;
+        return looks.Select(look => part with
+        {
+            MeshPath = $"{TyrePath}#{slot}" + (look == 0 ? "" : $"@look{look}"), Rim = look,
+            MaterialTextures = part.Mesh.Materials.Select(_ => look switch { 0 => still, 2 => b1, _ => b2 }).ToList(),
+        }).ToList();
+    }
+
+    /// <summary>A tyre slot alone in its three looks, for the engine's tyre library.</summary>
+    public Model LoadTyre(int slot)
+    {
+        var parts = TyreParts(slot, TyreLooks);
+        var keys = parts.SelectMany(p => p.MaterialTextures).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return new Model($"{TyrePath}#{slot}", new TypeFile { Shaders = [], Lods = [] }, "high", parts, [])
+        {
+            Tyre = keys,
+            Opaque = TemplateOpaqueAnyAlpha(TyreTemplate) ? keys : new HashSet<string>(),
+            Morph = keys,
+            RigLit = keys.ToDictionary(k => k, _ => LitScale(TyrePass), StringComparer.OrdinalIgnoreCase),
         };
     }
 

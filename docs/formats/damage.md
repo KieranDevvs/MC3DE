@@ -430,8 +430,11 @@ scratch reaches 0.75 and it is not drawn yet. A car without zones queues entry 0
 
 **Windows** (FUN_002C7648 → FUN_002C7600 / FUN_002C78F8): window r is queued to break when the dents of the zones in
 row r of 0x616190 — {0 1 9 10}, {1 3 5 10 12 15}, {0 2 4 9 11 13}, {13 14 15 6 7 8}, {}, {} — sum to more than 3.
+A queued break (+0x31F4 + r) is applied by FUN_002C8C70, the last step of FUN_002C87E0, for **window 0 only** (+0x31E4):
+the others stay queued for good (seen live: +0x31F5..+0x31F7 left at 1 on racing cars). So a car's glass breaks once, when
+zones 0, 1, 9 and 10 have taken more than 3 between them, and all its windows change together.
 The car update FUN_002FC880 sets the window shader parameters from +0x13A0 / +0x13B0 when no window is broken and a
-fixed set (FUN_002F79E8 1, the +0x13A0 colour with its saturation capped by 0x616324, …) when one is.
+fixed set when one is (vu1.md "A car's windows"). Ported 2026-12-22: `DamageState::apply_windows`, `Windows`.
 
 **Full damage**: FUN_002C7770 hits every undrawn zone of group +0x1824 with (1, 1), FUN_002C7818 every group; the
 groups at 0x616100 are {0 1}, {1 3 5 8}, {0 2 4 6}, {6 7 8 13 14 15}, {9 10 11 12 14}, {}.

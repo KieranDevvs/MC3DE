@@ -83,6 +83,7 @@ fn int(v: Value) -> i32 {
 /// `%.1fmph` or `%.1fk/h`; `}` `%.1f` (× 1.609344 in another language); `s` `%.2fs`; `h` hours `%d:%02d`; `$` the
 /// money (FUN_003240B0); anything else the value by its type, `%d` or `%.1f`, nothing when negative.
 pub fn format(k: u64, v: Value, over: u8, u: Units) -> String {
+    use crate::flash::fixed;
     let (c, _) = key_parts(k);
     let kind = if over != 0 { over } else { c[1] };
     let f = float(v);
@@ -97,14 +98,14 @@ pub fn format(k: u64, v: Value, over: u8, u: Units) -> String {
             format!("{mins}:{secs:02}:{hund:02}")
         }
         b'%' => format!("{}%", int(v)),
-        b'm' if u.metric || u.pal => format!("{f:.1}m"),
-        b'm' => format!("{:.1}ft", f * 3.281),
-        b'k' if u.metric => format!("{:.1}km", f * 1.609344),
-        b'k' => format!("{f:.1}mls"),
-        b'v' if u.metric => format!("{:.1}k/h", f * 1.609344),
-        b'v' => format!("{f:.1}mph"),
-        b'}' => format!("{:.1}", if u.metric { f * 1.609344 } else { f }),
-        b's' => format!("{f:.2}s"),
+        b'm' if u.metric || u.pal => fixed(f, 1) + "m",
+        b'm' => fixed(f * 3.281, 1) + "ft",
+        b'k' if u.metric => fixed(f * 1.609344, 1) + "km",
+        b'k' => fixed(f, 1) + "mls",
+        b'v' if u.metric => fixed(f * 1.609344, 1) + "k/h",
+        b'v' => fixed(f, 1) + "mph",
+        b'}' => fixed(if u.metric { f * 1.609344 } else { f }, 1),
+        b's' => fixed(f, 2) + "s",
         b'h' => {
             let m = (f * 60.0) as i32;
             format!("{}:{:02}", m / 60, m % 60)
@@ -114,7 +115,7 @@ pub fn format(k: u64, v: Value, over: u8, u: Units) -> String {
             Value::Int(i) if i < 0 => String::new(),
             Value::Int(i) => i.to_string(),
             Value::Float(x) if x < 0.0 => String::new(),
-            Value::Float(x) => format!("{x:.1}"),
+            Value::Float(x) => fixed(x, 1),
         },
     }
 }
@@ -330,7 +331,7 @@ mod tests {
         assert_eq!(format(k("r:TI", 0), Value::Float(83.25), 0, EN), "1:23:25");
         assert_eq!(format(k("ghTP", 0), Value::Float(1.5), 0, EN), "1:30");
         assert_eq!(format(k("gkDS", 0), Value::Float(10.0), 0, EN), "10.0mls");
-        assert_eq!(format(k("gkDS", 0), Value::Float(10.0), 0, m), "16.1km");
+        assert_eq!(format(k("gkDS", 0), Value::Float(10.0), 0, m), "16.0km"); // 16.09: cut, not rounded
         assert_eq!(format(k("gvTS", 0), Value::Float(100.0), 0, EN), "100.0mph");
         assert_eq!(format(k("gmJD", 0), Value::Float(10.0), 0, EN), "10.0m");
         assert_eq!(format(k("gmJD", 0), Value::Float(10.0), 0, Units { metric: false, pal: false }), "32.8ft");
@@ -338,7 +339,7 @@ mod tests {
         assert_eq!(format(k("k$CE", 0), Value::Int(1234), 0, EN), "$1,234");
         assert_eq!(format(k("k%AG", 0), Value::Float(42.7), 0, EN), "42%");
         assert_eq!(format(k("gWIN", 0), Value::Int(3), 0, EN), "3");
-        assert_eq!(format(k("rASP", 0), Value::Float(50.0), b'}', m), "80.5");
+        assert_eq!(format(k("rASP", 0), Value::Float(50.0), b'}', m), "80.4"); // 80.47
     }
 
     #[test]

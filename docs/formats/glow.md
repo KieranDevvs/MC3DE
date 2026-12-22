@@ -480,7 +480,7 @@ draws it on `reflection_layer`. Interims: GU-128.
 
 ## Sense of speed (FUN_001DC108 → FUN_001CA438; traced and ported 2026-12-13, `mc3::senseofspeed`, `mc3_render::sos`)
 
-The per-view blur FUN_001DD580 is dead (R-16's note). The live effect is the `mcSenseOfSpeed` object (DAT_00614714,
+FUN_001DD580 is not a blur but the per-view present copy ("Display output"). The live effect is the `mcSenseOfSpeed` object (DAT_00614714,
 0x90 bytes, constructor FUN_001DBEC0 from FUN_001DC030, tune `tune/vehicle/default.mcsenseofspeed`, small-tunes.md;
 registered by FUN_0024A770 with +0x20 = 0xE; its draw method at 0x5B97D8 calls FUN_001DC108). **Frame order:** the
 constructor sets the renderer mask +0 = 0x80 and slot 14; the colour filter (FUN_001DD868) is mask 0x80, slot 12.
@@ -988,6 +988,15 @@ state's GS registers read PMODE 0x8067, DISPFB1 0x11000, DISPFB2 0x80000011000, 
 DISPLAY2 0x1FE9FF02048292. The screen is therefore circuit 1 × 128 / 255 + circuit 2 × 127 / 255: each line mixed
 with the next, the lower one 0.4 pixel to the right. Ported under the PS2 look (post.wgsl `ps2_display`; the
 sub-pixel shift as a linear mix, an inference).
+
+**Brightness (traced and ported 2026-12-22).** In the game's states the frame is not shown by the default present
+FUN_005282E0 (level 127, DAT_006F47E0) but by the hook FUN_001DD580 (FUN_00528B78 → DAT_00715C78; installed by FUN_001A5700
+at 0x1A5894, FUN_001A5918 at 0x1A5A04 and FUN_001A6470 at 0x1A6734). It draws FUN_001DCD90 for each view: a copy whose
+colour is DAT_00614738[view] (FUN_001DCCF8) = 0.5 + 0.5 × the city file's `Brightness` (parFileIO +0x134, lighting object
++0x174), × 255 cut to a byte, over 128. sd_midnight_clear has 0.298: 165 / 128 = 1.29; 1.28 was measured between the draw
+and display buffers. The view table DAT_00614750 is set by FUN_001DCCE0 (0x519A0C, 0x51A874). The black-out FUN_001DCD38
+(0x1A2ADC) needs DAT_0061442E, which only 0x1A3B18 writes, with 0. Corrected: earlier notes called this hook dead and the
+field unread. Ported in post.wgsl.
 
 ## GU-128 lamp brightness after GU-179
 

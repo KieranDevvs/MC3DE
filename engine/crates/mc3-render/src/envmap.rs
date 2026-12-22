@@ -282,6 +282,16 @@ pub fn rubber_pass(c1: Vec3, map: Vec4, n_c_w: f32) -> Vec3 {
     c + (map.truncate() * (63.0 / 128.0) - c) * (map.w * (128.0 * f).floor() / 128.0).clamp(0.0, 1.0)
 }
 
+/// The tyres' pass-2 texgen (class draw FUN_003BF000, mem 53.x = DAT_00618964 = 0.1): (mem 53.x, the setup's matrix
+/// scale, slide, 0); the scale is redone each frame at lod 0.5 (FUN_003B5F50).
+pub const TYRE_TEXGEN: [f32; 4] = [0.1, 0.5, 0.5, 0.0];
+
+/// The tyres' pass 2: `__specular__` × mem 52 (127 / 128, no rig) added by the frame alpha pass 1 left, the texel's
+/// (ALPHA 0x58, Cs · Ad + Cd). scene.wgsl flags bit 30 does the same.
+pub fn tyre_pass(c1: Vec3, map: Vec3, texel_a: f32) -> Vec3 {
+    (c1.clamp(Vec3::ZERO, Vec3::ONE) + map * (127.0 / 128.0) * texel_a.min(255.0 / 128.0)).min(Vec3::ONE)
+}
+
 /// One of the map's glows (vu1.md "The environment map", Glows): an entry of mcGlow's list +0x2CC as FUN_002514F0
 /// wrote it, in FUN_005641E8's orthographic frame (camera +0x3C: −1..1 with its x and y projection rows negated,
 /// view matrix the identity DAT_006BBB70).
@@ -303,18 +313,21 @@ pub const GLOW_TILE: [f32; 4] = [0.05, 0.05, 0.95, 0.95];
 /// the centre M · (x, y, 0, 1) with M = mem 4..7 = the projection × the identity view × diag(0.25, 0.25, 1, 1)
 /// (FUN_0052E1C0, the camera's +0x198 = 0.25, constructor 0x530E74), so clip = (−x, −y) / 4 with w = 1, and the
 /// viewport mem 8 = (+0x50, +0x64) × +0x194 = (128, −128) × 4 (FUN_00530F30, 0x530E6C): NDC (−x, −y). The corners are
-/// the corner-table quad at rotation 0 (FUN_0052CA90 → FUN_0052C998 from the bound camera's +0x10 / +0x24 = −1 / −1):
-/// A = (0.25, 0.25) · size, B = (−0.25, 0.25) · size, C = −B, D = −A in clip, so ± size in NDC, with the UVs (u0, v0)
-/// at A, (u1, v0) at B, (u0, v1) at C and (u1, v1) at D (0x4B..0x77): the texture mirrored left to right. Each corner's
-/// z is 0 (the depth test is ALWAYS, no z write).
-pub fn glow_triangles(glows: &[Glow]) -> Vec<crate::DynTri> {
+/// the corner-table quad at rotation 0 (FUN_0052CA90 → FUN_0052C998), but not this camera's (−1, −1): the display list
+/// refers to the table by address, and its slot holds the map's perspective camera's (p, p), p = cot(FOV / 2), by the
+/// time it is drawn (vu1.md "The environment map", Glows: measured in the garage's and the races' maps, 0.8391 and
+/// 0.364). A = (−0.25, −0.25) · p · size, B = (0.25, −0.25) · p · size, C = −B, D = −A in clip, so ± p · size in NDC,
+/// with the UVs (u0, v0) at A, (u1, v0) at B, (u0, v1) at C and (u1, v1) at D (0x4B..0x77): the texture's top row at
+/// the bottom. Each corner's z is 0 (the depth test is ALWAYS, no z write).
+pub fn glow_triangles(glows: &[Glow], garage: bool) -> Vec<crate::DynTri> {
+    let p = projection(if garage { FOV_GARAGE } else { FOV }.to_radians(), NEAR, FAR).y_axis.y;
     let [u0, v0, u1, v1] = GLOW_TILE;
     let mut out = Vec::with_capacity(glows.len() * 2);
     for g in glows {
-        let (cx, cy, s) = (-g.centre[0], -g.centre[1], g.size);
-        // Top left (B), top right (A), bottom left (D), bottom right (C).
+        let (cx, cy, s) = (-g.centre[0], -g.centre[1], g.size * p);
+        // Top left (C), top right (D), bottom left (A), bottom right (B).
         let p = [Vec3::new(cx - s, cy + s, 0.0), Vec3::new(cx + s, cy + s, 0.0), Vec3::new(cx - s, cy - s, 0.0), Vec3::new(cx + s, cy - s, 0.0)];
-        let uv = [[u1, v0], [u0, v0], [u1, v1], [u0, v1]];
+        let uv = [[u0, v1], [u1, v1], [u0, v0], [u1, v0]];
         out.push(crate::DynTri { corners: [p[0], p[1], p[2]], uv: [uv[0], uv[1], uv[2]], colors: [g.color; 3] });
         out.push(crate::DynTri { corners: [p[2], p[1], p[3]], uv: [uv[2], uv[1], uv[3]], colors: [g.color; 3] });
     }
@@ -435,19 +448,21 @@ mod tests {
     }
 
     #[test]
-    fn glows_land_half_turned_with_the_texture_mirrored() {
+    fn glows_land_half_turned_at_the_map_cameras_scale() {
         let g = Glow { centre: [0.25, 0.1], size: 0.1, color: [0.5, 0.5, 0.5, 0.75] };
-        let t = glow_triangles(&[g]);
+        let t = glow_triangles(&[g], true);
         assert_eq!(t.len(), 2);
-        // The centre (0.25, 0.1) lands at NDC (−0.25, −0.1); the corners ± 0.1.
+        // The centre (0.25, 0.1) lands at NDC (−0.25, −0.1); the corners ± 0.1 · cot 50°.
         let all: Vec<Vec3> = t.iter().flat_map(|t| t.corners).collect();
         let (min, max) = all.iter().fold((Vec3::splat(9.0), Vec3::splat(-9.0)), |(a, b), &p| (a.min(p), b.max(p)));
-        assert!((min - Vec3::new(-0.35, -0.2, 0.0)).abs().max_element() < 1e-6);
-        assert!((max - Vec3::new(-0.15, 0.0, 0.0)).abs().max_element() < 1e-6);
-        // Top left takes (u1, v0), top right (u0, v0): mirrored in u, upright in v.
-        assert_eq!(t[0].uv[0], [0.95, 0.05]);
-        assert_eq!(t[0].uv[1], [0.05, 0.05]);
-        assert_eq!(t[1].uv[2], [0.05, 0.95]);
+        assert!((min - Vec3::new(-0.25 - 0.08391, -0.1 - 0.08391, 0.0)).abs().max_element() < 1e-6);
+        assert!((max - Vec3::new(-0.25 + 0.08391, -0.1 + 0.08391, 0.0)).abs().max_element() < 1e-6);
+        // The bottom row takes v0.
+        assert_eq!(t[0].uv, [[0.05, 0.95], [0.95, 0.95], [0.05, 0.05]]);
+        assert_eq!(t[1].uv[2], [0.95, 0.05]);
+        // A race's 140° map: rainy save, size 0.0787 (10.07 px) drawn 7 px wide.
+        let t = glow_triangles(&[Glow { size: 0.0787, ..g }], false);
+        assert!(((t[0].corners[1].x - t[0].corners[0].x) * 128.0 - 7.33).abs() < 0.01);
         assert_eq!(t[0].colors[0], g.color);
     }
 
@@ -631,6 +646,13 @@ mod tests {
         // An off headlight (pass 1 alpha 0): the map alone, by its alpha.
         let (c, a) = fold_normal(Vec3::ONE, 0.0, Vec3::splat(0.5), 0.25);
         assert!((c - Vec3::splat(0.5)).length() < 1e-6 && (a - 0.25).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_tyre_adds_the_highlight_by_its_texel_alpha() {
+        assert_eq!(tyre_pass(Vec3::splat(0.25), Vec3::ONE, 0.0), Vec3::splat(0.25));
+        assert!((tyre_pass(Vec3::splat(0.25), Vec3::splat(0.5), 0.5) - Vec3::splat(0.25 + 0.25 * 127.0 / 128.0)).length() < 1e-6);
+        assert_eq!(tyre_pass(Vec3::ONE, Vec3::ONE, 1.0), Vec3::ONE);
     }
 
     #[test]

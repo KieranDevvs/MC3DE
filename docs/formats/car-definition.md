@@ -404,7 +404,8 @@ The native scene loader draws untagged `resources/vehicle/tire.ppf#` nodes from
 `ModelLoader.LoadSlot` with the opaque model pass. The PS2 block in `shaderlib/tire.shadert`
 uses `alphafunc always` and `ps2blend 0 0 As Cs 0`. Treating the low texture alpha as coverage
 left the 350Z rim exposed in garage view 5. Explicit pass tags still take precedence.
-This fixes coverage only. The secondary specular lighting remains unverified.
+Since 2026-12-22 the export tags tyres (`extras.mc3.tyre`) and the class's two passes and blurred looks are drawn
+(vu1.md "The tyre class"); untagged nodes are those of older exports.
 
 The car draw (0x2F864C) scales the tyre model by (2 · width, diameter, diameter): the tire.ppf models are 0.5 m
 wide and 1 m across, so the tyre's inner opening lands exactly on the rim (350Z 18" with profile 6: 0.585 m

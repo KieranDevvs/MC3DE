@@ -618,7 +618,7 @@ colour 0x80FFFFFF and DAT_70000114 = 1 (scale 128 / 255, FUN_002AD1D8) mem 42 = 
 colour is the table entry in PS2 units. The upload puts entries 0..127 at 896 and 128..255 at 768 (DAT_00615E18 = 1),
 and the +2 vector is unpacked signed (V4-8), so 896 + W addresses entry W for every W (W = 255 → −1 → 895 = entry 255). In Atlanta 20,390 vertices carry an index, none in the
 alpha-0 entries 0..7; 255 (white) is the most common. The prop draw uploads the city object's table too.
-`Brightness` (+0x134) has no reader found.
+`Brightness` (+0x134) is the present copy's level (glow.md "Display output"; corrected 2026-12-22).
 
 The point lights come from object light definitions (0xB0 bytes each: exponent +0x10, range +0x14, colour +0x30,
 squared range +0xAC), instantiated per placed object by FUN_0038F510 (count at type +0x97, definitions at +0xB0;

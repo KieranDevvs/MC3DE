@@ -49,6 +49,18 @@ fn category(p: &flash::Player, row: i32) -> String {
         name => format!("{name}Vinyl"),
     }
 }
+/// FUN_0032B5F8: the description of a vinyl, which has no text of its own.
+pub(super) fn vinyl_text(p: &flash::Player, id: &str) -> &'static str {
+    if p.get_global("selected4").int() == 1 {
+        "no_vinyl_desc"
+    } else if entry(p, "VinylUpgradesNames", p.get_global("choice3").int()) == "Flags" {
+        "flag_vinyl_desc"
+    } else if id.starts_with("vnyl_stock") {
+        "default_vinyl_desc"
+    } else {
+        "vinyl_desc"
+    }
+}
 fn vinyl_names(file: &str) -> Vec<String> {
     file.split_once('{')
         .and_then(|(_, body)| body.split_once('}'))
@@ -270,14 +282,19 @@ impl Catalog {
     }
 
     /// FUN_0032A098 for the plates and vinyls: a shut row reads 5, an open one 2 (plates 1), a bought one 3 and the
-    /// fitted one 4.
+    /// fitted one 4 (never a plate). FUN_003299C8: a vinyl category is shut (5) until `<category>_Vinyls` is won, else
+    /// 1. FUN_00329790: the plate's Letters are shut (5) while a style from index 0x40 on is fitted.
     fn sync_rows(&self, app: &App, p: &mut flash::Player) {
         let fitted = app.args.body.vinyl.unwrap_or(0);
         let unlocks = app.visual_unlocks();
         let mut lists = vec![("LicencePlatesStyle".to_owned(), unlocks.plates(), 1)];
+        let letters = self.fitted_plate(app).is_none_or(|i| i < 0x40);
+        p.set_global_elem("LicencePlateUpgradeStatus", 1, Value::Int(if letters { 1 } else { 5 }));
         for group in 1..=32 {
             let name = entry(p, "VinylUpgradesNames", group);
             if !name.is_empty() && name != "undefined" {
+                let won = unlocks.named(&format!("{name}_Vinyls"));
+                p.set_global_elem("VinylUpgradesStatus", group as usize - 1, Value::Int(if won { 1 } else { 5 }));
                 lists.push((category(p, group), unlocks.vinyls(&name), 2));
             }
         }
@@ -288,17 +305,21 @@ impl Catalog {
             let count = unlocks::open_rows(len, share);
             for row in 0..len {
                 let id = entry(p, &names, row as i32 + 1);
-                let on = if open == 1 {
-                    app.args.body.plate.and_then(|i| self.styles.get(usize::from(i))).is_some_and(|s| s.name.eq_ignore_ascii_case(&id))
-                } else {
-                    vinyl_index(&self.vinyls, &self.model, &id) == Some(fitted)
-                };
+                let on = open != 1 && vinyl_index(&self.vinyls, &self.model, &id) == Some(fitted);
                 let status = if on { 4 } else if row < count { open } else { 5 };
                 p.set_global_elem(&format!("{key}Status"), row, Value::Int(status));
             }
         }
         if let Some(save) = &app.game.save {
             self.sync_owned(p, &save.car_record(&self.model));
+        }
+    }
+
+    /// The fitted plate style's index in customplates.txt (config +0x3A).
+    fn fitted_plate(&self, app: &App) -> Option<usize> {
+        match app.args.body.plate {
+            Some(i) => Some(i.into()),
+            None => usize::try_from(crate::player_carcfg(&app.args)?.i32("LicenseBG", 0)).ok(),
         }
     }
 
@@ -403,12 +424,12 @@ impl Catalog {
     /// FUN_003311A8 / FUN_003312D0 → FUN_0032A710 (customisation.md "The row a list opens on"): when the highlighted
     /// row changes, the list behind it opens on the fitted entry, else on row 1. `States` (0x21, slot 0x16: the
     /// config's +0x3A) opens the plate styles on the fitted style, a vinyl category (slot 6: short +0x90) on the fitted
-    /// vinyl; both are the rows `sync_rows` gives status 4. `Vinyl_Style` (0x72) has no slot. The decal colours
+    /// vinyl, the row `sync_rows` gives status 4. `Vinyl_Style` (0x72) has no slot. The decal colours
     /// (0x3D / 0x3E, slot 0x2C) both open on the fitted finish's name: the chrome list's (+0xA1) when +0xA0 is set,
     /// else the normal list's (+0xA2), `custom` for −1.
     /// `Vinyl_Color` (0x3B, slot 0x2B) opens the vinyl colours on channel (row − 2)'s fitted colour (+0x9D / +0x9E in
     /// the table +0x160, which is pack root +0x84 as for the calipers' slot 0x28; −1 `custom`).
-    /// `fitted(shop, slot, index)` names the fitted entry of slot 0x2B or 0x2C.
+    /// `fitted(shop, slot, index)` names the fitted entry of slot 0x16, 0x2B or 0x2C.
     fn open_on_fitted(&mut self, p: &mut flash::Player, fitted: impl FnOnce(&Self, u8, i32) -> Option<String>) {
         let n = |k: &str| p.get_global(k).int();
         let colors = match (group(p, "choice1"), n("choice2")) {
@@ -419,6 +440,8 @@ impl Catalog {
             },
             (4, 0) if n("choice1") > 0 && entry(p, "VinylChoiceNames", n("selected2")) == "Vinyl_Color" =>
                 Some(("ColorVynils", 0x2B, n("selected2") - 2)),
+            (1, 0) if n("choice1") > 0 && entry(p, "LicencePlateUpgradeNames", n("selected2")) == "States" =>
+                Some(("LicencePlatesStyle", 0x16, 0)),
             _ => None,
         };
         if let Some((key, slot, index)) = colors {
@@ -440,11 +463,6 @@ impl Catalog {
             }
         }
         let (now, target, key) = match (group(p, "choice1"), n("choice2"), n("choice3")) {
-            (1, 0, _) if n("choice1") > 0 => {
-                let row = n("selected2");
-                if entry(p, "LicencePlateUpgradeNames", row) != "States" { return; }
-                ([1, 0, row], "selected3", Some("LicencePlatesStyle".to_owned()))
-            }
             (4, 0, _) if n("choice1") > 0 => {
                 let row = n("selected2");
                 if entry(p, "VinylChoiceNames", row) != "Vinyl_Style" { return; }
@@ -501,7 +519,11 @@ impl Catalog {
     pub(super) fn select(&mut self, app: &mut App, p: &mut flash::Player) -> (String, bool) {
         if p.get_global("boxisonscreen").int() == 0 {
             self.open_on_fitted(p, |shop, slot, index| {
-                if slot == 0x2B { shop.fitted_vinyl_color(app, index) } else { shop.fitted_decal_color(app) }
+                match slot {
+                    0x16 => shop.fitted_plate(app).and_then(|i| shop.styles.get(i)).map(|s| s.name.clone()),
+                    0x2B => shop.fitted_vinyl_color(app, index),
+                    _ => shop.fitted_decal_color(app),
+                }
             });
         }
         if group(p, "choice1") == 1 && p.get_global("choice2").int() == 2 {
@@ -570,15 +592,23 @@ impl Catalog {
             );
         }
         if n("choice2") == 0 {
-            let installed = app.args.body.vinyl.is_some_and(|i| i > 0)
-                && app.game.car.as_ref().is_some_and(|car| car.vinyl.is_some());
-            return (id, n("selected2") == 1 ||
-                (group == 4 && n("selected2") == 2 && installed) ||
-                (group == 1 && n("selected2") == 2 && self.packs.is_some()));
+            // FUN_00328158: the vinyl colours are shut (6) without a vinyl and for one that keeps its own palette (the
+            // info's +0x0C, car +0x1209).
+            let colourable = app.args.body.vinyl.filter(|i| *i > 0).is_some_and(|i| {
+                self.packs.as_ref().and_then(|packs| packs.info(i.into()).ok()?).is_some_and(|info| !info.keep_palette)
+            });
+            let row = n("selected2");
+            if group == 4 {
+                p.set_global_elem("VinylChoiceStatus", 1, Value::Int(if colourable { 1 } else { 6 }));
+            }
+            return (id, row == 1 ||
+                (group == 4 && row == 2 && colourable) ||
+                (group == 1 && row == 2 && self.packs.is_some()
+                    && entry(p, "LicencePlateUpgradeStatus", 2) != "5"));
         }
         if group == 4 {
             if n("choice3") == 0 {
-                return (id.clone(), !id.is_empty());
+                return (id.clone(), !id.is_empty() && entry(p, "VinylUpgradesStatus", n("selected3")) != "5");
             }
             let row = n("selected4");
             let key = category(p, n("choice3"));
@@ -750,8 +780,8 @@ mod tests {
         let row = |p: &flash::Player, key: &str, name: &str| (1..40).find(|&r| entry(p, key, r) == name).unwrap();
         p.set_global("choice1", Value::Int(row(&p, "UpgradeTypesNames", "Licence Plate")));
         p.set_global("selected2", Value::Int(row(&p, "LicencePlateUpgradeNames", "States")));
-        p.set_global_elem("LicencePlatesStyleStatus", 2, Value::Int(4));
-        shop.open_on_fitted(&mut p, |_, _, _| None);
+        let plate = entry(&p, "LicencePlatesStyleNames", 3);
+        shop.open_on_fitted(&mut p, |_, slot, _| (slot == 0x16).then_some(plate));
         assert_eq!(p.get_global("selected3").int(), 3);
         p.set_global("choice1", Value::Int(row(&p, "UpgradeTypesNames", "Vinyls")));
         p.set_global("selected2", Value::Int(row(&p, "VinylChoiceNames", "Vinyl_Style")));

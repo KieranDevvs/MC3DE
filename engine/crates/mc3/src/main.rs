@@ -1018,6 +1018,8 @@ struct Environment {
     sun: Option<mc3_render::sun::Params>,
     /// The sky hat's base colour factor (FUN_0025C1E8: rainy weather, the lightning flash always 0).
     sky_base: f32,
+    /// parFileIO +0x134 `Brightness`: the present's lift of the whole picture ([`mc3_render::display_level`]).
+    brightness: f32,
 }
 
 /// FUN_0024D778 / FUN_00250870: the variant's `<stem>.mcglow` gives `sm_currentFoggyVal` / `sm_currentBrightVal`; the
@@ -1395,6 +1397,7 @@ impl Environment {
             lamps: Tune::load(dir.join("effects").join(format!("{stem}.mcglow"))).ok().map(|t| glow::LampTune::from_tune(&t)),
             sun: Tune::load(dir.join("effects").join(format!("{stem}.mcglow"))).ok().and_then(|t| glow::sun_params(&t)),
             // The weather index (session +0x8: clear 0, cloudy 1, rainy 2) is the variant name's last word.
+            brightness: par.f32("Brightness", 0.0),
             sky_base: mc3_render::sky_base_scale(if stem.ends_with("_rainy") { 2 } else { 0 }, 0.0),
             fb_glow: Tune::load(dir.join("hdr").join(format!("{stem}_hdrparam0.mcfbglowparams")))
                 .ok()
@@ -2029,7 +2032,7 @@ fn tyre_slots_follow_axle_profiles_or_the_bike_model() {
 }
 
 fn mount_tyres(scene: &mut Scene, dir: &std::path::Path, fit: garage::Fitment) -> Result<()> {
-    let tyres: Vec<_> = scene.instances.iter().filter(|i| i.name.contains("tire.ppf")).collect();
+    let tyres: Vec<_> = scene.instances.iter().filter(|i| i.name.contains("tire.ppf") && i.rim_look == 0).collect();
     if !matches!(tyres.len(), 2 | 4) { return Ok(()); }
     let Some(slots) = tyre_slots(fit, tyres.len()) else { return Ok(()) };
     let mut groups = std::collections::BTreeMap::new();
@@ -2051,12 +2054,15 @@ fn mount_tyres(scene: &mut Scene, dir: &std::path::Path, fit: garage::Fitment) -
     let mut replacements = Vec::new();
     for (slot, transforms) in groups {
         let mut parts = Scene::load(dir.join(format!("tires/tire_{slot}.glb")))?;
-        anyhow::ensure!(parts.instances.len() == 1 && parts.instances[0].name.ends_with(&format!("tire.ppf#{slot}")), "wrong tyre slot");
-        let part = parts.instances.remove(0);
+        anyhow::ensure!(parts.instances.first().is_some_and(|i| i.name.ends_with(&format!("tire.ppf#{slot}"))), "wrong tyre slot");
+        // The still tyre and its spin-blur looks on each wheel.
+        let looks = std::mem::take(&mut parts.instances);
         for matrix in transforms {
-            let mut mounted = part.clone();
-            mounted.transform = matrix * part.transform;
-            parts.instances.push(mounted);
+            for part in &looks {
+                let mut mounted = part.clone();
+                mounted.transform = matrix * part.transform;
+                parts.instances.push(mounted);
+            }
         }
         replacements.push(parts);
     }
@@ -2294,26 +2300,59 @@ fn default_carcfg_is_the_constructors() {
     assert!((5..=7).all(|k| (48.0..58.0).contains(&cfg.f32(&format!("letter{k}"), 0.0))));
 }
 
+/// The car update FUN_002FC880's window parameters, when a window breaks or the car is repaired.
+fn draw_windows(renderer: &mc3_render::Renderer, queue: &wgpu::Queue, model: mc3_render::ModelId, car: &Car) {
+    use mc3_assets::vinyl::{BROKEN_FRESNEL, WINDOW_FRESNEL};
+    let Some(w) = &car.windows else { return };
+    let Some(broken) = w.change(car.zones.as_ref()) else { return };
+    let (tint, fresnel) = if broken { (w.broken_tint, BROKEN_FRESNEL) } else { (w.tint, WINDOW_FRESNEL) };
+    renderer.set_windows(queue, model, tint, fresnel);
+    if broken {
+        renderer.update_texture(queue, model, w.texture, &w.damaged);
+    } else {
+        renderer.update_texture(queue, model, w.texture, &vec![255; w.damaged.len()]);
+    }
+}
+
 fn apply_car_paint(
     scene: &mut Scene,
     assets: &std::path::Path,
     cfg: Option<&Tune>,
     preset: Option<[u8;2]>,
     choice: Option<&mc3_assets::vinyl::CarVinyl>,
-) -> Result<(Option<(mc3_assets::paint::PaintJob, Vec<u8>, usize)>, Option<carsim::damage::VinylTexture>)> {
+) -> Result<(Option<mc3_assets::paint::CarPaint>, Option<carsim::damage::VinylTexture>, Option<carsim::damage::Windows>)> {
     use mc3_assets::vinyl;
     let dir = assets.join("resources").join("vehicle");
     let packs = vinyl::VinylPacks::new(mc3_assets::overlay::read(dir.join("decal.pck"))?, mc3_assets::overlay::read(dir.join("decal.ppf"))?)?;
     let mut paint_out = None;
+    let mut windows = None;
     if let Some(cfg) = cfg {
         if let Some(color) = vinyl::DecalColor::from_carcfg(cfg, &packs) {
             for m in &mut scene.materials { m.set_decal_color(color); }
         }
-        if let Some(tint) = packs.color_list(vinyl::WINDOW_COLORS).ok().and_then(|list| vinyl::window_tint(cfg, &list)) {
+        if let Some(color) = packs.color_list(vinyl::WINDOW_COLORS).ok().and_then(|list| vinyl::window_color(cfg, &list)) {
+            let tint = vinyl::window_scale(color);
+            let texture = scene.textures.len();
+            let mut glass = false;
             for m in &mut scene.materials {
-                if let mc3_assets::Layer::Rig { scale, extra: mc3_assets::RigPasses::Window { .. }, .. } = &mut m.layer {
+                if let mc3_assets::Layer::Rig { scale, extra: mc3_assets::RigPasses::Window { params }, .. } = &mut m.layer {
                     *scale = tint;
+                    *params = vinyl::WINDOW_FRESNEL;
+                    m.base = Some(texture);
+                    glass = true;
                 }
+            }
+            if glass {
+                // `none`, an opaque white, replaced by the broken glass (`Windows::change`).
+                let (w, h, damaged) = navsys_draw::decode(&mc3_assets::overlay::read(assets.join("texture/car_window_blank_dmg.tex"))?)?;
+                scene.textures.push(mc3_assets::TextureData { width: w, height: h, rgba: vec![255; damaged.len()], mips: Vec::new(), ..Default::default() });
+                windows = Some(carsim::damage::Windows {
+                    texture,
+                    damaged: std::sync::Arc::new(damaged),
+                    tint,
+                    broken_tint: vinyl::window_scale(vinyl::broken_window_color(color)),
+                    shown_broken: Default::default(),
+                });
             }
         }
         let groups = mc3_assets::paint::PaintJob::groups(&packs)?;
@@ -2322,12 +2361,17 @@ fn apply_car_paint(
             None => mc3_assets::paint::PaintJob::from_carcfg(cfg, &groups)?,
         };
         let map = mc3_assets::paint::paint_map(&job);
-        let n = mc3_assets::paint::MAP_SIZE as u32;
-        scene.textures.push(mc3_assets::TextureData { width: n, height: n, rgba: map.chunks_exact(4).flat_map(|c| [c[0], c[1], c[2], 255]).collect(), mips: Vec::new(), ..Default::default() });
-        let t = scene.textures.len() - 1;
+        let first = scene.textures.len();
+        let textures = mc3_assets::paint::PaintTextures { base: first, ramp: first + 1, lit: first + 2, trim: first + 3 };
+        let paint = mc3_assets::paint::CarPaint { job, map, textures, dirty: Default::default() };
+        let job = &paint.job;
+        let (n, r) = (mc3_assets::paint::MAP_SIZE as u32, mc3_assets::paint::RAMP_SIZE as u32);
+        for (size, rgba, target) in [(n, paint.base_rgba(), false), (r, mc3_assets::paint::ramp_rgba(job), false), (n, paint.base_rgba(), true), (n, paint.base_rgba(), true)] {
+            scene.textures.push(mc3_assets::TextureData { width: size, height: size, rgba, target, ..Default::default() });
+        }
         for m in &mut scene.materials {
             if let mc3_assets::Layer::CarPaint { paint, params, .. } = &mut m.layer {
-                *paint = Some(t);
+                *paint = Some(textures.lit);
                 // GU-126: the car update's paint-type row (FUN_002FC880 → FUN_002F78C8) over the registry defaults.
                 if let Some(p) = mc3_assets::paint::carpaint_params(job.paint_type) {
                     *params = p;
@@ -2336,7 +2380,8 @@ fn apply_car_paint(
             // aa_trim / carpaint_novinyl bind the same map (FUN_003B5C50: `__metalflake__` → DAT_00616220) through
             // texgen (GU-12; carpaint_novinyl's pass 2 lays the environment map over it, `RigPasses::PaintFresnel`).
             if matches!(m.layer, mc3_assets::Layer::Rig { texgen: Some(_), .. }) && m.slot.as_deref() == Some("__metalflake__") {
-                m.base = Some(t);
+                // FUN_00304278 lays the environment map over the paint map before its body sweep 3 (0x306CA0).
+                m.base = Some(if m.sweep.is_some_and(|s| 3 <= s) { textures.trim } else { textures.lit });
             }
         }
         log::info!("paint job {} (type {})", job.name, job.paint_type);
@@ -2360,7 +2405,7 @@ fn apply_car_paint(
                 m.set_rim_insert(c);
             }
         }
-        paint_out = Some((job, map, t));
+        paint_out = Some(paint);
         // The licence plate (`__licenseplate__`): the carcfg's `LicenseBG` style and letters (mc3_assets::plate).
         let styles = mc3_assets::plate::parse_styles(&mc3_assets::overlay::read_to_string(assets.join("tune/vehicle/customdata/customplates.txt"))?);
         let plate = mc3_assets::plate::car_plate(&packs, &styles, cfg)?;
@@ -2377,7 +2422,7 @@ fn apply_car_paint(
             m.base = Some(t);
         }
     }
-    let Some(choice) = choice else { return Ok((paint_out, None)) };
+    let Some(choice) = choice else { return Ok((paint_out, None, windows)) };
     let image = packs.clean(choice.index)?.context("no such vinyl")?;
     let info = packs.info(choice.index)?.context("no vinyl info")?;
     anyhow::ensure!(image.width > 0, "empty vinyl");
@@ -2405,7 +2450,7 @@ fn apply_car_paint(
         damaged,
         dirty: std::cell::Cell::new(false),
     };
-    Ok((paint_out, Some(texture)))
+    Ok((paint_out, Some(texture), windows))
 }
 
 /// Everything the game simulates and draws, independent of the window (used by both window and --shot runs).
@@ -2953,8 +2998,6 @@ struct Game {
     replay_step: Option<(f32, f32)>,
     /// The last checkpoint's `Arrow` value (race def; the replay's finish shot, FUN_0051DD38 +0x128).
     finish_arrow: f32,
-    /// The car's paint job, its paint map without lights (PS2 units) and the map's texture index in the car scene.
-    car_paint: Option<(mc3_assets::paint::PaintJob, Vec<u8>, usize)>,
     /// The playing cutscene (F-51); it drives the camera until its `ENDSCENE`.
     cutscene: Option<cutscene::Cutscene>,
     /// The cutscene's actors drawn as skinned characters (F-51): entity name, its rider model, skin and model id.
@@ -3727,7 +3770,6 @@ impl Game {
             replay_step: None,
             finish_arrow: 0.0,
             hud_color: [1.0; 4],
-            car_paint: None,
             cutscene: None,
             cutscene_actors: Vec::new(),
             peds: None,
@@ -4610,9 +4652,10 @@ impl Game {
             let choice = args.body.vinyl_choice(args.vinyl)
                 .or_else(|| cfg.as_ref().map(mc3_assets::vinyl::CarVinyl::from_carcfg));
             match apply_car_paint(&mut car_scene, tune_dir.parent().unwrap_or(tune_dir), cfg.as_ref(), args.body.paint, choice.filter(|c| c.index > 0).as_ref()) {
-                Ok((paint, vinyl)) => {
-                    game.car_paint = paint;
+                Ok((paint, vinyl, windows)) => {
+                    car.paint = paint;
                     car.vinyl = vinyl;
+                    car.windows = windows;
                 }
                 Err(e) => log::warn!("car paint: {e:#}"),
             }
@@ -5017,7 +5060,7 @@ impl Game {
                     let wheels = cfg.as_ref().map_or_else(carsim::carcfg::WheelSettings::opponent_default, carsim::carcfg::WheelSettings::from_carcfg);
                     // Its sound records' upgrade levels (the default carcfg's are 0).
                     let audio_levels = cfg.as_ref().map(|c| engine_sound::AudioLevels::from_levels(&crate::garage::Upgrades::from_carcfg(c).state)).unwrap_or_default();
-                    let mut opponent_vinyl = None;
+                    let (mut opponent_paint, mut opponent_vinyl, mut opponent_windows) = (None, None, None);
                     let tip = cfg.as_ref().map_or(0, |c| c.i32("ExhaustRear", 0) as u8);
                     if let Err(e) = exhaust_tips::mount(&mut scene, &game.scene_dir, Some(tip)) {
                         log::warn!("opponent {vp}: {e:#}");
@@ -5027,7 +5070,7 @@ impl Game {
                         let choice = mc3_assets::vinyl::CarVinyl::from_carcfg(cfg);
                         let assets = tune_root.parent().unwrap_or(&tune_root);
                         match apply_car_paint(&mut scene, assets, Some(cfg), None, Some(&choice).filter(|c| c.index > 0)) {
-                            Ok((_, v)) => opponent_vinyl = v,
+                            Ok(looks) => (opponent_paint, opponent_vinyl, opponent_windows) = looks,
                             Err(e) => log::warn!("opponent {vp} paint: {e:#}"),
                         }
                     }
@@ -5048,6 +5091,8 @@ impl Game {
                                     a.ai_flags();
                                 }
                                 c.vinyl = opponent_vinyl.take();
+                                c.windows = opponent_windows.take();
+                                c.paint = opponent_paint.take();
                                 // The export sized the tyres for the stock `<vp>.carcfg`; with the default carcfg the
                                 // game draws the default's sizes.
                                 if stored_default {
@@ -5156,6 +5201,8 @@ impl Game {
                         c.select_parts(|k| lc.body.value(k, l.cfg.as_ref()));
                         c.zones = car_zones(game.tune_dir.as_deref(), &lc.car);
                         c.vinyl = l.vinyl;
+                        c.windows = l.windows;
+                        c.paint = l.paint;
                         if let Some((stock, wheels)) = l.rescale {
                             c.rescale_wheels(&stock, &wheels);
                         }
@@ -5163,6 +5210,8 @@ impl Game {
                     None => {
                         c.zones = car.zones.clone();
                         c.vinyl = car.vinyl.clone();
+                        c.windows = car.windows.clone();
+                        c.paint = car.paint.clone();
                         c.keep_parts(&car);
                     }
                 }
@@ -12036,7 +12085,7 @@ impl Game {
         }
         // Pass 8 (FUN_005641E8 → FUN_00254130): the map draws the list and empties it; the later passes refill it for
         // the next frame's map.
-        renderer.set_env_glows(device, &std::mem::take(&mut env_glows.list));
+        renderer.set_env_glows(device, &std::mem::take(&mut env_glows.list), self.garage);
         // Pass 4 runs after pass 1, so FUN_00251AA8's entries cap for its reflections sees the traffic lamps only.
         let pass4_full = 350 / glow_players <= glow_entries.len();
         // The prop lights (FUN_0038C520 pass 0x200 → FUN_00259FA0 per light).
@@ -12874,6 +12923,7 @@ impl Game {
                     if let Some(v) = o.vinyl.as_ref().filter(|v| v.dirty.replace(false)) {
                         renderer.update_texture(queue, *model, v.texture, &v.rgba());
                     }
+                    draw_windows(renderer, queue, *model, o);
                 }
             }
         }
@@ -12916,17 +12966,7 @@ impl Game {
             if let Some(v) = car.vinyl.as_ref().filter(|v| v.dirty.replace(false)) {
                 renderer.update_texture(queue, model, v.texture, &v.rgba());
             }
-            // The paint map's reflected city lights (FUN_002CE570 → FUN_00258B90(manager, car position, list, 10, 0)
-            // and FUN_002CDE70 per light), redrawn each frame from the car's position and the camera.
-            if let (Some((job, base, index)), Some(grid)) = (&self.car_paint, &self.light_grid) {
-                let car_pos = chassis.w_axis.truncate();
-                let spots: Vec<_> =
-                    grid.strongest(car_pos, 10).iter().map(|l| mc3_assets::paint::light_spot(job, car_pos, l.position, eye)).collect();
-                let mut map = base.clone();
-                mc3_assets::paint::add_lights(&mut map, job, &spots);
-                let rgba: Vec<u8> = map.chunks_exact(4).flat_map(|c| [c[0], c[1], c[2], 255]).collect();
-                renderer.update_texture(queue, model, *index, &rgba);
-            }
+            draw_windows(renderer, queue, model, car);
         }
         // The riders (FUN_002E97A8, the rider's vt+0x14 from the car draw FUN_002FD818): the pose at the bike's matrix,
         // drawn below LOD 3 (FUN_002E9638 by the distance to the camera); the player's under the car rig's copy
@@ -13158,6 +13198,44 @@ impl Game {
 
     /// An opponent's light rig as its draw uploads it from `eye` (FUN_002FB1B8's static light added); None without
     /// the city's light grid.
+    /// Every car's paint map for each view (the car draw FUN_002FD818 → FUN_002CE830 → FUN_002CE570): the ten strongest
+    /// city lights (FUN_00258B90(manager, car position, list, 10, 0), FUN_002CDE70 each) and the one directional light
+    /// (FUN_002CD848: the garage rig's slot 1, else the car's `lightrig::CarRig::paint_light`), from the view's eye.
+    fn queue_paint(&self, renderer: &mut Renderer, queue: &wgpu::Queue, views: &[(mc3_render::Frame, Option<[f32; 4]>)]) {
+        renderer.paint.clear();
+        let Some(world) = &self.world else { return };
+        let rigged = !self.garage && self.light_grid.is_some() && self.rig_params.is_some();
+        let garage_light = (-Vec3::new(0.0, 2.0, 0.6).normalize(), Vec3::ONE);
+        let light = |rig: &lightrig::CarRig| if self.garage { Some(garage_light) } else { rigged.then_some(rig.paint_light) };
+        let player = self.car.as_ref().zip(self.car_model).map(|(c, m)| (c, m, light(&self.car_rig)));
+        let cars: Vec<_> = player.into_iter().chain(self.opponents.iter().filter_map(|o| Some((&o.car, o.model?, light(&o.rig))))).collect();
+        for (car, model, _) in &cars {
+            if let Some(p) = car.paint.as_ref().filter(|p| p.dirty.replace(false)) {
+                renderer.update_texture(queue, *model, p.textures.base, &p.base_rgba());
+                renderer.update_texture(queue, *model, p.textures.ramp, &mc3_assets::paint::ramp_rgba(&p.job));
+            }
+        }
+        for (frame, _) in views {
+            let draws = cars
+                .iter()
+                .filter_map(|(car, model, light)| {
+                    let p = car.paint.as_ref()?;
+                    let at = car.pose(world).w_axis.truncate();
+                    let grid = self.light_grid.iter().flat_map(|g| g.strongest(at, 10)).map(|l| mc3_assets::paint::light_spot(&p.job, at, l.position, frame.camera_pos));
+                    let direction = light.map(|(dir, color)| mc3_assets::paint::direction_spot(&p.job, at, dir, color, frame.camera_pos));
+                    Some(mc3_render::PaintDraw {
+                        model: *model,
+                        textures: p.textures,
+                        additive: p.job.additive_paint,
+                        reflect: p.job.paint_type != 4,
+                        lights: grid.chain(direction).collect(),
+                    })
+                })
+                .collect();
+            renderer.paint.push(draws);
+        }
+    }
+
     fn opponent_rig(&self, o: &OpponentCar, p: Vec3, eye: Vec3) -> Option<lightrig::Rig> {
         let (_, y_offset, color) = self.car_rig_par?;
         (!self.garage && self.light_grid.is_some() && self.rig_params.is_some()).then(|| o.rig.with_static_light(p, eye, y_offset, color, o.car.cloaked))
@@ -13205,7 +13283,9 @@ impl Game {
         sky_view.w_axis = glam::Vec4::W;
         let mut frame = mc3_render::Frame::new(proj * view, proj * sky_view, eye);
         // The view's vertical angle, as the game's projection FUN_005311F0 takes it ([1][1] = 1 / tan(fov / 2)).
-        frame.fov = (2.0 * (1.0 / proj.y_axis.y).atan()).to_degrees();
+        // The garage's projection is squeezed into its letterboxed picture (`garage::picture_height`).
+        frame.picture = if self.garage { garage::picture_height(aspect) } else { 1.0 };
+        frame.fov = (2.0 * (frame.picture / proj.y_axis.y).atan()).to_degrees();
         if let Some(env) = &self.env {
             frame.fog_color = env.fog_color;
             frame.fog_start = env.fog_start;
@@ -13603,6 +13683,8 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
     game.hud_paused = args.pause;
     let (hw, hh) = args.settings.fixed_scene_size().unwrap_or((w, h));
     let frame_sprites: Vec<_> = huds.iter().flat_map(|hd| hud_sprites(hd, &game, hw, hh, &args.settings)).collect();
+    // A full-screen menu over black: no player's view (`mc3_render::display_level`).
+    let mut front_end = false;
     let (frame_sprites, mut sprites) = if args.settings.ps2_look { (frame_sprites, Vec::new()) } else { (Vec::new(), frame_sprites) };
     if args.overlay {
         sprites.extend(load_overlay_font(&mut ui, &device, &queue, &game.scene_dir).map(|f| overlay_sprites(&f, 0.0, &game.status(), "")).unwrap_or_default());
@@ -13623,6 +13705,7 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
             player.step()?;
         }
         sprites.clear();
+        front_end = true;
         sprites.push(mc3_render::ui::Sprite::new(ui.white(), [0.0, 0.0, w as f32, h as f32], [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0]));
         let stage = player.pack.stage;
         let (x0, y0, fw, fh) = ui_rect(&args.settings, w as f32, h as f32);
@@ -13745,6 +13828,7 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
         }
         let font = font::Font::load(&mut ui, &device, &queue, &game.scene_dir.join("strings").join("fonts"), "smallspace")?;
         sprites.clear();
+        front_end = true;
         sprites.push(mc3_render::ui::Sprite::new(ui.white(), [0.0, 0.0, w as f32, h as f32], [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0]));
         (triangles, over) = pause_layers(&mut ui, &device, &queue, &mut a.screen, Some(&font), &game.strings, ui_rect(&args.settings, w as f32, h as f32), true);
     }
@@ -13756,6 +13840,7 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
         println!("career items: {:?}", c.screen.menu.items.iter().map(|i| game.strings.get(&i.label)).collect::<Vec<_>>());
         let font = font::Font::load(&mut ui, &device, &queue, &game.scene_dir.join("strings").join("fonts"), "smallspace")?;
         sprites.clear();
+        front_end = true;
         sprites.push(mc3_render::ui::Sprite::new(ui.white(), [0.0, 0.0, w as f32, h as f32], [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0]));
         (triangles, over) = pause_layers(&mut ui, &device, &queue, &mut c.screen, Some(&font), &game.strings, ui_rect(&args.settings, w as f32, h as f32), true);
         if let Some(presses) = &args.stats_display {
@@ -13827,6 +13912,7 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
         let tex = ui.add_texture_sampled(&device, &queue, tw, th, &img, mc3_render::ui::UiSampling::TEX);
         let heading = font::Font::load(&mut ui, &device, &queue, &fonts, "smallspace")?;
         sprites.clear();
+        front_end = true;
         sprites.push(mc3_render::ui::Sprite::new(ui.white(), [0.0, 0.0, w as f32, h as f32], [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0]));
         let rect = ui_rect(&args.settings, w as f32, h as f32);
         (triangles, _) = pause_layers(&mut ui, &device, &queue, &mut menu, None, &game.strings, rect, false);
@@ -13928,6 +14014,7 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
         println!("main menu items: {:?}", menu.menu.items.iter().map(|i| game.strings.get(&i.label)).collect::<Vec<_>>());
         let font = font::Font::load(&mut ui, &device, &queue, &game.scene_dir.join("strings").join("fonts"), "smallspace")?;
         sprites.clear();
+        front_end = true;
         sprites.push(mc3_render::ui::Sprite::new(ui.white(), [0.0, 0.0, w as f32, h as f32], [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0]));
         let rect = ui_rect(&args.settings, w as f32, h as f32);
         (triangles, over) = pause_layers(&mut ui, &device, &queue, &mut menu, Some(&font), &game.strings, rect, cheat_kb.is_none());
@@ -13939,6 +14026,8 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
         }
     }
     let views = split_views(&mut game, &mut renderer, &queue, args.split, w as f32 / h as f32);
+    game.queue_paint(&mut renderer, &queue, &views);
+    renderer.display_level = mc3_render::display_level(game.env.as_ref().map(|e| e.brightness).filter(|_| !front_end));
     let pixels = mc3_render::render_offscreen(&device, &queue, &renderer, w, h, &views, Some((&ui, (&frame_sprites, &frame_triangles, &frame_over), (&sprites, &triangles, &over))))?;
     let path = args.shot.as_deref().unwrap();
     image::save_buffer(path, &pixels, w, h, image::ColorType::Rgba8)?;
@@ -14008,6 +14097,7 @@ fn bench(args: &Args, game: &mut Game, renderer: &mut Renderer, device: &wgpu::D
         let t2 = Instant::now();
         let frame = game.frame(w as f32 / h as f32);
         let t3 = Instant::now();
+        game.queue_paint(renderer, queue, &[(frame, None)]);
         renderer.render(device, queue, &view, &targets, &frame);
         let t4 = Instant::now();
         device.poll(wgpu::PollType::wait_indefinitely()).context("device poll")?;
@@ -21302,6 +21392,9 @@ impl App {
             self.game.hud_paused = true;
             self.game.sync(&mut g.renderer, &g.device, &g.queue, aspect);
             let views = vec![(self.game.frame(aspect), None)];
+            self.game.queue_paint(&mut g.renderer, &g.queue, &views);
+            // No player's view here, so the present is the default one.
+            g.renderer.display_level = mc3_render::display_level(None);
             g.renderer.render_views(&g.device, &g.queue, &view, &g.targets, &views, |_, _, _| {});
             if let Some(corners) = panel {
                 // App_Draw (0x1A2DCC): only with the movie shown (+9, off until 0.75 of a camera path).
@@ -21312,6 +21405,7 @@ impl App {
                     let (proj, look, _) = self.game.camera_matrices(aspect);
                     g.panel.draw(&g.device, &g.queue, &view, proj * look, &corners);
                 }
+                g.renderer.apply_display_level(&g.device, &g.queue, &view);
                 g.present(frame);
                 return;
             }
@@ -21321,6 +21415,8 @@ impl App {
         }
         g.ui.draw_triangles(&g.device, &g.queue, &view, g.config.width, g.config.height, &triangles);
         g.ui.draw(&g.device, &g.queue, &view, g.config.width, g.config.height, &rows);
+        g.renderer.display_level = mc3_render::display_level(None);
+        g.renderer.apply_display_level(&g.device, &g.queue, &view);
         g.present(frame);
     }
 
@@ -22293,15 +22389,6 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         self.load_arcade_garage(from_race && self.args.garage_slot.is_none() && self.args.car.is_some());
     }
 
-    /// The running garage loaded again after a purchase, a sale or a slot change.
-    fn reload_garage(&mut self) {
-        if self.career_session {
-            self.career_garage();
-        } else {
-            self.load_arcade_garage(false);
-        }
-    }
-
     fn load_arcade_garage(&mut self, keep_car: bool) {
         let scene = self.args.scene.clone();
         log::info!("garage in {scene} (outside the career)");
@@ -22644,6 +22731,11 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                     self.editor_keyboard(arrow, 0.0);
                 }
                 match key {
+                    // The garage movie's name editor takes them as its own buttons.
+                    Some(KeyCode::ArrowLeft) if garage_name => self.typed.push('\u{11}'),
+                    Some(KeyCode::ArrowRight) if garage_name => self.typed.push('\u{12}'),
+                    Some(KeyCode::ArrowUp) if garage_name => self.typed.push('\u{13}'),
+                    Some(KeyCode::ArrowDown) if garage_name => self.typed.push('\u{14}'),
                     Some(KeyCode::Backspace) => self.typed.push('\u{8}'),
                     Some(KeyCode::Enter | KeyCode::NumpadEnter) => self.typed.push('\n'),
                     Some(KeyCode::Escape) => self.typed.push('\u{1b}'),
@@ -24036,10 +24128,6 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             }
             (rect.0, rect.1 + rect.3 * (1.0 - fraction) * 0.5, rect.2, rect.3 * fraction)
         } else { rect };
-        let garage_rows = match (&mut self.garage_movie, &self.pause_font) {
-            (Some(s),Some(font)) => s.overlay(font,&self.game.strings,rect,g.ui.white()),
-            _ => Vec::new(),
-        };
         let navsys_triangles = if let Some(s) = &mut self.garage_movie {
             let mut triangles = Vec::new();
             if !s.hidden {
@@ -24078,11 +24166,12 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             g.ui.draw(&g.device, &g.queue, view, w, h, &nav_base);
             g.ui.draw_triangles(&g.device, &g.queue, view, w, h, &navsys_triangles);
             g.ui.draw(&g.device, &g.queue, view, w, h, &nav_title);
-            g.ui.draw(&g.device, &g.queue, view, w, h, &garage_rows);
             g.ui.draw(&g.device, &g.queue, view, w, h, &garage_bars);
         };
         // One view per local player in the session's layout (M-01); the whole frame with one player.
         let views = if self.args.split == 0 { vec![(self.game.frame(aspect), None)] } else { split_views(&mut self.game, &mut g.renderer, &g.queue, self.args.split, aspect) };
+        self.game.queue_paint(&mut g.renderer, &g.queue, &views);
+        g.renderer.display_level = mc3_render::display_level(self.game.env.as_ref().map(|e| e.brightness));
         g.renderer.render_views(&g.device, &g.queue, &view, &g.targets, &views, |frame_view, w, h| {
             if ps2_frame.is_some() {
                 draw_layers(frame_view, w, h, &hud);
@@ -24091,6 +24180,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         if ps2_frame.is_none() {
             draw_layers(&view, lw, lh, &hud);
         }
+        g.renderer.apply_display_level(&g.device, &g.queue, &view);
         if self.overlay {
             if let Some(font) = &g.font {
                 let audio = self.sound.as_ref().map(|s| s.status()).unwrap_or_default();
@@ -25207,6 +25297,8 @@ struct LocalCarLoad {
     cfg: Option<Tune>,
     tune: Option<crate::carsim::tune::CarTune>,
     vinyl: Option<carsim::damage::VinylTexture>,
+    windows: Option<carsim::damage::Windows>,
+    paint: Option<mc3_assets::paint::CarPaint>,
     /// With a wheel fitment: the stock carcfg's wheels and the fitted ones (`Car::rescale_wheels`).
     rescale: Option<(carsim::carcfg::WheelSettings, carsim::carcfg::WheelSettings)>,
 }
@@ -25252,8 +25344,8 @@ fn local_car(args: &Args, lc: &LocalCar, scene_dir: &std::path::Path, tune_root:
         }
     }
     let choice = lc.body.vinyl_choice(None).or_else(|| cfg.as_ref().map(mc3_assets::vinyl::CarVinyl::from_carcfg));
-    let (_, vinyl) = apply_car_paint(&mut scene, tune_root.parent().unwrap_or(tune_root), cfg.as_ref(), lc.body.paint, choice.filter(|c| c.index > 0).as_ref())?;
-    Ok(LocalCarLoad { scene, cfg, tune: load_car_tune(&a), vinyl, rescale })
+    let (paint, vinyl, windows) = apply_car_paint(&mut scene, tune_root.parent().unwrap_or(tune_root), cfg.as_ref(), lc.body.paint, choice.filter(|c| c.index > 0).as_ref())?;
+    Ok(LocalCarLoad { scene, cfg, tune: load_car_tune(&a), vinyl, windows, paint, rescale })
 }
 
 /// The player's `.carcfg`: `--carcfg NAME`, else the car's stock preset `<vp>.carcfg`.

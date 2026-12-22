@@ -197,7 +197,7 @@ mod tests {
             }
             let Ok(cfg) = Tune::load(out.join("assets/tune/vehicle/customdata").join(format!("{vp}.carcfg"))) else { continue };
             let scene = mc3_assets::Scene::load(&path).unwrap();
-            let tyres: Vec<_> = scene.instances.iter().filter(|i| i.name.contains("tire.ppf")).map(|i| i.transform).collect();
+            let tyres: Vec<_> = scene.instances.iter().filter(|i| i.name.contains("tire.ppf") && i.rim_look == 0).map(|i| i.transform).collect();
             if tyres.len() != 4 {
                 continue;
             }

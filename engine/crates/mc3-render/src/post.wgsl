@@ -7,6 +7,7 @@ struct Post {
     texel: vec2<f32>,   // 1 / scene size
     fxaa: u32,
     ps2: u32,           // 1: the PS2 look's display-buffer copy (see `ps2_texel`)
+    level: f32,         // the present's vertex colour / 128 (`fs_level`)
 };
 
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -35,6 +36,22 @@ fn tap(uv: vec2<f32>) -> vec3<f32> {
     return textureSampleLevel(src, samp, uv, 0.0).rgb;
 }
 
+// The present's modulate: the copy to the display buffer (FUN_001DD580 over a view, FUN_005282E0 elsewhere) draws the
+// frame with one vertex colour, texel x colour / 128. Blended as dst x src + dst x src with src = colour / 256; the
+// colour is the instance index.
+@vertex
+fn vs_level(@builtin(vertex_index) i: u32, @builtin(instance_index) level: u32) -> VOut {
+    var o: VOut;
+    o.pos = vec4<f32>(vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0, 0.0, 1.0);
+    o.uv = vec2<f32>(f32(level) / 256.0, 0.0);
+    return o;
+}
+
+@fragment
+fn fs_level(in: VOut) -> @location(0) vec4<f32> {
+    return vec4<f32>(in.uv.xxx, 1.0);
+}
+
 // The PS2 present (FUN_005282E0, R-23): the 512x448 PSMCT32 draw buffer is copied in 32-pixel strips into the
 // 16-bit display buffer with DTHE 1; DIMX (GS register 0x44) is never written by the game, so the dither add is 0
 // (PCSX2's reset value, GU-74 closed) and each channel is truncated to 5 bits. The present then draws a black line over the top row and the
@@ -45,7 +62,8 @@ fn ps2_texel(p: vec2<i32>, size: vec2<i32>) -> vec3<f32> {
         return vec3<f32>(0.0);
     }
     let c = textureLoad(src, q, 0).rgb;
-    return floor(c * 255.0 / 8.0 + 1e-3) * 8.0 / 255.0;
+    // The copy's texel x colour is cut to 5 bits; `fs_level` then lifts the output, so the step is taken at its scale.
+    return floor(min(c * post.level * 255.0, vec3<f32>(255.0)) / 8.0 + 1e-3) * 8.0 / 255.0 / post.level;
 }
 
 // The display (R-23, GU-178): FUN_00529BC8 sets PMODE 0x8067 (EN1 + EN2, MMOD, ALP 0x80) and the frame flip

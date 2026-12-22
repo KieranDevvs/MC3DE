@@ -385,10 +385,38 @@ pub fn window_scale(rgba: [f32; 4]) -> [f32; 4] {
     [r, g, b, a.div_ceil(2)].map(|x| x as f32 / 128.0)
 }
 
-pub fn window_tint(cfg: &crate::tune::Tune, list: &ColorList) -> Option<[f32; 4]> {
+/// The carcfg's glass colour (car +0x13A0).
+pub fn window_color(cfg: &crate::tune::Tune, list: &ColorList) -> Option<[f32; 4]> {
     let byte = |name| cfg.i32(name, 0) as u8;
     let index = cfg.i32("WindowTintIdx", 0) as i8;
-    vinyl_color(list, index, byte("WindowTintCustomX"), byte("WindowTintCustomY"), byte("WindowTintCustomA")).map(window_scale)
+    vinyl_color(list, index, byte("WindowTintCustomX"), byte("WindowTintCustomY"), byte("WindowTintCustomA"))
+}
+
+/// A race car's window Fresnel terms (`WinFresnelEnvScale`, `Min`, `Max`, `Scale`): the car constructor's +0x13B0
+/// (0x2C5B30..0x2C5B54), which the car update FUN_002FC880 writes over the shader's defaults every frame (FUN_002F7968).
+pub const WINDOW_FRESNEL: [f32; 4] = [0.9, 0.124, 1.0, 1.5];
+
+/// With a window broken (FUN_002FC880 at 0x2FCAE8..0x2FCBA8): all 0 but the scale, so no reflection.
+pub const BROKEN_FRESNEL: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
+
+/// The glass colour with a window broken (0x2FCB04..0x2FCB80): +0x13A0 in HSV (FUN_00244BD0) with the saturation at
+/// most DAT_00616324 (0.35) and the value DAT_00616328 (0.61), back to RGB (FUN_00244CE8), alpha 1.
+pub fn broken_window_color(rgba: [f32; 4]) -> [f32; 4] {
+    let [r, g, b, _] = rgba;
+    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+    const V: f32 = 0.61;
+    if max == min {
+        return [V, V, V, 1.0];
+    }
+    // The hue stays: a channel's share of the way from the value down to the least one.
+    let s = ((max - min) / max).min(0.35);
+    let channel = |c: f32| V * (1.0 - s * (max - c) / (max - min));
+    [channel(r), channel(g), channel(b), 1.0]
+}
+
+/// The glass colour as `window_scale` (car +0x13A0).
+pub fn window_tint(cfg: &crate::tune::Tune, list: &ColorList) -> Option<[f32; 4]> {
+    window_color(cfg, list).map(window_scale)
 }
 
 /// A chrome colour as the car constructor FUN_002C6678 sets it (0x2C6F88..0x2C7050): `ChromeColor` (+0xA5 → car +0x1300),
@@ -516,6 +544,15 @@ impl VinylImage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_broken_window_keeps_its_hue() {
+        let near = |a: [f32; 4], b: [f32; 4]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-5);
+        assert_eq!(broken_window_color([0.2, 0.2, 0.2, 0.4]), [0.61, 0.61, 0.61, 1.0]);
+        // Saturation 0.25 stays, 1 is cut to 0.35.
+        assert!(near(broken_window_color([0.8, 0.7, 0.6, 0.1]), [0.61, 0.61 * 0.875, 0.61 * 0.75, 1.0]));
+        assert!(near(broken_window_color([1.0, 0.0, 0.0, 0.1]), [0.61, 0.61 * 0.65, 0.61 * 0.65, 1.0]));
+    }
 
     fn packs() -> Option<VinylPacks> {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/resources/vehicle");

@@ -79,6 +79,9 @@ pub struct Frame {
     /// The view's vertical angle in degrees (DAT_0070E50C +0x19C), which the rider classes' reflection scale follows
     /// (FUN_003B5F50, `rider::fov_factor`). 65 (factor 1) unless the camera sets it.
     pub fov: f32,
+    /// The fraction of the frame's height the game's picture covers (the garage's letterbox, which the projection's y
+    /// row carries): the texgen inputs are taken in the picture's clip space, as the PS2 draws the picture full height.
+    pub picture: f32,
 }
 
 /// FUN_0025C1E8 (the sky hat draw): in rainy weather (session DAT_00619B10 +0x8 = 2, the index into "clear",
@@ -101,7 +104,7 @@ const SKY_ALPHA: f32 = 64.0 / 128.0;
 
 impl Frame {
     pub fn new(view_proj: Mat4, sky_view_proj: Mat4, camera_pos: glam::Vec3) -> Frame {
-        Frame { view_proj, sky_view_proj, camera_pos, fog_color: [0.0; 3], fog_start: 0.0, fog_end: 1.0, fog_max: 0.0, clear_color: [0.02, 0.03, 0.06], color_filter: [0.0; 4], time: 0.0, car_rig: None, car_dent: [[0.0; 16]; DENT_TABLES], overlay_view_proj: None, overlay_rig: None, env_map: None, fb_glow: None, sun: None, sense_of_speed: None, sky_base: 1.0, fov: 65.0 }
+        Frame { view_proj, sky_view_proj, camera_pos, fog_color: [0.0; 3], fog_start: 0.0, fog_end: 1.0, fog_max: 0.0, clear_color: [0.02, 0.03, 0.06], color_filter: [0.0; 4], time: 0.0, car_rig: None, car_dent: [[0.0; 16]; DENT_TABLES], overlay_view_proj: None, overlay_rig: None, env_map: None, fb_glow: None, sun: None, sense_of_speed: None, sky_base: 1.0, fov: 65.0, picture: 1.0 }
     }
 }
 
@@ -118,6 +121,8 @@ struct FrameUniform {
     /// x: the rider reflection scale's field-of-view factor (`rider::fov_factor`), y: 1 when the HUD arrow's rig, with
     /// its full ambient, is the one the props' lit passes find (GU-182).
     view: [f32; 4],
+    /// x: 1 / the picture's share of the frame's height (`Frame::picture`), y..w unused.
+    picture: [f32; 4],
     /// 0..2 directions, 3..5 colours, 6 ambient, 7.x = 1 when set.
     car_rig: [[f32; 4]; 8],
     /// The cars' 16 zone dent scales, four per vec4, four vec4 per car.
@@ -458,7 +463,8 @@ fn prop_template_pass(pass: Pass, states: &[(u8, u32)]) -> Pass {
 /// `more_chrome_wheel` and `tex_overlay`, `sprocket`, the brake discs, `car_decal_chrome`) and `default_shiny(_rim)
 /// (_no_alpha)` end with a `colorwrite rgba` pass of their own under an always-passing test (`alphafunc always` or
 /// GEQUAL AREF 0), so the alpha draw is taken whatever the batch's pass and leftover mask (scene.wgsl: the map's alpha
-/// × the program's alpha lane; `bike_brake_rotor` pass 3's As). The normal rider visor uses the second
+/// × the program's alpha lane; `bike_brake_rotor` pass 3's As), and so does the tyres' (`colorwrite rgba`, `alphafunc
+/// always`: As 0, mem 52.w being 0). The normal rider visor uses the second
 /// layer's alpha independently of its combined RGB blend. Carpaint (program 13, `colorwrite rgba`, `alphafunc always`
 /// from its list, `gs::CARPAINT_STATES`) when drawn as its three passes (scene.wgsl kind 5): its last pass's As.
 fn frame_alpha(material: &mc3_assets::Material, pass: Pass, rgb_only: bool) -> bool {
@@ -477,7 +483,7 @@ fn frame_alpha(material: &mc3_assets::Material, pass: Pass, rgb_only: bool) -> b
     let Layer::Rig { extra, .. } = &material.layer else { return false };
     let always = matches!(pass, Pass::TypeBlendAlways | Pass::TypeBlendAlwaysNoZ);
     match extra {
-        R::GlassMap | R::Masked { .. } | R::Shiny { .. } => true,
+        R::GlassMap | R::Masked { .. } | R::Shiny { .. } | R::Tyre => true,
         R::Window { .. } | R::Emissive => always && !rgb_only,
         _ => false,
     }
@@ -617,6 +623,28 @@ pub fn draw_level(x: f32) -> u32 {
     (exponent - 1 + half).max(0) as u32
 }
 
+/// One car's paint map to draw for a view (FUN_002CE570 and FUN_00303880).
+#[derive(Clone, Debug)]
+pub struct PaintDraw {
+    pub model: ModelId,
+    pub textures: mc3_assets::paint::PaintTextures,
+    /// `m_additivePaint`.
+    pub additive: bool,
+    /// FUN_00303880 runs (every paint type but 4).
+    pub reflect: bool,
+    pub lights: Vec<mc3_assets::paint::PaintLight>,
+}
+
+/// paint.wgsl's spot array.
+const PAINT_SPOTS: usize = 16;
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct PaintUniform {
+    info: [u32; 4],
+    spots: [[[f32; 4]; 2]; PAINT_SPOTS],
+}
+
 struct GpuModel {
     material_groups: Vec<wgpu::BindGroup>,
     window_params: Vec<(wgpu::Buffer, [f32; 4])>,
@@ -696,6 +724,8 @@ pub struct ModelBuilder {
     device: wgpu::Device,
     queue: wgpu::Queue,
     material_layout: wgpu::BindGroupLayout,
+    /// The clamping sampler of the 256 × 256 render textures (`__envmap__`, `__metalflake__`).
+    clamp_sampler: wgpu::Sampler,
     sampler: wgpu::Sampler,
     white: wgpu::TextureView,
     ps2_mips: bool,
@@ -705,7 +735,7 @@ impl ModelBuilder {
     pub fn build(&self, scene: &Scene) -> BuiltModel {
         let (device, queue) = (&self.device, &self.queue);
         let (textures, views): (Vec<wgpu::Texture>, Vec<wgpu::TextureView>) =
-            scene.textures.iter().map(|t| texture_with_levels(device, queue, t.width, t.height, &t.rgba, if self.ps2_mips { &t.mips } else { &[] })).unzip();
+            scene.textures.iter().map(|t| if t.target { target_texture(device, queue, t) } else { texture_with_levels(device, queue, t.width, t.height, &t.rgba, if self.ps2_mips { &t.mips } else { &[] }) }).unzip();
 
         // City thumbnails (GU-111): with the PS2 look, like the game's own mip levels.
         let mut thumb_textures = Vec::new();
@@ -797,7 +827,9 @@ impl ModelBuilder {
                             // Bit 25: the emissive lights' program 10 pass 2, the map by a Fresnel alpha.
                             | (matches!(extra, mc3_assets::RigPasses::Emissive) as u32) << 25
                             // Bit 26: `colored_glass`'s pass 2, the map by a Fresnel alpha.
-                            | (matches!(extra, mc3_assets::RigPasses::GlassMap) as u32) << 26,
+                            | (matches!(extra, mc3_assets::RigPasses::GlassMap) as u32) << 26
+                            // Bit 30 (without the riders' 27): the tyres' pass 2, `__specular__` by the texel alpha.
+                            | (matches!(extra, mc3_assets::RigPasses::Tyre) as u32) << 30,
                     ),
                     _ => (m.base, 0),
                 };
@@ -831,6 +863,7 @@ impl ModelBuilder {
                     Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Shiny { .. }, .. } => crate::envmap::SHINY_TEXGEN,
                     Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Caliper { .. }, .. } => [0.8, 3.0, 0.5, 0.0],
                     Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Rubber { .. }, .. } => crate::envmap::RUBBER_TEXGEN,
+                    Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Tyre, .. } => crate::envmap::TYRE_TEXGEN,
                     _ => [0.0; 4],
                 } };
                 // GU-127: `sprocket`'s pass 1 (program 1's lit branch, `colorwrite a`) writes the texel alpha × ftoi0(the
@@ -841,7 +874,7 @@ impl ModelBuilder {
                 // GU-173: a class that rescales its reflection layer each frame (FUN_003B5F50) gets −lod as the texgen
                 // scale; scene.wgsl `texgen_scale` makes it lod × the view's field-of-view factor.
                 let scaled_layer = matches!(m.layer, Layer::Rig { texgen: Some(_), .. }
-                    | Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Masked { .. } | mc3_assets::RigPasses::Shiny { .. } | mc3_assets::RigPasses::Rubber { .. }, .. });
+                    | Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Masked { .. } | mc3_assets::RigPasses::Shiny { .. } | mc3_assets::RigPasses::Rubber { .. } | mc3_assets::RigPasses::Tyre, .. });
                 if let (true, Some(lod)) = (scaled_layer, m.fov_lod()) {
                     if params.texgen[1] > 0.0 {
                         params.texgen[1] = -lod;
@@ -884,6 +917,8 @@ impl ModelBuilder {
                 if m.is_decal() { decal_params.push((buffer.clone(), params)); }
                 let base_view = base.and_then(|i| views.get(i)).unwrap_or(&self.white);
                 let layer_view = layer.and_then(|i| views.get(i)).unwrap_or(&self.white);
+                // aa_trim / carpaint_novinyl draw the paint map alone through the base sampler (carpaint clamps in the shader).
+                let sampler = if matches!(m.layer, Layer::Rig { texgen: Some(_), .. }) && m.slot.as_deref() == Some("__metalflake__") { &self.clamp_sampler } else { &self.sampler };
                 let group_of = |buffer: &wgpu::Buffer, base_view: &wgpu::TextureView, layer_view: &wgpu::TextureView| {
                     device.create_bind_group(&wgpu::BindGroupDescriptor {
                         label: None,
@@ -892,7 +927,7 @@ impl ModelBuilder {
                             wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() },
                             wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(base_view) },
                             wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(layer_view) },
-                            wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                            wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(sampler) },
                         ],
                     })
                 };
@@ -1034,7 +1069,7 @@ impl ModelBuilder {
         });
         let since = carpaint_since_tyre(&ordered, &batches, |b| {
             let m = scene.materials.get(primitives[batches[b].primitive].material)?;
-            Some((primitives[batches[b].primitive].material, matches!(m.layer, Layer::CarPaint { .. }), m.template() == "tire"))
+            Some((primitives[batches[b].primitive].material, matches!(m.layer, Layer::CarPaint { .. }), matches!(m.layer, Layer::Rig { extra: mc3_assets::RigPasses::Tyre, .. })))
         });
         let carbon_params: Vec<(wgpu::Buffer, bool)> = carbon_buffers.into_iter().map(|(mi, b)| (b, since.get(&mi).copied().unwrap_or(true))).collect();
         for (batch, rgb) in batches.iter_mut().zip(rgb) {
@@ -1161,6 +1196,15 @@ impl Renderer {
             // The bikes' pass 3: basecolor alpha ((int)(t · 255) + 1) >> 1 of 128.
             params._pad[2] = (((temp * 255.0) as i32 + 1) >> 1) as f32 / 128.0;
             queue.write_buffer(buffer, 0, bytemuck::bytes_of(&params));
+        }
+    }
+
+    /// The car's glass colour and Fresnel terms (`vinyl::WINDOW_FRESNEL`), as the car update writes them.
+    pub fn set_windows(&self, queue: &wgpu::Queue, id: ModelId, tint: [f32; 4], fresnel: [f32; 4]) {
+        let Some(model) = self.models.get(id.0) else { return };
+        for (buffer, _) in &model.window_params {
+            queue.write_buffer(buffer, std::mem::offset_of!(MaterialParams, tint) as u64, bytemuck::bytes_of(&tint));
+            queue.write_buffer(buffer, std::mem::offset_of!(MaterialParams, texgen) as u64, bytemuck::bytes_of(&fresnel));
         }
     }
 
@@ -1561,7 +1605,16 @@ pub struct Renderer {
     /// FXAA in the post pass.
     pub fxaa: bool,
     post_pipeline: wgpu::RenderPipeline,
+    level_pipeline: wgpu::RenderPipeline,
+    /// The present's vertex colour ([`display_level`]) for the frames drawn from now on.
+    pub display_level: u8,
+    /// Per view (the index in `render_views`): the cars' paint maps to draw before it.
+    pub paint: Vec<Vec<PaintDraw>>,
+    paint_pipeline: wgpu::RenderPipeline,
+    paint_layout: wgpu::BindGroupLayout,
     post_layout: wgpu::BindGroupLayout,
+    /// The clamping sampler (`ModelBuilder::clamp_sampler`).
+    clamp_sampler: wgpu::Sampler,
     post_sampler: wgpu::Sampler,
     /// The cloak's view copy into its 256 × 256 render texture (`fs_grab`).
     grab_pipeline: wgpu::RenderPipeline,
@@ -2014,6 +2067,8 @@ pub struct Targets {
     depth: wgpu::TextureView,
     msaa: Option<wgpu::TextureView>,
     scene: Option<(wgpu::TextureView, wgpu::BindGroup)>,
+    /// The post pass's [`PostUniform`].
+    post_uniform: Option<wgpu::Buffer>,
     /// The scene target's size.
     size: (u32, u32),
     cloak: CloakTargets,
@@ -2045,6 +2100,15 @@ struct PostUniform {
     texel: [f32; 2],
     fxaa: u32,
     ps2: u32,
+    level: f32,
+    pad: [f32; 3],
+}
+
+/// The vertex colour of the present's copy to the display buffer, 128 being the frame as drawn. Over a view the copy is
+/// FUN_001DD580's (FUN_001DCD90): (0.5 + 0.5 × `Brightness`) × 255 cut to a byte, `Brightness` being the city
+/// manager's +0x174 (parFileIO +0x134). Without a view it is FUN_005282E0's 0.5 × 255 (DAT_006F47E0).
+pub fn display_level(brightness: Option<f32>) -> u8 {
+    ((0.5 + 0.5 * brightness.unwrap_or(0.0)) * 255.0) as u8
 }
 
 impl Renderer {
@@ -2414,9 +2478,11 @@ impl Renderer {
             view_formats: &[],
         });
         let env_view = env_texture.create_view(&Default::default());
+        // `__envmap__` and `__metalflake__` clamp: their set-ups call the texture's vt+0x40(1, 1) (FUN_00561540, FUN_002CD0E0),
+        // and every car draw list in the gar_n0 and p2s_sw saves binds them with CLAMP_1 = 5.
         let env_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            address_mode_u: wgpu::AddressMode::Repeat,
-            address_mode_v: wgpu::AddressMode::Repeat,
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
@@ -2588,6 +2654,36 @@ impl Renderer {
             label: Some("post.wgsl"),
             source: wgpu::ShaderSource::Wgsl(include_str!("post.wgsl").into()),
         });
+        let paint_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("paint"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("paint.wgsl").into()),
+        });
+        let paint_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("paint"),
+            entries: &[uniform_entry(0, wgpu::ShaderStages::FRAGMENT), texture_entry(1), texture_entry(2), texture_entry(3)],
+        });
+        let paint_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("paint"),
+            bind_group_layouts: &[Some(&paint_layout)],
+            immediate_size: 0,
+        });
+        let paint_target = Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::Rgba8Unorm, blend: None, write_mask: wgpu::ColorWrites::ALL });
+        let paint_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("paint"),
+            layout: Some(&paint_pipeline_layout),
+            vertex: wgpu::VertexState { module: &paint_shader, entry_point: Some("vs_paint"), compilation_options: Default::default(), buffers: &[] },
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &paint_shader,
+                entry_point: Some("fs_paint"),
+                compilation_options: Default::default(),
+                targets: &[paint_target.clone(), paint_target],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
         let post_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("post"),
             entries: &[
@@ -2618,6 +2714,24 @@ impl Renderer {
                 entry_point: Some("fs_post"),
                 compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState { format: color_format, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let level_blend = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::Dst, dst_factor: wgpu::BlendFactor::Src, operation: wgpu::BlendOperation::Add };
+        let level_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("display level"), bind_group_layouts: &[], immediate_size: 0 });
+        let level_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("display level"),
+            layout: Some(&level_layout),
+            vertex: wgpu::VertexState { module: &post_shader, entry_point: Some("vs_level"), compilation_options: Default::default(), buffers: &[] },
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &post_shader,
+                entry_point: Some("fs_level"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState { format: color_format, blend: Some(wgpu::BlendState { color: level_blend, alpha: wgpu::BlendComponent::REPLACE }), write_mask: wgpu::ColorWrites::COLOR })],
             }),
             multiview_mask: None,
             cache: None,
@@ -2674,7 +2788,7 @@ impl Renderer {
             trail_draw: None,
             sos_movers: None,
             pipelines, camera_buffer, camera_group, overlay_buffer, overlay_group, clear_buffer, clear_group, stealth_group, material_layout, sampler, ps2_mips: false, object_rigs: [[[0.0; 4]; 8]; OBJECT_RIGS], white, models: Vec::new(), color_format, samples,
-            render_scale: 1.0, fixed_size: None, gpu_timer: None, drawn: std::cell::Cell::new(0), fxaa: false, post_pipeline, post_layout, post_sampler, grab_pipeline, grab_layout, frame_copy_pipeline, frame_copy_layout, dynamic: Vec::new(), effects: Vec::new(), bolt_state: BoltState::default(), traffic: Vec::new(), debris: None, env,
+            render_scale: 1.0, fixed_size: None, gpu_timer: None, drawn: std::cell::Cell::new(0), fxaa: false, post_pipeline, level_pipeline, display_level: display_level(None), paint: Vec::new(), paint_pipeline, paint_layout, post_layout, post_sampler, clamp_sampler: env_sampler, grab_pipeline, grab_layout, frame_copy_pipeline, frame_copy_layout, dynamic: Vec::new(), effects: Vec::new(), bolt_state: BoltState::default(), traffic: Vec::new(), debris: None, env,
             reflect,
         }
     }
@@ -2751,10 +2865,10 @@ impl Renderer {
 
     /// The glows the next environment map draws (mcGlow's list +0x2CC, which FUN_005641E8 draws and FUN_00254130
     /// empties; only with one local player). Without the texture nothing is drawn.
-    pub fn set_env_glows(&mut self, device: &wgpu::Device, glows: &[envmap::Glow]) {
+    pub fn set_env_glows(&mut self, device: &wgpu::Device, glows: &[envmap::Glow], garage: bool) {
         let Some(layer) = &mut self.env.glow else { return };
         layer.count = 0;
-        let tris = envmap::glow_triangles(glows);
+        let tris = envmap::glow_triangles(glows, garage);
         if tris.is_empty() {
             return;
         }
@@ -2971,6 +3085,7 @@ impl Renderer {
             queue: queue.clone(),
             material_layout: self.material_layout.clone(),
             sampler: self.sampler.clone(),
+            clamp_sampler: self.clamp_sampler.clone(),
             white: self.white.clone(),
             ps2_mips: self.ps2_mips,
         }
@@ -3233,6 +3348,7 @@ impl Renderer {
             None => (((width.max(1) as f32) * scale).round().max(1.0) as u32, ((height.max(1) as f32) * scale).round().max(1.0) as u32),
         };
         // The cloak's copy and the frame-buffer glow read the frame, so the scene target always exists.
+        let post_uniform;
         let scene = Some({
             let view = device
                 .create_texture(&wgpu::TextureDescriptor {
@@ -3246,11 +3362,11 @@ impl Renderer {
                     view_formats: &[],
                 })
                 .create_view(&Default::default());
-            let uniform = PostUniform { texel: [1.0 / width as f32, 1.0 / height as f32], fxaa: self.fxaa as u32, ps2: self.ps2_mips as u32 };
+            let uniform = PostUniform { texel: [1.0 / width as f32, 1.0 / height as f32], fxaa: self.fxaa as u32, ps2: self.ps2_mips as u32, level: 1.0, pad: [0.0; 3] };
             let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("post"),
                 contents: bytemuck::bytes_of(&uniform),
-                usage: wgpu::BufferUsages::UNIFORM,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             });
             let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("post"),
@@ -3261,6 +3377,7 @@ impl Renderer {
                     wgpu::BindGroupEntry { binding: 2, resource: buffer.as_entire_binding() },
                 ],
             });
+            post_uniform = Some(buffer);
             (view, group)
         });
         let msaa = (self.samples > 1).then(|| {
@@ -3328,7 +3445,30 @@ impl Renderer {
         let frames: Vec<&wgpu::TextureView> = std::iter::once(scene_view).chain(cloak.resolve.as_ref()).collect();
         let sos = self.sos.targets(device, &frames, &depth, (width, height));
         let trails = self.trails.targets(device, &depth, (width, height));
-        Targets { depth, msaa, scene, size: (width, height), cloak, glow, sun, sos, trails }
+        Targets { depth, msaa, scene, post_uniform, size: (width, height), cloak, glow, sun, sos, trails }
+    }
+
+    /// The present's modulate over the finished picture, the interface included ([`display_level`]).
+    pub fn apply_display_level(&self, device: &wgpu::Device, queue: &wgpu::Queue, output: &wgpu::TextureView) {
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("display level") });
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("display level"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: output,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(&self.level_pipeline);
+        let level = u32::from(self.display_level);
+        pass.draw(0..3, level..level + 1);
+        drop(pass);
+        queue.submit([encoder.finish()]);
     }
 
     pub fn render(&self, device: &wgpu::Device, queue: &wgpu::Queue, output: &wgpu::TextureView, targets: &Targets, frame: &Frame) {
@@ -3372,6 +3512,9 @@ impl Renderer {
             drawn += self.draw_view(device, queue, scene_out, targets, frame, viewport, i, i + 1 == views.len(), views.len() == 1);
         }
         self.drawn.set(drawn);
+        if let Some(b) = &targets.post_uniform {
+            queue.write_buffer(b, std::mem::offset_of!(PostUniform, level) as u64, bytemuck::bytes_of(&(f32::from(self.display_level) / 128.0)));
+        }
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("post") });
         if let Some((view, group)) = &targets.scene {
             frame_layer(view, targets.size.0, targets.size.1);
@@ -3455,6 +3598,7 @@ impl Renderer {
                 let full = frame.overlay_rig.is_some_and(|(_, _, a)| a.iter().all(|&c| c >= 1.0));
                 [rider::fov_factor(frame.fov), full as u32 as f32, w, h]
             },
+            picture: [1.0 / frame.picture, 0.0, 0.0, 0.0],
             car_rig: rig_rows(frame.car_rig),
             object_rigs: self.object_rigs,
             car_dent: std::array::from_fn(|r| {
@@ -3483,6 +3627,9 @@ impl Renderer {
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
         if let Some(env) = &frame.env_map {
             self.draw_env_map(queue, &mut encoder, &uniform, env);
+        }
+        for paint in self.paint.get(view).into_iter().flatten() {
+            self.draw_paint(device, &mut encoder, paint, frame.env_map.is_some());
         }
         let p = &self.pipelines;
         // The game's pass order: 0x2 opaque, 0x4 additive, 0x8 decal, 0x40 blend (FUN_0024A810); non-city
@@ -4359,6 +4506,51 @@ impl Renderer {
         total
     }
 
+    /// A car's paint map with its lights and with the view's environment map over it (paint.wgsl).
+    fn draw_paint(&self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, draw: &PaintDraw, env: bool) {
+        let Some(model) = self.models.get(draw.model.0) else { return };
+        let t = &draw.textures;
+        let view = |i: usize| model.textures.get(i).map(|t| t.create_view(&Default::default()));
+        let (Some(base), Some(ramp), Some(lit), Some(trim)) = (view(t.base), view(t.ramp), view(t.lit), view(t.trim)) else { return };
+        let spots = draw.lights.iter().filter(|l| l.alpha != 0 && 0.0 < l.half).take(PAINT_SPOTS);
+        let mut u = PaintUniform { info: [0, draw.additive as u32, (env && draw.reflect) as u32, 0], spots: [[[0.0; 4]; 2]; PAINT_SPOTS] };
+        for l in spots {
+            let [r, g, b] = l.color.map(f32::from);
+            u.spots[u.info[0] as usize] = [[l.centre[0], l.centre[1], l.half, 0.0], [r, g, b, f32::from(l.alpha)]];
+            u.info[0] += 1;
+        }
+        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("paint"), contents: bytemuck::bytes_of(&u), usage: wgpu::BufferUsages::UNIFORM });
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("paint"),
+            layout: &self.paint_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&base) },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&ramp) },
+                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&self.env.view) },
+            ],
+        });
+        let target = |view| {
+            Some(wgpu::RenderPassColorAttachment {
+                view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+            })
+        };
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("paint"),
+            color_attachments: &[target(&lit), target(&trim)],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(&self.paint_pipeline);
+        pass.set_bind_group(0, &group, &[]);
+        pass.draw(0..3, 0..1);
+    }
+
     /// The view's car environment map (vu1.md "The environment map"), drawn before its scene as the game's pass 8
     /// rebuilds it before the cars' passes 0x100 / 0x400: FUN_00562730 clears it to manager +0x28E0 (zero), FUN_00563C58
     /// draws the city objects of `set_env_mask` with their textures' thumbnails (DAT_006BE588 = manager +0xC = 1), FUN_00562F68
@@ -4367,7 +4559,7 @@ impl Renderer {
     /// In the garage the mask also holds every garage prop (FUN_00563C58's passes 2 and 0x20). Interim (GU-126): the
     /// glows of FUN_005641E8 are not drawn.
     fn draw_env_map(&self, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, main: &FrameUniform, env: &envmap::EnvMap) {
-        let u = FrameUniform { view_proj: envmap::gs_pixel(envmap::gs_depth(env.view_proj)).to_cols_array(), sky_view_proj: envmap::gs_pixel(envmap::gs_depth(env.sky_view_proj)).to_cols_array(), fog_color: [0.0, 0.0, 0.0, 1.0], fog: [0.0, 1.0, 0.0, 0.0], time: [main.time[0], main.time[1], env.scroll, env_alpha(env.intensity)], ..*main };
+        let u = FrameUniform { view_proj: envmap::gs_pixel(envmap::gs_depth(env.view_proj)).to_cols_array(), sky_view_proj: envmap::gs_pixel(envmap::gs_depth(env.sky_view_proj)).to_cols_array(), fog_color: [0.0, 0.0, 0.0, 1.0], fog: [0.0, 1.0, 0.0, 0.0], time: [main.time[0], main.time[1], env.scroll, env_alpha(env.intensity)], picture: [1.0, 0.0, 0.0, 0.0], ..*main };
         queue.write_buffer(&self.env.buffer, 0, bytemuck::bytes_of(&u));
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("envmap"),
@@ -4511,6 +4703,27 @@ fn texture(device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u32, 
 }
 
 /// A texture with the given lower mip levels (level 1 first), or a generated chain when there are none.
+/// A texture the renderer draws into (`TextureData::target`).
+fn target_texture(device: &wgpu::Device, queue: &wgpu::Queue, t: &mc3_assets::TextureData) -> (wgpu::Texture, wgpu::TextureView) {
+    let texture = device.create_texture_with_data(
+        queue,
+        &wgpu::TextureDescriptor {
+            label: Some("drawn scene texture"),
+            size: wgpu::Extent3d { width: t.width, height: t.height, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        },
+        wgpu::util::TextureDataOrder::LayerMajor,
+        &t.rgba,
+    );
+    let view = texture.create_view(&Default::default());
+    (texture, view)
+}
+
 fn texture_with_levels(device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u32, rgba: &[u8], levels: &[Vec<u8>]) -> (wgpu::Texture, wgpu::TextureView) {
     // Rgba8Unorm: no sRGB conversion (the PS2 output is not gamma-managed either).
     let (mip_level_count, data) = if levels.is_empty() {
@@ -4564,6 +4777,14 @@ mod cull_tests {
 
 #[cfg(test)]
 mod mip_tests {
+    #[test]
+    fn the_present_copy_takes_the_citys_brightness() {
+        // FUN_005282E0 without a view; sd_midnight_clear's 0.298 through FUN_001DCD90.
+        assert_eq!(super::display_level(None), 127);
+        assert_eq!(super::display_level(Some(0.297997)), 165);
+        assert_eq!(super::display_level(Some(1.0)), 255);
+    }
+
     /// GU-183: only a prop material that brings its own alpha test leaves the prop begin's states.
     #[test]
     fn template_props_leave_the_prop_begins_states() {
@@ -4800,6 +5021,7 @@ pub fn render_offscreen(device: &wgpu::Device, queue: &wgpu::Queue, renderer: &R
     if let Some((layer, _, over_output)) = ui {
         draw(layer, &output, width, height, over_output);
     }
+    renderer.apply_display_level(device, queue, &output);
 
     let row = (width * 4).div_ceil(256) * 256;
     let readback = device.create_buffer(&wgpu::BufferDescriptor {

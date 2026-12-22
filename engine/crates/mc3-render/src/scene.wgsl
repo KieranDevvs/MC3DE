@@ -18,6 +18,7 @@ struct Camera {
     view: vec4<f32>,             // x = the rider reflection scale's field-of-view factor (rider::fov_factor),
                                  // y = 1 when the HUD arrow's full ambient lights the parked car (GU-182),
                                  // zw = the view's size in pixels (the AA1 edge draw, vs_aa1_edge)
+    picture: vec4<f32>,          // x = 1 / the picture's share of the frame's height (the garage's letterbox)
     car_rig: array<vec4<f32>, 8>, // the car light rig: 0..2 directions, 3..5 colours, 6 ambient, 7.x = set
     car_dent: array<vec4<f32>, 64>, // 16 cars' 16 damage zone scales (VU mem 792..807 .w), four vec4 per car
     object_rigs: array<vec4<f32>, 1024>, // 128 objects' own rigs in car_rig's rows (instance rig k > 0: entry k − 1)
@@ -38,10 +39,10 @@ struct MaterialParams {
 };
 
 @group(0) @binding(0) var<uniform> camera: Camera;
-// The car environment map `__envmap__` (vu1.md "The environment map"): repeating, bilinear, level 0 (FUN_002B9070).
+// The car environment map `__envmap__` (vu1.md "The environment map"): clamped, bilinear, level 0 (FUN_002B9070).
 @group(0) @binding(1) var env_tex: texture_2d<f32>;
 @group(0) @binding(2) var env_sampler: sampler;
-// `__specular__`, the map's 64 × 64 copy (FUN_003B53A8), sampled the same way.
+// `__specular__`, the map's 64 × 64 copy (FUN_003B53A8): repeating (`tex_sampler`).
 @group(0) @binding(3) var specular_tex: texture_2d<f32>;
 
 @group(1) @binding(0) var<uniform> material: MaterialParams;
@@ -330,8 +331,10 @@ fn scene_vertex(v: VertexIn) -> VertexOut {
     // quarter of the port's clip x, y and every texgen below is its program's own formula; clip_n.z (n_c.w, the
     // Fresnel term's) is not scaled.
     let clip_n = camera.view_proj * vec4<f32>(out.normal, 0.0);
-    out.clip_xy = GUARD_BAND * out.clip.xy;
-    out.clip_n = vec3<f32>(GUARD_BAND * clip_n.xy, clip_n.w);
+    // The garage's letterboxed picture is full height on the PS2 (`Frame::picture`).
+    let picture = vec2<f32>(GUARD_BAND, GUARD_BAND * camera.picture.x);
+    out.clip_xy = picture * out.clip.xy;
+    out.clip_n = vec3<f32>(picture * clip_n.xy, clip_n.w);
     // `texgen reflect` (VU program 14 city_reflect_ci, 0x115..0x166, vu1.md): (u, v) = the vertex's clip x / w, y / w
     // plus the clip-space x, y of its normal (model -> clip without w), through the texture matrix (FUN_002AF440:
     // scales 0.75 with slides set -> no centring, slides 0.5): s = 0.75 u + 0.5, t = 0.75 v + 0.5. Interpolated
@@ -479,7 +482,7 @@ fn rider_fold(in: VertexOut, uv: vec2<f32>, c1: vec3<f32>, a1: f32, base_a: f32)
         if (camera.time.z < 0.5) {
             return vec4<f32>(c1, a1);
         }
-        t2 = textureSampleLevel(specular_tex, env_sampler, uv, 0.0);
+        t2 = textureSampleLevel(specular_tex, tex_sampler, uv, 0.0);
     }
     let p2 = vec3<f32>(material.slide, material.glow.x);
     let cp = min(t2.rgb * p2 * in.color.rgb, vec3<f32>(1.0));
@@ -922,6 +925,14 @@ fn gs_sample(t: texture_2d<f32>, uv: vec2<f32>, depth: f32) -> vec4<f32> {
     return select(textureSample(t, tex_sampler, uv), textureSampleLevel(t, tex_sampler, uv, level), camera.time.y > 0.5);
 }
 
+// CLAMP_1 = 5 (clamp u and v) for a texture bound through the repeating sampler: `__metalflake__`, the 256 × 256 render
+// texture of the paint map and the frame copies, whose set-up FUN_002CD0E0 calls vt+0x40(1, 1) (0x2CD14C), as
+// FUN_00561540 does for `__envmap__` (`env_sampler`); `__specular__` (FUN_003B5214) is left repeating.
+fn clamp_uv(t: texture_2d<f32>, uv: vec2<f32>) -> vec2<f32> {
+    let half = 0.5 / vec2<f32>(textureDimensions(t));
+    return clamp(uv, half, 1.0 - half);
+}
+
 // The GS's MODULATE of a texel (0..1, 1 = 255) by a vertex colour (1 = 0x80) in whole bytes: the bilinear texel and the
 // VU's ftoi0 colour each lose their fraction, then (T · C) >> 7, clamped at 255 (GU-184). The 1e-3 keeps an exact
 // byte that the float form puts a hair below itself.
@@ -1049,7 +1060,7 @@ fn shade_layers(in: VertexOut) -> vec4<f32> {
         base_sample = textureSampleLevel(env_tex, env_sampler, base_uv, 0.0);
     }
     if ((material.flags & 2048u) != 0u && camera.time.z > 0.5) {
-        base_sample = textureSampleLevel(specular_tex, env_sampler, base_uv, 0.0);
+        base_sample = textureSampleLevel(specular_tex, tex_sampler, base_uv, 0.0);
     }
     let window_sample = gs_sample(layer_tex, in.uv1, in.depth);
     let detail_sample = gs_sample(layer_tex, in.uv0 * material.scale, in.depth);
@@ -1179,7 +1190,7 @@ fn shade_layers(in: VertexOut) -> vec4<f32> {
         var e = textureSampleLevel(env_tex, env_sampler, muv, 0.0);
         // Flags bit 17: the rims' `more_chrome_wheel` whose second layer binds `__specular__`.
         if ((material.flags & 131072u) != 0u) {
-            e = textureSampleLevel(specular_tex, env_sampler, muv, 0.0);
+            e = textureSampleLevel(specular_tex, tex_sampler, muv, 0.0);
         }
         var lit = rig_lit(in);
         if ((material.flags & 65536u) != 0u) {
@@ -1242,7 +1253,7 @@ fn shade_layers(in: VertexOut) -> vec4<f32> {
         let suv = texgen_scale() * (material.texgen.x * in.clip_xy + in.clip_n.xy) + material.texgen.z;
         var e = textureSampleLevel(env_tex, env_sampler, suv, 0.0);
         if ((material.flags & 131072u) != 0u) {
-            e = textureSampleLevel(specular_tex, env_sampler, suv, 0.0);
+            e = textureSampleLevel(specular_tex, tex_sampler, suv, 0.0);
         }
         if (shiny_own) {
             e = textureSampleLevel(layer_tex, tex_sampler, suv, 0.0);
@@ -1280,10 +1291,23 @@ fn shade_layers(in: VertexOut) -> vec4<f32> {
         let ruv = texgen_scale() * (material.texgen.x * in.clip_xy + in.clip_n.xy) + material.texgen.z;
         var r = textureSampleLevel(env_tex, env_sampler, ruv, 0.0);
         if ((material.flags & 131072u) != 0u) {
-            r = textureSampleLevel(specular_tex, env_sampler, ruv, 0.0);
+            r = textureSampleLevel(specular_tex, tex_sampler, ruv, 0.0);
         }
         let f = floor(128.0 * clamp(in.clip_n.z + 1.0, 0.8, 1.0)) / 128.0;
         rgb = mix(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)), r.rgb * (63.0 / 128.0), clamp(r.a * f, 0.0, 1.0));
+    }
+    // The tyres' pass 2 (flags bit 30; program 10, class draw FUN_003BF000), when the view drew the map:
+    // `__specular__` × 127 / 128 added by pass 1's frame alpha, the texel's (ALPHA 0x58; `envmap::tyre_pass`). Its own
+    // As is 0 (mem 52.w).
+    if ((material.flags & 1073741824u) != 0u) {
+        gs_alpha = clamp(base.a * material.tint.w, 0.0, 1.0);
+        gs_set = true;
+        if (camera.time.z > 0.5) {
+            let tuv = texgen_scale() * (material.texgen.x * in.clip_xy + in.clip_n.xy) + material.texgen.z;
+            let s = textureSampleLevel(specular_tex, tex_sampler, tuv, 0.0);
+            rgb = min(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)) + s.rgb * (127.0 / 128.0) * min(base.a * material.tint.w, 255.0 / 128.0), vec3<f32>(1.0));
+            gs_alpha = 0.0;
+        }
     }
     // `car_window`'s second pass (flags bit 12; VU program 10 0x39A..0x3E9, vu1.md "specular2_dc"), when the view drew
     // the map: texture 1 (`__envmap__`) at STQ = 1 · (mem 53.x · clip.xy + n_c.xy) + 0.5 (the template's texture matrix:
@@ -1362,7 +1386,7 @@ fn shade_layers(in: VertexOut) -> vec4<f32> {
         // GU-173: the instance's only texture-matrix record (+0x1C, compiled 0.5) is rescaled to lod 1 × the view's factor
         // (FUN_003B8430 → FUN_003B5F50).
         if ((carbon_x & 1u) != 0u) {
-            let sp = textureSampleLevel(specular_tex, env_sampler, camera.view.x * (0.2 * in.clip_xy + in.clip_n.xy) + 0.5, 0.0);
+            let sp = textureSampleLevel(specular_tex, tex_sampler, camera.view.x * (0.2 * in.clip_xy + in.clip_n.xy) + 0.5, 0.0);
             rgb = min(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)) + sp.rgb * vec3<f32>(90.0, 90.0, 50.0) / 128.0 * ad, vec3<f32>(1.0));
         }
         let e = textureSampleLevel(env_tex, env_sampler, camera.view.x * (0.8 * in.clip_xy + in.clip_n.xy) + 0.5, 0.0);
@@ -1396,8 +1420,9 @@ fn shade_layers(in: VertexOut) -> vec4<f32> {
         gs_set = true;
         if ((material.flags & 2u) != 0u) {
             // GU-173: the first layer's scale (compiled 1) is lod 1 × the view's factor (FUN_003B6DC8 → FUN_003B5F50).
-            let uv = camera.view.x * (material.tint.x * in.clip_xy + in.clip_n.xy) + 0.5;
-            let paint = gs_sample(base_tex, uv, in.depth);
+            // Its texgen set is program 13's vf21, 0.2 · clip.xy + n_c.xy (0xC0..0xC2, stored with the colour at 0xE8).
+            let uv = camera.view.x * (0.2 * in.clip_xy + in.clip_n.xy) + 0.5;
+            let paint = gs_sample(base_tex, clamp_uv(base_tex, uv), in.depth);
             rgb = clamp(paint.rgb * lit, vec3<f32>(0.0), vec3<f32>(1.0));
             gs_alpha = paint.a;
         }
@@ -1409,14 +1434,14 @@ fn shade_layers(in: VertexOut) -> vec4<f32> {
             rgb = mix(rgb, vinyl, clamp(v.a * in.color.a, 0.0, 1.0));
             gs_alpha = v.a;
         }
-        // Pass 3 (texture 2, `__envmap__`), when the view drew the map: STQ = the second texgen set 0.2 · clip.xy +
-        // n_c.xy (I = 0.2, not divided by w) through the template's texture matrix (scale 1, slide 0.5), colour
+        // Pass 3 (texture 2, `__envmap__`), when the view drew the map: STQ = vf17, `CarPaintEnvScale` · clip.xy +
+        // n_c.xy (0xBE..0xC0, kept at +128.zw by 0xD5 / 0xD9 / 0xE1; not divided by w) through the template's texture matrix (scale 1, slide 0.5), colour
         // (1, 1, 1, Fresnel) × mem 42 (rgb 0xFF: × 255 / 128 under modulate), TCC 1, normal blend: the map's texel
         // × 255 / 128 laid over the paint with As = its alpha × the Fresnel term.
         if (camera.time.z > 0.5) {
             // GU-173: program 13 runs every texgen set through the one texture matrix at VU mem 16..18 (vu1.md
             // "`carpaint_3pass_dc`"), the +0x1C record the class draw rescales: lod 1 × the view's factor.
-            let e = textureSample(env_tex, env_sampler, camera.view.x * (0.2 * in.clip_xy + in.clip_n.xy) + 0.5);
+            let e = textureSample(env_tex, env_sampler, camera.view.x * (material.tint.x * in.clip_xy + in.clip_n.xy) + 0.5);
             let reflection = min(e.rgb * (255.0 / 128.0), vec3<f32>(1.0));
             rgb = mix(rgb, reflection, clamp(e.a * in.fresnel, 0.0, 1.0));
             // Pass 3's As = (At · ⌊128 · F⌋) >> 7 (`envmap::paint_frame_alpha`): the gu128_onoff save's body alpha.
@@ -1511,7 +1536,7 @@ fn fs_env_glow_alpha(in: VertexOut) -> @location(0) vec4<f32> {
 // 4..7 as the view-projection with its x and y columns × camera +0x198 = 0.25 (the constructor's, 0x530E74), so the
 // PS2's clip.xy / w and n_c.xy are a quarter of the port's and the ×4 undoes it: s = 0.5 (u + mem 51.x · n.xy) + 0.5,
 // t = −0.5 (v + mem 51.x · n.y) + 0.5 in the port's clip space, the screen onto the copy once (GU-103), interpolated
-// perspective-correct; the render texture repeats (CLAMP 0) and filters bilinearly (TEX1 0x121). The colour: the rig with the cloak's lights (colours zeroed, ambient 0.5) × mem 42
+// perspective-correct; the render texture clamps (CLAMP 5) and filters bilinearly (TEX1 0x121). The colour: the rig with the cloak's lights (colours zeroed, ambient 0.5) × mem 42
 // (basecolor 0x80FFFFFF → 1), modulate2x: the texel itself.
 // Per model (`Distort`): mem 51.x in material.texgen.x (the cloak's −0.045, the Shield's −0.033 · glow), mem 53 in
 // material.tint, mem 42 in material.base_color (rgb byte / 255, alpha byte / 128), flags bit 1: the third pass
@@ -1541,7 +1566,7 @@ fn fs_cloak(in: VertexOut) -> @location(0) vec4<f32> {
     // Pass 0 and the 768..771 pass: the copy at the distortion coordinates, normal blend, twice. The copies write RGB
     // only (colour mask 7 / FBMSK 0xFF000000), so the texel alpha is the car paint render's 0x80 (FUN_002CE830's
     // alpha-only sprite, customisation.md): As = 1 and the two passes give the copy itself (1 − (1 − a)² with a = 1).
-    let s = textureSample(base_tex, tex_sampler, in.reflect_uv).rgb * material.base_color.rgb * lit;
+    let s = textureSample(base_tex, tex_sampler, clamp_uv(base_tex, in.reflect_uv)).rgb * material.base_color.rgb * lit;
     let a = clamp(material.base_color.a, 0.0, 1.0);
     let a2 = 1.0 - (1.0 - a) * (1.0 - a);
     // The 772..775 pass: the model's texture at its UVs (flags bit 2: Ice's `fx_icecube`), else `noalpha` (alpha 0),

@@ -252,6 +252,48 @@ pub fn carpaint_params(paint_type: i32) -> Option<[f32; 4]> {
     Some([r[0], r[1] * 0.5, r[2] * 0.5, r[3] * 0.5])
 }
 
+/// The largest number of lights one car's paint map takes: FUN_00258B90's ten and FUN_002CD848's one.
+pub const MAX_LIGHTS: usize = 11;
+
+/// The paint map's textures in a car's scene: the map without lights and the ramp (the inputs), then what the renderer
+/// draws each frame: the map with its lights (`lit`, the carpaint's) and that with the environment map laid over it
+/// (`trim`, FUN_00303880, for the materials of the draw sweeps from 3 on).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PaintTextures {
+    pub base: usize,
+    pub ramp: usize,
+    pub lit: usize,
+    pub trim: usize,
+}
+
+/// A car's paint: its job, the paint map without lights and its textures.
+#[derive(Clone, Debug)]
+pub struct CarPaint {
+    pub job: PaintJob,
+    pub map: Vec<u8>,
+    pub textures: PaintTextures,
+    /// The base and ramp textures are behind the job (the paint shop's previews).
+    pub dirty: std::cell::Cell<bool>,
+}
+
+impl CarPaint {
+    pub fn set(&mut self, job: &PaintJob) {
+        self.job = job.clone();
+        self.map = paint_map(job);
+        self.dirty.set(true);
+    }
+
+    pub fn base_rgba(&self) -> Vec<u8> {
+        self.map.chunks_exact(4).flat_map(|c| [c[0], c[1], c[2], 255]).collect()
+    }
+}
+
+/// The lights' 64 × 64 sprite: the ramp through the job's palette (alpha 0x80 = 1).
+pub fn ramp_rgba(job: &PaintJob) -> Vec<u8> {
+    let pal = job.palette();
+    ramp().iter().flat_map(|&i| pal[i as usize]).collect()
+}
+
 /// One reflected city light in the paint map (FUN_002CDE70): a quad centred at `centre` in the paint camera's
 /// −1..1 space with half size `half`, vertex alpha `alpha` (0x80 = 1).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -259,6 +301,33 @@ pub struct PaintLight {
     pub centre: [f32; 2],
     pub half: f32,
     pub alpha: u8,
+    /// Vertex colour (0x80 = 1).
+    pub color: [u8; 3],
+}
+
+/// The spot's centre for a unit half-way vector `h` (already normalised): the frame of FUN_002410D8(car − camera).
+fn spot_frame(car: glam::Vec3, camera: glam::Vec3) -> (glam::Vec3, glam::Vec3, glam::Vec3) {
+    let z = -(car - camera).normalize_or_zero();
+    let x = if z.x == 0.0 && z.z == 0.0 { glam::Vec3::new(-z.y, 0.0, 0.0) } else { glam::Vec3::new(z.z, 0.0, -z.x).normalize_or_zero() };
+    (x, z.cross(x), z)
+}
+
+/// FUN_002CD848: the spot of a light travelling along `dir` (the car draw FUN_002FD818's one record, 0x2FE0A0..0x2FE13C:
+/// the garage rig's slot 1, the sun, or at midnight the strongest headlight) with `color`. h = normalize(normalize(camera −
+/// car) − dir); the centre is `light_spot`'s but with 1 − h·z in place of 1 − |h·z|, and nothing fades: the alpha is
+/// renderer +0xC, the vertex colour each channel's byte halved.
+pub fn direction_spot(job: &PaintJob, car: glam::Vec3, dir: glam::Vec3, color: glam::Vec3, camera: glam::Vec3) -> PaintLight {
+    let (size, intensity) = SPOT.get(job.paint_type as usize).copied().unwrap_or((1.0, 1.0));
+    let h = ((camera - car).normalize_or_zero() - dir).normalize_or_zero();
+    let (x, y, z) = spot_frame(car, camera);
+    let hp = glam::Vec3::new(h.dot(x), h.dot(y), h.dot(z)).normalize_or_zero();
+    let centre = [-hp.x * (1.0 - h.dot(x).abs()) * 2.0, hp.y * (1.0 - h.dot(z)) * 2.0];
+    PaintLight {
+        centre,
+        half: size * 0.3,
+        alpha: ((((intensity * 255.0) as i32 & 0xFF) + 1) >> 1) as u8,
+        color: color.to_array().map(|c| ((c * 255.0) as i32 & 0xFF) as u8 >> 1),
+    }
 }
 
 /// FUN_002CDE70: the spot of the light at `light` on the car at `car` seen from `camera`. With l = normalize(light −
@@ -269,14 +338,12 @@ pub struct PaintLight {
 pub fn light_spot(job: &PaintJob, car: glam::Vec3, light: glam::Vec3, camera: glam::Vec3) -> PaintLight {
     let (size, intensity) = SPOT.get(job.paint_type as usize).copied().unwrap_or((1.0, 1.0));
     let h = ((light - car).normalize_or_zero() + (camera - car).normalize_or_zero()).normalize_or_zero();
-    let z = -(car - camera).normalize_or_zero();
-    let x = if z.x == 0.0 && z.z == 0.0 { glam::Vec3::new(-z.y, 0.0, 0.0) } else { glam::Vec3::new(z.z, 0.0, -z.x).normalize_or_zero() };
-    let y = z.cross(x);
+    let (x, y, z) = spot_frame(car, camera);
     let hp = glam::Vec3::new(h.dot(x), h.dot(y), h.dot(z)).normalize_or_zero();
     let centre = [-hp.x * (1.0 - h.dot(x).abs()) * 2.0, hp.y * (1.0 - h.dot(z).abs()) * 2.0];
     let fade = (car.distance(light) / 25.0).clamp(0.0, 1.0);
     let a = intensity * (1.0 - fade);
-    PaintLight { centre, half: size * 0.3, alpha: ((((a * 255.0) as i32 & 0xFF) + 1) >> 1) as u8 }
+    PaintLight { centre, half: size * 0.3, alpha: ((((a * 255.0) as i32 & 0xFF) + 1) >> 1) as u8, color: [0x7F; 3] }
 }
 
 /// Draws the spots into a paint map (FUN_002CE570's light loop): each quad samples the ramp image with UVs running
@@ -315,7 +382,7 @@ pub fn add_lights(map: &mut [u8], job: &PaintJob, spots: &[PaintLight]) {
                 let a_s = modulate(t[3], s.alpha) / 128.0;
                 let o = (py as usize * MAP_SIZE + px as usize) * 4;
                 for k in 0..3 {
-                    let cs = modulate(t[k], 0x7F);
+                    let cs = modulate(t[k], s.color[k]);
                     let cd = map[o + k] as f32;
                     let r = if job.additive_paint { cs * a_s + cd } else { (cs - cd) * a_s + cd };
                     map[o + k] = r.clamp(0.0, 255.0) as u8;
@@ -345,6 +412,20 @@ mod tests {
     }
 
     #[test]
+    fn a_direction_spot_faces_the_light() {
+        use glam::Vec3;
+        let (job, car, camera) = (PaintJob::default(), Vec3::ZERO, Vec3::new(0.0, 0.0, 10.0));
+        // A light travelling away from the camera: h is the view line, so the spot is in the middle.
+        let s = direction_spot(&job, car, Vec3::NEG_Z, Vec3::ONE, camera);
+        assert!(s.centre[0].abs() < 1e-6 && s.centre[1].abs() < 1e-6, "{:?}", s.centre);
+        assert_eq!(s.color, [127; 3]);
+        // From above it leaves the middle along y only.
+        let up = direction_spot(&job, car, Vec3::NEG_Y, Vec3::splat(0.5), camera);
+        assert!(up.centre[0].abs() < 1e-6 && 0.0 < up.centre[1].abs(), "{:?}", up.centre);
+        assert_eq!(up.color, [63; 3]);
+    }
+
+    #[test]
     fn light_spots_fade_and_brighten() {
         let job = PaintJob { paint_type: 1, ..PaintJob::default() };
         let car = glam::Vec3::ZERO;
@@ -358,7 +439,7 @@ mod tests {
         assert_eq!(light_spot(&job, car, glam::Vec3::new(0.0, 30.0, 0.0), cam).alpha, 0);
         let mut map = paint_map(&job);
         let before = map.clone();
-        add_lights(&mut map, &job, &[PaintLight { centre: [0.0, 0.0], half: 0.4, alpha: 64 }]);
+        add_lights(&mut map, &job, &[PaintLight { centre: [0.0, 0.0], half: 0.4, alpha: 64, color: [0x7F; 3] }]);
         let c = (128 * 256 + 128) * 4;
         assert!(map[c] > before[c]);
         assert_eq!(&map[..4], &before[..4]);
@@ -427,7 +508,7 @@ mod tests {
         for paint_type in 0..6 {
             let job = PaintJob { paint_type, color1: [0.2, 0.6, 0.9], additive_hilight: paint_type == 2, ..PaintJob::default() };
             let mut map = paint_map(&job);
-            add_lights(&mut map, &job, &[PaintLight { centre: [0.1, -0.2], half: 0.5, alpha: 0x80 }]);
+            add_lights(&mut map, &job, &[PaintLight { centre: [0.1, -0.2], half: 0.5, alpha: 0x80, color: [0x7F; 3] }]);
             assert!(map.chunks(4).all(|p| p[3] == 0x80), "type {paint_type}");
         }
     }

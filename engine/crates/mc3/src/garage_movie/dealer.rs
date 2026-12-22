@@ -1,6 +1,6 @@
 //! Showroom preset cycling, FUN_003341F8 and 0x33484C..0x334954.
 use super::*;
-use mc3_assets::paint::{PaintJob, paint_map};
+use mc3_assets::paint::PaintJob;
 
 // Order is independent of the paint shop, and varies by vehicle.
 fn palette(model: &str, group: u8) -> &'static [u8] {
@@ -79,9 +79,7 @@ impl Swatches {
         }
         let [g, i] = next(model, base, button);
         let job = self.groups.as_ref()?.get(g as usize)?.get(i as usize)?;
-        let (active, map, _) = app.game.car_paint.as_mut()?;
-        *active = job.clone();
-        *map = paint_map(job);
+        app.game.car.as_mut()?.paint.as_mut()?.set(job);
         self.row = Some((row, [g, i]));
         log::info!("showroom {model} paint {}", job.name);
         Some(())

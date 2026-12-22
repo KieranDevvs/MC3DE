@@ -251,13 +251,16 @@ pub struct CarRig {
     point_dir: Vec3,
     sun_dir: Vec3,
     sun_vis: f32,
+    /// The paint map's directional light (car +0x2E4 / +0x2F0 at midnight, else the sun's travel and the grey +0x1CC;
+    /// the car draw FUN_002FD818 at 0x2FE0A0..0x2FE0F4).
+    pub paint_light: (Vec3, Vec3),
     /// The rig as the update leaves it (slot 1 is the draw's static light, `with_static_light`).
     pub rig: Rig,
 }
 
 impl Default for CarRig {
     fn default() -> CarRig {
-        CarRig { point_dir: Vec3::Y, sun_dir: Vec3::Z, sun_vis: 1.0, rig: reset_rig() }
+        CarRig { point_dir: Vec3::Y, sun_dir: Vec3::Z, sun_vis: 1.0, paint_light: (Vec3::Z, Vec3::ZERO), rig: reset_rig() }
     }
 }
 
@@ -298,15 +301,18 @@ impl CarRig {
                 self.sun_dir = ease_direction(self.sun_dir, dir, 0.1);
                 rig.directions[2] = self.sun_dir;
                 rig.colors[2] = Vec3::splat(s * s);
+                self.paint_light = (self.sun_dir, rig.colors[2]);
             }
             SunSlot::Headlight(None, z_row) => {
                 self.sun_dir = -z_row;
                 rig.colors[2] = Vec3::ZERO;
+                self.paint_light = (self.sun_dir, Vec3::ZERO);
             }
             SunSlot::Blocked(hit) => {
                 let v = self.sun_vis;
                 self.sun_vis = if hit { v - v * 3.0 * dt } else { v + (1.0 - v) * 3.0 * dt };
                 rig.colors[2] *= self.sun_vis;
+                self.paint_light = (sun_direction(q), Vec3::splat(self.sun_vis));
             }
         }
         // FUN_001D7B18 lifts the ambient by DAT_006146F8 = 0 (no change); the slots are halved and the ambient scaled.

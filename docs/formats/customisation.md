@@ -451,6 +451,13 @@ Whether that order is `m_paintType` is not confirmed.
    - FUN_002CDE70 draws each one with colour (1, 1, 1) through the camera matrix (FUN_00242A60);
    - then FUN_002CD848 draws each of the caller's extra light records (0x18 bytes each).
 
+**The directional highlight and the other cars (2026-12-22).** The car draw passes one record (FUN_002FD818,
+0x2FE0A0..0x2FE13C): in the garage rig slot 1's direction, −normalize(0, 2, 0.6), white; at midnight the car's headlight
+values +0x2E4 / +0x2F0; else the sun's travel direction with the grey +0x1CC. Every car's map is drawn each frame, not the
+player's alone. Before body sweep 3 (0x306CA0) FUN_00303880 copies the environment map into the paint map, except for paint
+type 4: mirrored in x, with alpha 0.12 in the centre and 0.4 at the edge (15 and 51 of 128), by min(|X| + |Y|, 1). Checked
+in GS memory of the garage state. Ported on the GPU: `mc3-render/src/paint.wgsl`, `mc3_assets::paint`.
+
 **Where the colours come from.**
 - The car-draw function FUN_002FD818 calls FUN_002CD310(renderer = obj+0x300, texture = obj+0x2A4, paint job =
   car config +0x122C). It then sets renderer +0x14 = obj+0x2A8 and calls FUN_002CE830.
@@ -589,9 +596,7 @@ paint-type table's +0x10 / +0x14 (2.75 / 1, 1.375 / 1, 2 / 1, 1.375 / 1, 2 / 0.5
 frame. The paint camera: viewport FUN_00530F30 (y scale −h/2), projection FUN_00531418(−1, 1, −1, 1) with its x and
 y rows negated (0x2CE970), so pixel x = (1 − X) / 2 · 256, y = (1 + Y) / 2 · 256 (GU-41).
 
-So the paint is a reflection map of a base sprite plus reflected city lights, redrawn as the car moves. How the
-renderer's texture (+0x14) gets the paint colours and gradients (`m_color%d` / `m_startPos%d`) is the next step
-(R-11, GU-12).
+So the paint is a reflection map of a base sprite plus reflected lights, redrawn as the car moves.
 
 ## Opponent configs (FUN_003D6E88 → FUN_003D7760) and presets
 
@@ -649,97 +654,91 @@ renderer's texture (+0x14) gets the paint colours and gradients (`m_color%d` / `
   per-vehicle configuration records (FUN_004BD148) are the saved per-car configs, C-05.
 
 
-### Garage movie bridge (2026-12-16, GU-167)
+### The garage movies (GU-167, 2026-12-16 to 2026-12-22)
 
-`garage_movie.rs` runs `toplevel.pck` over the existing garage camera. The ActionScript sets
-`choice1=2`, `choice2=3` and `gotoinstallation=1` for Customize Vehicle > Performance Shop
-(FUN_00335140, sub-menu 0x5B). Load `ms_<vp>.pck` and let the timeline handle the carousel,
-brands and Yes / No prompt. Its edit fields consume the scalar `Names` resolved from the selected
-id in the movie arrays. `exitmenus` returns to the Performance Shop entry in Customize Vehicle. Triangle, Up, Cross there sets `exittofe`
-and reaches the existing garage save point. Start remains a shortcut.
+`garage_movie.rs` runs `toplevel.pck` and the shops' packs (`ms_`, `vs_`, `ps_`, `ds_` + the vehicle) over the garage
+scene. The movies own every list, prompt and answer; the engine fills their arrays, answers their flags and applies what
+they ask for. ActionScript sets `choice1..n` (entered rows), `selected1..n` (highlighted rows) and `gotoinstallation`
+(FUN_00335140); `exitmenus` returns to the shop's entry in Customize Vehicle (`toplevel.pck` seeded with `fromshop` = 1,
+`selected1` = 2, `selected2`), `exittofe` reaches the garage's save point. PC only: Start also leaves the garage.
 
-The shop's status arrays have 4 on the installed level, 3 on an owned alternative, 2 on sale.
-Zero prevents purchase in the 350Z probe. Use the PERF group cap and the car record to seed these.
-The movie's Power order starts with Turbo, while the config stores it at byte index 3.
-On installation, require one unambiguous changed indicator, an eligible level and the exact
-post-sale Fortune before writing money, ownership, spent, rating and the active slot. Physics
-uses the saved configuration on the next load. The headless 350Z test runs the actual pack,
-including rejection for cap zero and inconsistent cash. Other vehicles still need live checks.
+A sale is worked out on copies. It is written only when exactly one row's status changed and the movie's `Fortune` is the
+price the career's own data gives; otherwise the shop is reloaded and nothing is charged.
 
-Native check (960x720, disposable Test profile): San Diego race > pause > garage, 350Z group B,
-CurrentCareerOrder 80 (unlockingrules.csv PERF b 1). Engine > Turbo > Level 1, confirm, leave
-the shop and confirm exit. Returned to the race. Saved $21,100 from $22,000, slot parts[3] = 1,
-changed_bits = 0x01000000, rating 5, model spent 900 and perf_owned = 0x400.
+### Row statuses (2026-12-22)
 
-### Performance Shop Auto Upgrade (GU-167, 2026-12-16)
+One character per row: `1` no label (free), `2` the price, `3` Purchased, `4` Installed, `5` Locked, `6` greyed, not
+selectable. The game rewrites the arrays whenever a list opens or a sale is made:
 
-The final UpgradeTypesNames entry of ms_vp_350z_04 is autoupgrade. With the shop running
-standalone, Cross plays its sound without opening a prompt. Handle that selection in the
-host. For the path above the arc, the movie copies ShopName and NamesLevel1/2 on entry
-to the next level. Write each localised id's text before passing Cross to the player.
+| Function | Lists |
+|---|---|
+| FUN_00328E58 | the performance parts, against the PERF cap and the car's record |
+| FUN_0032A098 | body parts, rims, tyres, plates and vinyls ("Which rows are open"); the wheel dimensions |
+| FUN_00329128 | component colours: free ones `1`, the custom one `2`; neon other than none `2`, or `3` for every colour once one was bought (set 0 bit 0x12). Nothing marks the fitted colour. Pearlescent and ColorShift paint are `5` until won |
+| FUN_003299C8 | vinyl categories: `5` until `<category>_Vinyls` is won, else `1` |
+| FUN_00329790 | the plate's Letters: `5` while a style from index 0x40 on is fitted |
+| FUN_00328158 | the rows that depend on another part: the neon's Flashing; the vinyl's colours, `6` without a vinyl (part slot 6) or with one that keeps its own palette (info +0x0C, car +0x1209, set at 0x2CA178) |
+| FUN_00330A70 | the highlighted row's preview |
 
-The career shop runs the FUN_0032E710 purchase loop on copies of the slot, ownership and
-wallet, gating the level-one fallback when the PERF cap is zero. Default to No. On Yes
-recompute and compare count and cost before using the single-part slot and rating write.
-Use the existing reset_confirmation.ui list, translated prompts and a temporary PC dim
-layer pending a reference comparison. The garage exit save point remains unchanged.
+A plate never reads Installed, nor does a paint. **Open (GU-199):** the wheel dimensions' own rules.
 
-Native 960x720 check, disposable San Diego 350Z at CurrentCareerOrder 80, $22,000:
-No then reopen quoted the same 13 parts for $14,100. Yes installed all thirteen, then
-another attempt quoted zero. Start returned to the race. On disk the first thirteen
-levels were 1, the last two 0, rating 47, spent $14,100 and balance $7,900.
+### Performance figures (2026-12-22)
 
-### Garage HUD and menu return (2026-12-16, GU-167)
+`garage_movie/stats.rs`, against the garage state's movie variables:
 
-The separate garage.pck player draws behind the selection movie. Its texture cache is local to
-that pack. In a 350Z movie probe Select (0x100) toggled ShowHelp on and off. The player moves
-txtHelp into view. Help ids come from the SLES Help_* strings near the MenuGarage bindings
-(Show_Help at file offset 0x4B153C). Mapping to selection ids is inferred. Level and brand
-choices use the parent part. Fortune changes need updateMoney: the probe retained $22,000
-after a Fortune-only change and rendered $21,100 with updateMoney set. On successful sales
-refresh status and current levels, clear the installation request (FUN_00335140) and keep
-the active movie. Rejected sales reload the shop to discard its tentative changes.
-The 350Z pack reasserted boxisonscreen and hidehelp one frame after clearing both on a
-turbo sale. Clear them while back on the post-sale part list (choice1 1..3, choice2 zero).
-This workaround is provisional for other packs. Test the flags for 30 movie updates.
+- **Bars** (FUN_0032F0A0): `ValueBarOne..Three` with their `Min` (the stock tune) and `Max` (everything fitted).
+  Acceleration = ((1 − (1.58 − MaxHorsePower / Mass) / 1.301) + 0.1) / 1.1 · 100; top speed = ((1 − (248 − Trans High) /
+  113) + 0.25) · 0.8 · 100; handling runs between `vehicle.lst`'s two bytes (+0x17, +0x1A) by (suspension + sway bar + tyre
+  levels) · 0.1425. Special classes, group D unless a motorcycle, and five AMG / GT750 models have no range.
+- **The panel beside a performance part** (FUN_0032F6C8) and **Auto Upgrade's table** (FUN_0032DD20, FUN_0032E710).
+- The movie cuts numbers to their digits, it does not round them (flash.md): 20.79 shows as 20.7.
 
-On shop exit, seed toplevel.pck with fromshop=1, selected1=2 and selected2=3. The pack sets
-choice1=2 and scrolls to the Performance Shop. Cross reopens it. PR_HideMenus assigns R3
-(0x400). The port toggles visibility and suspends movie input while hidden. R1/L1 zoom is
-zero while boxisonscreen is set or a host Auto Upgrade confirmation is active.
+### Auto Upgrade (FUN_0032E710)
 
-### Manage Vehicles, showroom and body parts (2026-12-17, GU-167)
+The last row of the Performance Shop. The purchase loop runs on copies of the slot, ownership and wallet; the
+level-one fallback is not used when the PERF cap is zero. The movie asks and answers; on Yes the count and cost are
+worked out again before anything is written. Checked on a disposable San Diego 350Z at career order 80 with $22,000: No,
+then a second visit, both quoted 13 parts for $14,100; Yes fitted all thirteen, and a third visit quoted none.
 
-toplevel.pck drives the carousel. choice1=1 looks up Profilename by selected2 minus one.
-That array needs vehicle ids for the class display. The title combines the car and version names.
-Cross opens the host list using the existing confirmation UI. Up and Down select the action.
-Enter a version name on the keyboard or use Right to add a letter, Up/Down to cycle and Left
-to erase. Cross accepts and Triangle cancels. The 12-character cap is FUN_004AF750.
-Only additional versions can be deleted. A confirmed sale applies FUN_00333D28 to every
-version and pays 80 percent of recorded spending. The port keeps at least one model.
-Garage-to-garage loads carry the current in-memory save so pending changes survive a switch.
+### Select help (2026-12-22)
 
-choice1=3 uses ShowRoomNames and ShowRoomPrice at the same index. The career checks VP
-rules, model availability, garage capacity, prior ownership and balance before charging.
-The car name supplies the initial version name. The host uses a temporary garage load for
-browsing. The selected slot is unchanged until Load or Buy is confirmed. The delay is the
-game's 0.5 s hold (FUN_00333A48, "Drive-out"); the confirmation layout is provisional. See the follow-up below for test drives and camera transitions.
+Select toggles `ShowHelp` in `garage.pck`; the text goes to `txtHelp` (0x6502CC), written by FUN_00323A08 at +0x175F and
+cut at 250 bytes. Each shop has its own function, which compares the names of the entered menus and of the highlighted
+row (+0x1C8 + 40 · level) through FUN_0032BD28 (the list of 146 names at +0x73C):
 
-vs_<vehicle>.pck handles Body Upgrades. Match each named row against whole tokens in the
-exported high-detail node paths and the matching mc3.parts key. Never use a movie row as
-a mesh index. For example, front bumper row 1 on the 350Z names bumf15_bmx_uad473,
-FrontBumperIdx 10. Unmapped options cannot be purchased. The initial movie status 2
-permits purchase, owned parts use 3 and installed parts 4. Career-specific visual locks
-beyond the pack status need tracing. The host checks the changed installed row and exact
-Fortune debit, updates the model's spent record and applies the selection through
-Car::select_parts. Light groups are rebuilt on scene load.
+| Shop | Function | Default |
+|---|---|---|
+| Top level | FUN_003308B8 | `Help_Exit` |
+| Performance | FUN_0032FF68 | `Help_Mechanical` |
+| Visual | FUN_003302D0 | `Help_Body` |
+| Paint | FUN_003304F0 | `Help_Paint` |
+| Detail | FUN_00330730 | `Help_Detail` |
 
-Native checks used disposable Test saves at career order 80. Bought the Scion for $16,000,
-duplicated, renamed, deleted a version, loaded and sold the original for $12,800. Started
-at $22,000 and exited to the race with $18,800 and just the original 350Z. In a separate
-run, cancelled a rear bumper preview, then bought front and rear bumpers, side skirts
-and a spoiler for $220, $199, $200 and $200. The save recorded [8,14,12,6], $819 spent
-and $21,181 remaining. Other vehicles need individual verification.
+FUN_003374B0 first tests whether the highlighted row is greyed (its status is `6`; list kinds 0x31 / 0x32 are skipped).
+Ported: `garage_movie/help.rs`. Checked against the names and texts in about 85 PCSX2 garage states and one screenshot.
+
+R3 (PR_HideMenus, 0x400) hides the menus and stops the movies' input. R1 / L1 do not zoom while `boxisonscreen` is set.
+
+### Manage Vehicles, showroom and body parts (GU-167)
+
+The top-level movie's boxes, choices and name editor are its own; `garage_movie/vehicles.rs` is the host FUN_00335370:
+
+- **The car swap**: a row held for 0.5 s (FUN_00333A48) sends the shown car out and brings the new one in ("Drive-out").
+  A locked showroom row's car never comes in (0x3332A4).
+- **Manage Vehicles** (FUN_00333D28): load, duplicate, rename, delete a version, sell. A name is at most 12 characters
+  (FUN_004AF750) and must be free (FUN_00334980). A model sells with all its versions for 80 % of the money spent on it.
+  `oktosell` (FUN_00333B40): another model stays, or the sale leaves the money for the cheapest showroom car.
+- **Showroom** (FUN_00334690, Accept answered by FUN_00333198): shut rows by FUN_00328CC8, the price, the garage's room and
+  the money. Amounts by FUN_003240B0. The test drive (0x335880 → FUN_003389F8) puts the career aside and returns to the same
+  row through `fromtestdrive`.
+- PC only: the version name can be typed; Enter and Escape are Cross and Triangle.
+
+`vs_<vehicle>.pck` rows are matched by name against the exported part nodes and the `mc3.parts` keys, never by row
+number: front bumper row 1 of the 350Z names `bumf15_bmx_uad473`, FrontBumperIdx 10.
+
+Checked in the port on disposable profiles: buying (Scion $16,000), duplicating, renaming, deleting, loading, selling
+(for $12,800), test drive and return, parts and paint sales and their saved records, leaving with and without a car, and a
+motorcycle's shops.
 
 ### Part menus (FUN_0032BDD0, 2026-12-20)
 
@@ -790,7 +789,7 @@ FUN_0032A710, which puts it on the fitted part: the first row whose name equals 
 slot 0xE, compares without its last two characters), else 1. Inside a part list nothing is set, so the cursor is free.
 
 Port: `body::open_on_fitted`, for the Visual Shop's parts, hood and taillight lists, rims, tyres, riders and bike
-materials; the fitted row is the one with status 4. The Paint Shop, the wheel dimensions and the Detail Shop are ported
+materials; the fitted row is the one with status 4 (a plate, which never has it, is found by config +0x3A). The Paint Shop, the wheel dimensions and the Detail Shop are ported
 too (below).
 FUN_004AF280(config, slot, index, alt), decompiled 2026-12-20 (a jump table of 51 cases, slots 0..0x32 plus 0x33): each
 slot returns the fitted entry's name from the parts tables DAT_00619AD0. Slot 1 the table +0x08 at the config's
@@ -975,34 +974,6 @@ writes DAT_00619B1C / 1D beside it, not it. So in the retail game the override i
 
 Port: `garage_movie/unlocks.rs`. Without a career every row is open.
 
-### Showroom, camera and shop follow-up (GU-167, 2026-12-17)
-
-The supplied PCSX2 Buy Vehicles state contains a rear view of a silver Scion tC.
-The embedded screenshot shows $16,000, $22,000 cash, Class D / Tuners, 13.6, 20.7
-and 25.7. The captured EE byte at 0x619B22 is zero. That only establishes the
-inactive case. No evidence connects this override to the city unlock cheats.
-The snapshot establishes one pose, not camera motion or the initial orientation.
-
-Bind mainMenu to G_MainMenu (0x650DC8/0x650DD3). Reconstruct NamesLevel1 from
-the committed TopLevelNames row. Seed selected1 and NamesLevel1 before the
-first update on fromtestdrive because the sprite caches the heading. Native
-Scion test drive returned to Buy Vehicles, row 1, with $22,000 unchanged.
-The movie owns ShowroomPerf and ShowroomClass. DisplayPerformance and
-updateperformance are written at 0x335424 and 0x33543C. Check the displayed
-values separately from the movie's temporary floats. Native Scion capture
-matches the heading, price, class, acceleration and speed. Handling shows
-25.8 rather than 25.7. The manufacturer badge, colour prompt, lighting,
-letterboxing and camera pose differ. The native run used a disposable
-career at a different progression point.
-
-Showroom sprite 327 defaults to purchase. Down selects a test drive. The
-testdrive branch at 0x335880 calls FUN_003389F8. The native host temporarily
-sets aside the career, profile, garage arguments, play time and stats while
-loading the shown model for a free drive. Pause resumes or returns to the
-remembered selected2 via fromtestdrive. The two host dialogs and free-drive
-setup are provisional. A native SRT-4 run returned to the same showroom row.
-After leaving the garage, the disposable profile still held one 350Z and $21,181.
-
 ### Menu views (FUN_0032D4B8, 2026-12-20)
 
 The garage keeps a stack of entered menus: depth +0x448, ids +0x1B0 + 4i, names +0x1C8 + 0x28i. An id is the place
@@ -1028,8 +999,9 @@ Any other menu keeps the current view. The exhaust menus take 19 (Side Exhaust) 
 with `mext` (FUN_0032D478: FUN_004AF280 part 10 against 0x64F8D8, four characters), else 15. With `UseSideExhaust` that
 name is the model's side exhaust node `ExhaustSide` (FUN_00302CC0 registers them): `mext..` are the side pipes,
 `mrext..` the rear ones, and no name in `customexhausts` starts so. The Exhaust menu alone also looks again when its
-highlighted row (`selected3`) changes. Ported: `garage_movie::views`, tested against the shop movies' arrays. A silent
-Impala '64 run checked Rims (13). The exhaust menus are not yet open in the port (GU-167).
+highlighted row (`selected3`) changes. Neither the top level's lists nor the showroom move the camera (read live
+2026-12-22). Ported: `garage_movie::views`, tested against the shop movies' arrays. A silent Impala '64 run checked
+Rims (13).
 
 ### Suspension previews (FUN_00330E90, FUN_00330F98, 2026-12-20)
 
@@ -1050,37 +1022,13 @@ Ported: `garage_movie::suspension::Demo`, `Car::preview_suspension`; the pattern
 Impala '64 run: body height 0.19 m, 0.47 m as the hydraulics row is entered, about 0.39 m leaning corner to corner
 after, back to 0.19 m on the first row; 0.07 m with `ab_same` and `ab_r2l`. Not compared with the PS2 game.
 
-### Part menus
-
-FUN_0032D4B8 dispatches by committed choice changes (0x331874), with a 0.6 s
-move to the part view. L3 can restore that view from overview. The supported
-body slots now include HoodIdx and TaillightGeomIdx. Storage for these styles
-is separate so earlier four-slot native profiles still load. The 350Z movie
-accepted hood and tail light rows for $300 and $79 respectively.
-
-Chassis uses Airbag and Hydraulics price/status rows. Impala movie checks
-charged $1,400 and $1,850. Nonzero air patterns share ownership, independent
-of hydraulics. Treating priced unowned demo rows as purchasable is interim.
-Vehicle unlocks and global pattern behaviour still need reference checks.
-
-For ps_ movies, resolve free paint names through decal.pck groups, preview
-the map and restore it on cancellation. For ds_ movies, match free state
-backgrounds by customplates.txt name and keep the existing letters. Native
-slot body fields paint and plate persist the group/preset and file index.
-These extensions do not add PS2 save conversion. On a disposable 350Z,
-cancelling yellowgloss restored the original finish. Installing bluegloss
-and alaska_1, reloading the garage and taking the SRT-4 test drive preserved
-paint [0,3], plate 0 and the same balance on exit.
-
 ### Scion reference and component colours (GU-167, 2026-12-17)
 
 The supplied PCSX2 Buy Vehicles frame is 640 by 480 with a central picture
 about 360 lines high. Two saved transforms put the eye at (379.944, 1.309,
 -101.283), with camera Z (0.090, 0.147, -0.985). Subtracting CarSpotsd gives
-the Scion RearBumperCamera. The target agrees with LookRearBumper. Use view 2
-on entering Buy Vehicles and after each model load. This is a reference pose.
-The save cannot establish whether it was reached by entering, orbiting or
-an idle move. Keep L3 and free orbit. Wrap the yaw difference before clamping
+the Scion RearBumperCamera. The target agrees with LookRearBumper. It is
+where the idle tour had left the camera: entering Buy Vehicles does not move it (live, 2026-12-22; "Menu views"). Wrap the yaw difference before clamping
 to avoid a sideways snap on the first control step after crossing minus pi.
 
 EE 0x14A79C4 holds 0.129996, 998.8740, 0.680715, consistent with the existing
@@ -1130,7 +1078,7 @@ repurchase status. These optional fields are native only.
 For Detail Shop use the all block in decaltextures.txt (2,569 names, matching
 the count in decal.pck). Prefer a vehicle-specific suffix, otherwise use the
 base name. Check the info and clean image before charging, then render with
-default vinyl colours. Vehicle-specific fallback order remains provisional.
+default vinyl colours.
 
 ### The garage against the software frame (2026-12-21, GU-167)
 
@@ -1146,6 +1094,9 @@ region (port / PS2, mean of RGB):
 | Bumper / boot lid | 1.10 / 1.16 |
 | Tyres | 1.06 to 1.11 (1.27 to 1.33 before the whole-byte modulate, GU-184) |
 | Tail lamps | 1.27 to 1.65 (2.0 to 2.3 before the lens fix) |
+
+**After the paint, window, tyre and rim fixes (2026-12-22, vu1.md).** Stock Scion at the same view, whole frame, mean
+absolute error of RGB: 15.56 before, 9.67 now. The table above is the older state.
 
 What made the difference: the light maps, the drop shadow, the trim lift of 0, `colored_glass`'s ALWAYS test (GU-172)
 and the lights flag, which the garage holds at 0 while the car stands (FUN_00332090 sets it on the drive-out). Still
@@ -1191,8 +1142,7 @@ The five windowcolors entries correspond to default, black, red, blue and green.
 255 selects FUN_00326D88(x,y,1,out,0) with alpha / 100 at +0xCA..+0xCC.
 FUN_002FC880 copies +0x13A0 through FUN_002F7A18 to the intact car window registry.
 Apply the byte and half-alpha scale of FUN_003B7AE8 only to the window rig.
-This replaces the static export tint. The broken-glass and special +0x281 branches
-are separate. A disposable 350Z previewed black and red, cancelled to stock,
+This replaces the static export tint. With broken glass the tint is replaced (vu1.md "A car's windows"). A disposable 350Z previewed black and red, cancelled to stock,
 then installed blue for $0 and saved index 3. See the custom picker below.
 
 The local Tokyo street reference was refreshed after reviewing the darker rear glass.
@@ -1201,7 +1151,7 @@ threshold, 10,123 were in the rear glass rectangle (519,415)..(760,490).
 
 ## GU-167 decal finishes
 
-The Detail Shop uses the opaque (+0x88) and chrome (+0x7C) tables. Resolve the movie name before indexing the texture palette. Chrome copper, for example, has different positions in the two lists. Only car_decal logo materials take this finish. Badge chrome stays separate. The masked reflection uses car_decal_chrome.shadert parameters with the existing environment pass. Exact PS2 reflection parity remains open.
+The Detail Shop uses the opaque (+0x88) and chrome (+0x7C) tables. Resolve the movie name before indexing the texture palette. Chrome copper, for example, has different positions in the two lists. Only car_decal logo materials take this finish. Badge chrome stays separate. The masked reflection uses car_decal_chrome.shadert parameters with the environment pass.
 
 On a copied 350Z profile the red Standard and gold Chrome selections both installed at zero cost. The saved Chrome index was 7 and the balance stayed at $20,981.
 

@@ -66,6 +66,8 @@ pub struct TextureData {
     pub thumb: Option<Vec<u8>>,
     /// Cities: the texture object's level count (+0x86) gating `thumb`.
     pub level_count: u8,
+    /// Drawn by the renderer (a car's paint map, `paint::PaintTextures`): one level, a render target.
+    pub target: bool,
 }
 
 /// How a material's optional second layer combines with the base (from shaderlib/city/*.shadert).
@@ -163,6 +165,11 @@ pub enum RigPasses {
     /// when `specular`) × 63 / 128 laid over pass 1 by its alpha × ⌊128 · clamp(n_c.w + 1, 0.8, 1)⌋ / 128
     /// (`extras.mc3.rubber`; `envmap::rubber_pass`).
     Rubber { specular: bool },
+    /// The tyres' pass 2 (`tire.shadert`, class 0x1F, draw FUN_003BF000; program 10, mem 52 = (127, 127, 127, 0), mem 53.x
+    /// = 0.1): `__specular__` at s · (0.1 · clip.xy + n_c.xy) + 0.5 (s = 0.5 × the view's factor) × 127 / 128, added by
+    /// the tyre texel's alpha (ALPHA 0x58) over pass 1, the opaque rig-lit texture (`extras.mc3.tyre`;
+    /// `envmap::tyre_pass`).
+    Tyre,
     /// The emissive lights' program 10 pass 2 (GU-172; `extras.mc3.emissive`): texture 1 (`__envmap__`) at 0.5 · (0.8 ·
     /// clip.xy + n_c.xy) + 0.5 × 127 / 128, normal-blended by its alpha × ⌊255 · clamp(n_c.w + 1, 0.2, 0.8)⌋ / 128
     /// (`envmap::emissive_alpha`).
@@ -1390,7 +1397,8 @@ fn material(m: gltf::Material) -> Result<Material> {
                 RigPasses::Masked {
                     texgen: [m[0], m[1], m[2], m[3]],
                     specular: mc3["maskedMap"] == "__specular__",
-                    lit: mc3["maskedLit"].as_bool().unwrap_or(false),
+                    // A rim keeping its own colour (`rimColour`) runs program 17's lit pass like the others.
+                    lit: mc3["maskedLit"].as_bool().unwrap_or(false) || mc3["rimColour"].is_array(),
                     overlay: mc3["rimOverlay"].as_bool().unwrap_or(false),
                 }
             } else if let Some(shiny) = mc3["shiny"].as_str() {
@@ -1403,6 +1411,8 @@ fn material(m: gltf::Material) -> Result<Material> {
                 RigPasses::Emissive
             } else if let Some(map) = mc3["rubber"].as_str() {
                 RigPasses::Rubber { specular: map == "__specular__" }
+            } else if mc3["tyre"].as_bool().unwrap_or(false) {
+                RigPasses::Tyre
             } else if mc3["paintFresnel"].as_bool().unwrap_or(false) {
                 RigPasses::PaintFresnel
             } else if mc3["cpv"].as_bool().unwrap_or(false) {
@@ -1635,7 +1645,9 @@ mod data_tests {
             {"name":"o","extras":{"mc3":{"kind":"rig","litScale":[1.9921875,1.9921875,1.9921875,1],"masked":[0.8,0.5,0.5,0.2],"rimOverlay":true,"rim":true}}},
             {"name":"s","extras":{"mc3":{"kind":"rig","litScale":[1.9921875,1.9921875,1.9921875,1],"masked":[0.8,0.5,0.5,0.2],"maskedLit":true}}},
             {"name":"a","extras":{"mc3":{"kind":"rig","litScale":[1.9921875,1.9921875,1.9921875,1],"shiny":"add","shinyMap":"__envmap__"}}},
-            {"name":"b","extras":{"mc3":{"kind":"rig","litScale":[1.9921875,1.9921875,1.9921875,1],"shiny":"blend","shinyMap":"__specular__"}}}]}"#;
+            {"name":"b","extras":{"mc3":{"kind":"rig","litScale":[1.9921875,1.9921875,1.9921875,1],"shiny":"blend","shinyMap":"__specular__"}}},
+            {"name":"w","extras":{"mc3":{"kind":"rig","litScale":[1.9921875,1.9921875,1.9921875,1],"masked":[0.8,0.5,0.5,0.2],"maskedMap":"__specular__","rimOverlay":true,"rimColour":[1,1,1,0.2]}}},
+            {"name":"resources/vehicle/tire.ppf#5@5860@tire","extras":{"mc3":{"kind":"rig","litScale":[0.9921875,0.9921875,0.9921875,1],"opaque":true,"tyre":true}}}]}"#;
         let doc = gltf::Gltf::from_slice(gltf.as_bytes()).unwrap();
         let m: Vec<Material> = doc.materials().map(|m| material(m).unwrap()).collect();
         assert!(matches!(m[0].layer, Layer::Rig { extra: RigPasses::Masked { lit: false, overlay: true, specular: false, .. }, .. }));
@@ -1644,6 +1656,10 @@ mod data_tests {
         assert!(!m[1].rim);
         assert!(matches!(m[2].layer, Layer::Rig { extra: RigPasses::Shiny { no_alpha: false, specular: false, texture: None }, texgen: None, .. }));
         assert!(matches!(m[3].layer, Layer::Rig { extra: RigPasses::Shiny { no_alpha: true, specular: true, texture: None }, .. }));
+        // A rim with its own colour is not the car's rim chrome but lit as it is.
+        assert!(matches!(m[4].layer, Layer::Rig { extra: RigPasses::Masked { lit: true, overlay: true, specular: true, .. }, .. }) && !m[4].rim);
+        assert!(matches!(m[5].layer, Layer::Rig { extra: RigPasses::Tyre, opaque: true, .. }));
+        assert_eq!(m[5].fov_lod(), Some(0.5));
         // The overlay's chrome takes the car's rim colour and lift like the other rim chrome.
         let mut o = m[0].clone();
         o.set_rim_chrome([1.0, 0.5, 0.0, 0.6]);

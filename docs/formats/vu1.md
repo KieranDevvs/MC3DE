@@ -237,13 +237,14 @@ pass 2 folded over pass 1 when the view drew the map.
   colour's alpha lane is mem 31.w · mem 42.w = 0x80, as in programs 6 / 17).
 - **The two texgen sets, exactly** (0xA5..0xD9, one vertex): clip = M(20..23)·position; n = normal / 128;
   n_c = (x, y, w) of the clip matrix applied to (n, 0) (columns vf1..vf3, `mulax.xyw`), and n_c.z := 1.
-  Set 1 (pass 1) = `CarPaintEnvScale` · clip.xy + n_c.xy; set 2 (pass 3) = 0.2 · clip.xy + n_c.xy (I = 0.2).
+  Set 1 (pass 1, the paint) = 0.2 · clip.xy + n_c.xy (I = 0.2, vf21); set 2 (pass 3, the environment map) =
+  `CarPaintEnvScale` · clip.xy + n_c.xy (vf17). (Corrected 2026-12-22: the two were swapped here and in the port.)
   Both go through the texture matrix (mem 16..18, × (x, y, 1)) and × Q = 1 / clip.w, so the GS reconstructs the
   matrix result perspective-correct: the positions are **not** divided by w. The Fresnel term is
   clamp((n_c.w + 1) · FresnelScale, FresnelMin, FresnelMax) (`addz.w`, `mulw.w`, `maxy.w`, `miniz.w`).
 - **Per-pass vertex data** (unclipped path 0x3E7..0x48F; the clipped path follows the same states):
-  1. Pass 1 (texture 0 = input `color`): the lit colour (lights × mem 42), the reflection UVs scaled by
-     `CarPaintEnvScale`.
+  1. Pass 1 (texture 0 = input `color`): the lit colour (lights × mem 42), the first texgen set
+     (scale 0.2).
   2. Pass 2 (texture 1 = `lightMap`): only when mem 40.x bit 0 is set (0x41E: `ibne` skips to 0x44F when it is
      clear; corrected 2026-12-13, R-11), i.e. on a car with its vinyl texture. The output UVs are
      replaced by the vertex's own model UVs (input +128 .xy).
@@ -383,12 +384,22 @@ no-map fallbacks (the rims' pass-1 texture, the trains' left-out pass 2) are rea
   corner table FUN_0052C998 from the bound camera's +0x10 / +0x24, the tile table FUN_0052C8E0: tile 0 = (0.05, 0.05,
   0.95, 0.95)), then FUN_0052CD60 → program 21 ("Program 21" below): the camera's +0x198 = 0.25 scales mem 4..7's
   xy and the viewport mem 8 = (+0x50, +0x64) × +0x194 (4) undoes it, so a glow lands at map NDC (−x, −y) (y up) with
-  half-size `size` and its texture mirrored left to right, colour RGB halved and alpha as sent. Ported
+  half-size `size` (× the camera factor below), colour RGB halved and alpha as sent. Ported
   (`envmap::glow_triangles`, `glow::EnvGlows` / `glow::env_glow` / `glow::push_env`, `Renderer::set_env_glows`,
   scene.wgsl `fs_env_glow` / `fs_env_glow_alpha`): the colour added Cs·As + Cd in RGB, the alpha written only where
   As > 0x20 (a second draw: AFAIL RGB_ONLY keeps the colour of the failing pixels).
+- **The glows' size (measured 2026-12-22).** The sprites are not `size` across: FUN_0052CA90 (the only caller of the
+  corner-table builder) keeps two tables, one per projection pair, and puts them in the display list **by address** (DMA
+  tag 0x30000080), so a sprite batch gets what its slot holds when the list is drawn. In 88 saves the two slots hold the
+  main camera's pair and the map's perspective camera's (0.8391 = cot 50° in the garage, 0.364 = cot 70° in a race), never
+  the glow camera's (−1, −1) that FUN_00254130 asks for. The maps agree: in the garage a glow of size 0.0953 (24.4 pixels)
+  is 20 wide, in a race one of 0.0787 (20.1 pixels) is 7 wide. So a glow's half-size is `size` · cot(FOV / 2), and with
+  positive factors its texture is not mirrored: its top row is at the bottom, as the main view's. Which later draw refills
+  the slot is not traced. Ported: `envmap::glow_triangles`; before, race reflections had glows 2.7 times too large.
 - **Sampling.** The target's texture object (FUN_002B9070, vtable 0x6271F8) has TEX0 PSMCT32 with TCC 1 and TFX 0
-  (modulate), TEX1 0x121 (bilinear, level 0) and CLAMP 0 (repeat).
+  (modulate) and TEX1 0x121 (bilinear, level 0). Its CLAMP is 5 (clamp both ways) as the car draws bind it, seen in the
+  garage save's display list for `__envmap__` and `__metalflake__`; `__specular__` and the vinyl repeat. (Corrected
+  2026-12-22: this said CLAMP 0.)
 - **Depth (traced 2026-12-21, GU-126).** FUN_00561540 makes `EnvMap Depth` with format 2 and 0x10 bits per pixel
   (texture library vt+0x14). In the GS memory of a PCSX2 save (rival_icons, a midnight race (intensity 0.374), one local
   player; the software renderer's GS dump) the manager's texture objects give the colour at TBP 0x3BC0 (256 × 256,
@@ -441,7 +452,7 @@ with the port's car and camera in the same place.
   the draw points layer texture 0 at `none` (+0x3C) or `car_window_blank_dmg` (+0x40) by the registry's `WindowsBroken`;
   the setup writes `basecolor` = `tintR..A` (alpha halved), mem 40 = (3, 0, 0, 0), mem 52 = (127, 127, 127, 255),
   mem 53 = (`WinFresnelEnvScale`, `WinFresnelMin` / 2, `WinFresnelMax` / 2, `WinFresnelScale`) (defaults 0.2, 0.2,
-  0.9, 0.99; every pack holds them), and per texture eight A+D quads: TEX0_1, TEX1_1, CLAMP_1, MIPTBP1_1 and four
+  0.9, 0.99; every pack holds them, but no car draws with them: "A car's windows" below), and per texture eight A+D quads: TEX0_1, TEX1_1, CLAMP_1, MIPTBP1_1 and four
   TEXFLUSH (address 0x3F): texture 0 at mem 768..775, texture 1 at 776..783 (`UNPACK` 0x6C104300, 16 quads). Every pack's
   instance binds (`none`, `__envmap__`).
 - **Passes** (state mem 41.w, the unclipped path 0x359; the clipped path 0x282 / 0x2CD sends the same packets):
@@ -462,6 +473,33 @@ with the port's car and camera in the same place.
   ⌊255 · F⌋ / 128, F in [0.1, 0.45] with the defaults, over pass 1. Ported: scene.wgsl flags bit 12 folds the two
   normal blends into one fragment (`envmap::fold_normal`, `envmap::window_alpha`); the export tags the window key with
   `extras.mc3.fresnel` (`CarDefinition.ReadWindowFresnel`).
+
+**A car's windows (traced 2026-12-22, GU-167).** The car's constructor puts (0.9, 0.124, 1.0, 1.5) at +0x13B0
+(0x2C5B30..0x2C5B54) and the car update FUN_002FC880 writes it over the four `WinFresnel*` values every frame (FUN_002F7968),
+with the tint +0x13A0 over `tintR..A` (FUN_002F7A18). Live, the garage save's mem 53 is (0.9, 0.062, 0.5, 1.5). With any
+window broken (damage.md "Windows") it binds `car_window_blank_dmg`, takes +0x13A0 in HSV with the saturation at most
+DAT_00616324 (0.35) and the value DAT_00616328 (0.61), alpha 1, and sets the Fresnel to (0, 0, 0, 1): no reflection. A
+cloaked car (+0x281) takes (0.25, 0.25, 0.25, 0), which is never seen: the cloak draws every batch through its own shader
+(GU-103). Ported: `vinyl::WINDOW_FRESNEL`, `broken_window_color`, `Renderer::set_windows`.
+
+## The tyre class (`tire.shadert`, traced and ported 2026-12-22, GU-167)
+
+Class 0x1F, vtable 0x62E9C0: constructor FUN_003BE8E0, setup FUN_003BEAF0, draw FUN_003BF000; program 10. The class writes
+mem 40.x = 3, mem 52 = (127, 127, 127, 0) and mem 53 = (0.1, 0.2, 0.8, 1.0) (DAT_00618964 / 68 / 6C).
+
+1. The tyre texture × the rig × 127 / 128, ALPHA 0x0A: opaque, the texel's alpha written to the frame.
+2. `__specular__` at s · (0.1 · clip.xy + n_c.xy) + 0.5, s = 0.5 × the view factor (FUN_003B5F50), × 127 / 128, ALPHA 0x58
+   (Cs · Ad + Cd): added by the tyre texel's alpha. Its own alpha is 0 (mem 52.w).
+3. Never drawn, as for `car_window`.
+
+**Textures** by the wheel's spin `tireSpeed` (+0x30): the still one up to π / 8 rad (+0x44), `_b1` up to π / 2 (+0x40),
+`_b2` above. A tyre always draws at level 0 (FUN_00304278). The registers were read in the garage save's display list
+(0x154C60, 0x154CE0).
+
+Ported: the export writes each tyre with its three looks (`extras.mc3.tyre`, `ModelLoader.LoadTyre`; the blurred ones are
+`#S@look2` / `#S@look3` nodes with `rimLook`), `RigPasses::Tyre`, `envmap::tyre_pass`, `mount_tyres`. Before, tyres were
+drawn lit by the texture alone and never blurred. Car files made by an older export keep their old look: export the cars and
+the tyres again.
 
 ## `carbon_fiber_dc` (program 12): carbon fibre's three passes (traced 2026-12-13, R-11)
 
@@ -492,7 +530,8 @@ with the port's car and camera in the same place.
   FUN_003B7FC8: 3) and carpaint's setup FUN_003B68D8 (DAT_0061632C). FUN_00304278 draws +0xD4, then the wheels (tyre,
   rim, caliper), then the body sweeps, so carbon fibre gets the car's x only when a carpaint material drew after the
   last tyre, else 3. Ported (GU-126): `Renderer::set_car_mem40` writes `envmap::carbon_mem40` into each carbon
-  material's texgen z from the batch order (`carpaint_since_tyre`, inference: the port's batch order stands for the
+  material's texgen z from the batch order (`carpaint_since_tyre`, which until 2026-12-22 looked for a template name no
+  tyre had and so never saw one; inference: the port's batch order stands for the
   part walk, as `rgb_only` assumes); scene.wgsl draws pass 1 when x & 3 = 0 alone, pass 2 only with bit 0.
   So carbon fibre is the texture lit (× 255 / 128, writing its alpha to the frame), plus the reduced map × (90, 90, 50)
   / 128 by that alpha (the texture's alpha is the weave's gloss mask: 0 .. 0x42), then the map at 0.8 · clip.xy + n_c.xy
@@ -1096,7 +1135,7 @@ coordinate is scale · 0.25 · (k · clip.xy + n_c.xy) + slide in an unscaled cl
 | 10 `specular2_dc` | 0x89..0xE9: mem 53.x · clip.xy + n_c.xy | the same | none | `car_window`, the emissive lights |
 | 11 `texgen_fresnel_dc` | 0xD3..0x109, program 7's | the same | none | `default_shiny(_rim)(_no_alpha)` |
 | 12 `carbon_fiber_dc` | 0x89..0xED: 0.2 / mem 53.x · clip.xy + n_c.xy | the same | none | carbon fibre passes 2 and 3 |
-| 13 `carpaint_3pass_dc` | 0xA5..0xD9: EnvScale / 0.2 · clip.xy + n_c.xy | the same | none | carpaint passes 1 and 3 |
+| 13 `carpaint_3pass_dc` | 0xA5..0xD9: 0.2 / EnvScale · clip.xy + n_c.xy | the same | none | carpaint passes 1 and 3 |
 | 14 `city_reflect_ci` | 0x115..0x166: clip.xy / w + n.xy | the same | none | city `texgen reflect` (`reflect_uv`) |
 | 16 `distort_dc` | 0x5E..0xCB: (4u, −4v) | the same | ×4 on the first set only | the cloak (GU-103); its second set has none |
 | 17 `light_texgen_dc` | 0xD3..0x111, program 6's | the same | none | the rims' chrome |

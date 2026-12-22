@@ -258,6 +258,28 @@ pub struct VinylTexture {
     pub dirty: std::cell::Cell<bool>,
 }
 
+/// A car's glass, intact and broken (the car update FUN_002FC880's window parameters): `car_window` draws `none`
+/// (opaque white) or, with a window broken, `car_window_blank_dmg` (class draw FUN_003B7FC8, `WindowsBroken`).
+#[derive(Clone)]
+pub struct Windows {
+    /// The base texture's index in the car's scene, and the damaged image it takes.
+    pub texture: usize,
+    pub damaged: std::sync::Arc<Vec<u8>>,
+    /// The tints (`vinyl::window_scale`).
+    pub tint: [f32; 4],
+    pub broken_tint: [f32; 4],
+    /// What the renderer shows now.
+    pub shown_broken: std::cell::Cell<bool>,
+}
+
+impl Windows {
+    /// The new state to draw when it changed.
+    pub fn change(&self, damage: Option<&DamageState>) -> Option<bool> {
+        let broken = damage.is_some_and(DamageState::any_window_broken);
+        (self.shown_broken.replace(broken) != broken).then_some(broken)
+    }
+}
+
 impl VinylTexture {
     pub fn rgba(&self) -> Vec<u8> {
         mc3_assets::vinyl::VinylImage { width: self.width, height: self.height, indices: self.indices.clone(), palette: self.palette.clone() }.rgba()
@@ -321,6 +343,15 @@ impl DamageState {
             }
         }
         vinyl.dirty.set(true);
+    }
+
+    /// The car update's last vinyl step FUN_002C8C70: window 0's queued break is applied. The others stay queued for
+    /// good: the function handles only the first entry (seen live: +0x31F5..+0x31F7 left at 1 on racing cars).
+    pub fn apply_windows(&mut self) {
+        if self.windows_pending.first() == Some(&true) {
+            self.windows_pending[0] = false;
+            self.windows_broken[0] = true;
+        }
     }
 
     /// FUN_002C7730: a zone's dent amount (0 out of range).
@@ -582,6 +613,12 @@ mod tests {
         d.check_windows();
         assert_eq!(&d.windows_pending[..4], &[true; 4]);
         assert!(!d.windows_pending[4]);
+        // FUN_002C8C70 applies the first window's break and leaves the rest queued.
+        assert!(!d.any_window_broken());
+        d.apply_windows();
+        assert_eq!(&d.windows_broken[..4], &[true, false, false, false]);
+        assert_eq!(&d.windows_pending[..4], &[false, true, true, true]);
+        assert!(d.any_window_broken());
     }
 
     #[test]

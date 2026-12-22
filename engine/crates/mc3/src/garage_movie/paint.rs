@@ -1,6 +1,6 @@
 //! Free body presets and named component finishes from the vehicle movie and decal.pck.
 use super::*;
-use mc3_assets::paint::{PaintJob, paint_map};
+use mc3_assets::paint::PaintJob;
 
 #[derive(Clone, Copy)]
 struct Finish {
@@ -159,34 +159,43 @@ impl Catalog {
         }
     }
 
-    /// The rows of the menu just opened. FUN_0032A098: 4 fitted, 3 bought, else 2. FUN_00328158: the neon's Flashing
-    /// row is open (1) while the car has neon, else shut (6).
+    /// The rows of the menu just opened (FUN_00329128): 1, no label, for the free colours and 2, the price, for the
+    /// custom one, as the movies hold them. Nothing marks the fitted colour. Neon other than `none` reads 2, or 3 once
+    /// one was bought (set 0 bit 0x12). Pearlescent and ColorShift paint are shut (5) until their rewards are won.
+    /// FUN_00328158: the neon's Flashing row is open (1) while the car has neon, else shut (6).
     fn sync_rows(&self, app: &App, p: &mut flash::Player, menu: i32, nested: i32) {
         let Some(cfg) = crate::player_carcfg(&app.args) else { return };
         if (menu, nested) == (6, 0) {
             let lit = Self::fitted(&app.args.body, &cfg, 3) != Some(0);
             p.set_global_elem("ColorNeonTypeStatus", 1, Value::Int(if lit { 1 } else { 6 }));
         }
-        let Some((slot, key)) = open_list(menu, nested) else { return };
-        self.mark(p, key, slot, Self::fitted(&app.args.body, &cfg, slot));
+        if (menu, nested) == (1, 0) {
+            let unlocks = app.visual_unlocks();
+            for (row, reward) in [(3, "Pearlescent_reward"), (4, "ColorShift_reward")] {
+                p.set_global_elem("PaintTypeStatus", row, Value::Int(if unlocks.named(reward) { 1 } else { 5 }));
+            }
+        }
         if let (Some(save), Some(car)) = (&app.game.save, &app.args.car) {
             Self::sync_editors(p, &save.car_record(&sound::vp_name(car)));
-        }
-    }
-
-    fn mark(&self, p: &mut flash::Player, key: &str, slot: usize, fitted: Option<usize>) {
-        let (names, status) = (format!("{key}Names"), format!("{key}Status"));
-        let Value::Object(rows) = p.get_global(&names) else { return };
-        for row in 1..=p.get(rows, "length").int() {
-            let on = fitted.is_some() && self.index(slot, &entry(p, &names, row)) == fitted;
-            p.set_global_elem(&status, row as usize - 1, Value::Int(if on { 4 } else { 2 }));
         }
     }
 
     // FUN_00327D08 group zero, in Body::COMPONENT_KEYS order, glass, paint, then trim and exhaust.
     const PICKER_BITS: [u8; 14] = [6, 7, 8, 10, 11, 13, 5, 1, 2, 4, 3, 0, 12, 9];
 
+    /// The record byte and mask of set 0 bit 0x12, a bought neon colour (FUN_00327D08).
+    const NEON_BOUGHT: (u16, u8) = (0x1b8, 4);
+
     fn sync_editors(p: &mut flash::Player, record: &CarRecord) {
+        if record.visual_owned.iter().any(|&(at, bits)| at == Self::NEON_BOUGHT.0 && bits & Self::NEON_BOUGHT.1 != 0) {
+            if let Value::Object(o) = p.get_global("ColorNeonNames") {
+                for row in 2..=p.get(o, "length").int() {
+                    if entry(p, "ColorNeonNames", row) != "custom" {
+                        p.set_global_elem("ColorNeonStatus", row as usize - 1, Value::Int(3));
+                    }
+                }
+            }
+        }
         let keys = ["ColorRims", "ColorRimsInsert", "ColorCalipers", "ColorNeon",
             "ColorNitrous", "ColorHud", "ColorWindowsTint",
             "ColorGL", "ColorMet", "ColorCS", "ColorPrl", "ColorMTL", "ColorTrim", "ColorExhaust"];
@@ -222,7 +231,7 @@ impl Catalog {
             lists: Self::lists(&packs)?,
             pending: None,
             wheel_preview: None, tint_preview: None,
-            installed: app.game.car_paint.as_ref()?.0.clone(),
+            installed: app.game.car.as_ref()?.paint.as_ref()?.job.clone(),
             preview: None, custom_preview: None, marked: (0, 0), opened: None,
         })
     }
@@ -241,7 +250,7 @@ impl Catalog {
         if kind == 0 {
             return (
                 entry(p, "PaintTypeNames", n("selected2")),
-                (1..=5).contains(&n("selected2")),
+                (1..=5).contains(&n("selected2")) && entry(p, "PaintTypeStatus", n("selected2")) != "5",
                 None,
             );
         }
@@ -306,9 +315,8 @@ impl Catalog {
         });
         let job = custom_job.as_ref().or_else(|| next.map(|[g, i]| &self.groups[g as usize][i as usize]))
             .unwrap_or(&self.installed);
-        if let Some((active, map, _)) = &mut app.game.car_paint {
-            *active = job.clone();
-            *map = paint_map(job);
+        if let Some(paint) = app.game.car.as_mut().and_then(|c| c.paint.as_mut()) {
+            paint.set(job);
         }
     }
     fn wheel(p: &flash::Player) -> [u8; 3] {
@@ -444,7 +452,7 @@ impl Catalog {
         if let Some(f) = self.pending.take() {
             if (7..CHROME).contains(&f.slot) {
                 let bytes = self.custom_preview?;
-                let installed = app.game.car_paint.as_ref()?.0.clone();
+                let installed = app.game.car.as_ref()?.paint.as_ref()?.job.clone();
                 let balance = apply_finish(app, p, f.price, |body, _| {
                     body.custom_paint = Some(bytes);
                     body.paint = None;
@@ -452,7 +460,10 @@ impl Catalog {
                 self.installed = installed;
                 return Some(balance);
             }
-            return apply_finish(app, p, f.price, |body, _| {
+            return apply_finish(app, p, f.price, |body, record| {
+                if f.slot == 3 && !matches!(f.index, 0 | 255) {
+                    record.remember_visual(Self::NEON_BOUGHT.0, Self::NEON_BOUGHT.1);
+                }
                 if f.slot == FLASH {
                     body.neon_flash_rate = Some(f.index);
                 } else if f.slot >= CHROME {
@@ -522,6 +533,12 @@ mod tests {
         record.remember_visual(0x1b6, 0x20);
         record.remember_visual(0x1b7, 0x21);
         Catalog::sync_editors(&mut p, &record);
+        // FUN_00329128: one bought neon colour opens them all; `none` stays free and the custom one is its own.
+        let neon = |p: &flash::Player| std::array::from_fn(|r| entry(p, "ColorNeonStatus", r as i32 + 1).parse::<u8>().unwrap());
+        assert_eq!(neon(&p), [1, 2, 2, 2, 2, 2]);
+        record.remember_visual(Catalog::NEON_BOUGHT.0, Catalog::NEON_BOUGHT.1);
+        Catalog::sync_editors(&mut p, &record);
+        assert_eq!(neon(&p), [1, 3, 3, 3, 3, 2]);
         assert_eq!(entry(&p, "ColorCalipersStatus", 6), "3");
         assert_eq!(entry(&p, "ColorHudStatus", 7), "3");
         assert_eq!(entry(&p, "ColorRimsStatus", 6), "2");
@@ -639,7 +656,7 @@ mod tests {
     }
 
     #[test]
-    fn fitted_rows_read_4() {
+    fn fitted_rows() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets");
         if !dir.join("flash/ps_vp_350z_04.pck").exists() || !dir.join("resources/vehicle/decal.pck").exists() { return; }
         let read = |name: &str| mc3_assets::overlay::read(dir.join("resources/vehicle").join(name)).unwrap();
@@ -659,9 +676,9 @@ mod tests {
         body.chrome[1] = Some(255);
         let rows = |p: &mut flash::Player, body: &Body, menu, nested| {
             let (slot, key) = open_list(menu, nested).unwrap();
-            shop.mark(p, key, slot, Catalog::fitted(body, &cfg, slot));
-            let Value::Object(o) = p.get_global(&format!("{key}Status")) else { panic!("{key}") };
-            (1..=p.get(o, "length").int()).filter(|r| entry(p, &format!("{key}Status"), *r) == "4").map(|r| entry(p, &format!("{key}Names"), r)).collect::<Vec<_>>()
+            let Value::Object(o) = p.get_global(&format!("{key}Names")) else { panic!("{key}") };
+            let Some(fitted) = Catalog::fitted(body, &cfg, slot) else { return Vec::new() };
+            (1..=p.get(o, "length").int()).map(|r| entry(p, &format!("{key}Names"), r)).filter(|n| shop.index(slot, n) == Some(fitted)).collect::<Vec<_>>()
         };
         assert_eq!(rows(&mut p, &body, 4, 0), ["red"]);
         assert_eq!(rows(&mut p, &body, 5, 0), ["custom"]);

@@ -629,7 +629,10 @@ impl World {
 
 /// One visual wheel: the instance indices it moves (tyre + rim) and its rest centre in car space.
 struct WheelVisual {
+    /// The still tyre, then the rim's looks.
     parts: Vec<usize>,
+    /// The tyre in its spin-blur textures (`Instance::rim_look` 2 and 3).
+    tyre_looks: Vec<usize>,
     /// The brake caliper instances (`brake.ppf`): steered with the wheel but not spun.
     brakes: Vec<usize>,
     /// The rim's spinner insert instances (`rim.ppf#N@spinner`: the rim sub-meshes on matrix 1, drawn with the parts
@@ -785,6 +788,10 @@ pub struct Car {
     pub zones: Option<crate::carsim::damage::DamageState>,
     /// The vinyl texture the damaged zones are copied into (FUN_002C8858), when the car has a vinyl.
     pub vinyl: Option<crate::carsim::damage::VinylTexture>,
+    /// Its paint map (`__metalflake__`), redrawn for every view (`Game::queue_paint`).
+    pub paint: Option<mc3_assets::paint::CarPaint>,
+    /// The glass's two looks (FUN_002FC880).
+    pub windows: Option<crate::carsim::damage::Windows>,
     /// The nitro (car +0x180, `vehZone`).
     pub nitro: Option<crate::carsim::nitro::Nitro>,
     /// The slipstream turbo (car +0x184): built for opponents (0x4166C4) and for the player except in frenzy and
@@ -1102,6 +1109,10 @@ impl Car {
         for (i, inst) in scene.instances.iter().enumerate() {
             let (lo, hi) = bounds(i);
             if is_tyre(&inst.name) {
+                // The spin-blur looks sit on the still tyre.
+                if inst.rim_look != 0 {
+                    continue;
+                }
                 tyres.push((i, (lo + hi) * 0.5, (hi.y - lo.y) * 0.5));
             } else if !is_rim(&inst.name) && !is_brake(&inst.name) && !crate::exhaust_tips::is_tip(&inst.name) {
                 body_lo = body_lo.min(lo);
@@ -1115,9 +1126,16 @@ impl Car {
 
         // Rims belong to the nearest tyre.
         // The game's cars face -Z (like a right-handed camera): front wheels have z < 0.
-        let mut wheels: Vec<WheelVisual> = tyres.iter().map(|&(i, c, _)| WheelVisual { parts: vec![i], brakes: Vec::new(), spinners: Vec::new(), centre: c, front: c.z < 0.0 }).collect();
-        // Calipers belong to the nearest tyre too.
+        let mut wheels: Vec<WheelVisual> = tyres.iter().map(|&(i, c, _)| WheelVisual { parts: vec![i], tyre_looks: Vec::new(), brakes: Vec::new(), spinners: Vec::new(), centre: c, front: c.z < 0.0 }).collect();
+        // Calipers and the tyre's spin-blur looks belong to the nearest tyre too.
         for (i, inst) in scene.instances.iter().enumerate() {
+            if is_tyre(&inst.name) && inst.rim_look != 0 {
+                let (lo, hi) = bounds(i);
+                let c = (lo + hi) * 0.5;
+                if let Some(w) = wheels.iter_mut().min_by(|a, b| a.centre.distance(c).total_cmp(&b.centre.distance(c))) {
+                    w.tyre_looks.push(i);
+                }
+            }
             if is_brake(&inst.name) {
                 let (lo, hi) = bounds(i);
                 let c = (lo + hi) * 0.5;
@@ -1252,6 +1270,8 @@ impl Car {
                 shake: None,
                 zones: None,
                 vinyl: None,
+                paint: None,
+                windows: None,
                 sim: Some(sim),
                 sim_visual,
             });
@@ -1341,6 +1361,8 @@ impl Car {
             rider_input: Default::default(),
             zones: None,
             vinyl: None,
+            paint: None,
+            windows: None,
             nitro: None,
             slipstream: None,
             show_brakes: false,
@@ -1803,6 +1825,9 @@ impl Car {
         if let (Some(zones), Some(vinyl)) = (&mut self.zones, &mut self.vinyl) {
             zones.draw_vinyl(vinyl);
         }
+        if let Some(zones) = &mut self.zones {
+            zones.apply_windows();
+        }
         if self.sim.is_some() {
             self.update_sim(world, controls);
             return;
@@ -2047,6 +2072,9 @@ impl Car {
             for (k, &part) in w.parts.iter().enumerate() {
                 self.rest[part] = about(if k == 0 { tyre } else { rim }) * self.rest[part];
             }
+            for &part in &w.tyre_looks {
+                self.rest[part] = about(tyre) * self.rest[part];
+            }
             for &part in &w.spinners {
                 self.rest[part] = about(rim) * self.rest[part];
             }
@@ -2198,7 +2226,7 @@ impl Car {
             }) else {
                 continue;
             };
-            for &i in w.parts.iter().chain(&w.brakes).chain(&w.spinners) {
+            for &i in w.parts.iter().chain(&w.tyre_looks).chain(&w.brakes).chain(&w.spinners) {
                 if let Some(t) = transforms.get_mut(i) {
                     *t = Mat4::ZERO;
                 }
@@ -2265,6 +2293,15 @@ impl Car {
             for &i in w.parts[1..].iter().chain(&w.spinners) {
                 if self.rim_looks[i] != look {
                     transforms[i] = Mat4::ZERO;
+                }
+            }
+            // The tyre always draws level 0 and only blurs with the spin (FUN_003BF000, the rims' thresholds).
+            if !w.tyre_looks.is_empty() {
+                let look = if look == 1 { 0 } else { look };
+                for &i in w.tyre_looks.iter().chain([&tyre]) {
+                    if self.rim_looks[i] != look {
+                        transforms[i] = Mat4::ZERO;
+                    }
                 }
             }
             // The bikes' discs always ask for level 0, so only the spin picks their image.
@@ -2338,7 +2375,7 @@ impl Car {
                 let posed = crate::wheel_pose::pose(&input, &params);
                 let rest = crate::wheel_pose::rest(visual.centre, w.front, input.left, &params);
                 let local = posed.wheel * rest.wheel.inverse();
-                for &part in &visual.parts {
+                for &part in visual.parts.iter().chain(&visual.tyre_looks) {
                     out[part] = chassis * local * self.rest[part];
                 }
                 // The spinner insert: the parts draw's second matrix, the axle turned by the spinner's angle.
@@ -2366,7 +2403,7 @@ impl Car {
                 * Mat4::from_rotation_y(if visual.front { self.steer_angle } else { 0.0 })
                 * Mat4::from_rotation_x(wheel.rotation)
                 * Mat4::from_translation(-visual.centre);
-            for &part in &visual.parts {
+            for &part in visual.parts.iter().chain(&visual.tyre_looks) {
                 out[part] = chassis * local * self.rest[part];
             }
             for &part in &visual.brakes {

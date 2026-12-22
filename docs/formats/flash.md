@@ -329,7 +329,8 @@ covers the screens traced so far, and the remaining screens are the checklist's 
 
 ### Showroom number formatting
 
-FUN_00211720 uses FUN_0020E800 for StringExtract (0x15 / 0x35). Tag 4 promotes
+The game's `%.Nf` cuts a number to its digits instead of rounding it (`flash::fixed`, 2026-12-22): 20.79 with one digit
+is 20.7. FUN_00211720 uses FUN_0020E800 for StringExtract (0x15 / 0x35). Tag 4 promotes
 the single to double via FUN_00550CA8 and formats through FUN_00432778 with
 `%0.f` at 0x63FA36 for integral values or `%f` at 0x63FA3B otherwise.
 In the supplied Buy Vehicles state, Scion tC ValueBarThree at 0x1C47064 is
