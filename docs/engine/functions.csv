@@ -25,7 +25,7 @@ address,status,purpose,where
 001A3140,unused,Empty function,"empty body, called by 1a23a8"
 001A3148,ported,World update without player input after a race,"main.rs App flow, state 5"
 001A3AA0,network,Tells whether an online session slot exists,always -1 offline; M-04
-001A3D50,open,Runs 60 settling physics steps on cars at session start,GU-198
+001A3D50,ported,Runs 60 settling physics steps on cars at session start,mc3/src/main.rs settle_cars
 001A3E98,replaced,allocate 128 KB load buffer,std::fs / Vec
 001A3ED8,replaced,Replay record/playback buffer set-up and chunk memory,replay.rs Recorder
 001A3F98,unused,construct and register colour filter fade tune,"no reader of its loaded values found (load and free only: 1a5700, 1a5918, 1be4c8)"
@@ -3006,7 +3006,7 @@ address,status,purpose,where
 002B5F10,replaced,"Texture dictionary objects, lookup and release","ModelLoader.cs, mc3-assets"
 002B5FB0,replaced,textune file: clamp and bias overrides by texture name,dev asset text parser
 002B6408,replaced,textune file: clamp and bias overrides by texture name,dev asset text parser
-002B64D0,gap,"Set texture detail bias: -3.5 one player, +0.5 split-screen",GU-194
+002B64D0,ported,"Set texture detail bias: -3.5 one player, +0.5 split-screen","mc3-render ps2_lod_offset (tex.md Detail bias)"
 002B6560,ported,Same body as FUN_00308F98,FUN_00308F98
 002B6588,ported,Same body as FUN_00308F98,FUN_00308F98
 002B65B0,replaced,Texture dictionary and texture class plumbing,"mc3-assets textures, ModelLoader.cs"
@@ -3328,7 +3328,7 @@ address,status,purpose,where
 002DCE98,helper,Accessor,its callers
 002DCEA0,ported,get the car's rigid body,vehicle.rs chassis
 002DCEA8,ported,one-time car set-up after tune binding,carsim car.rs CarSim::new
-002DCF20,open,Eases the centre-of-mass height toward 0.001,GU-198
+002DCF20,ported,Eases the centre-of-mass height toward 0.001 on every contact,mc3/src/carsim/car.rs ease_com_height
 002DDBB8,ported,wheel ground probe slot,carsim car.rs probe
 002DFE50,ported,get the owner's car tune,carsim tune.rs
 002DFF58,replaced,Car tune object: free and relocate,VehiclePhysics.cs
@@ -3671,7 +3671,7 @@ address,status,purpose,where
 00317478,unused,"No call, pointer or table reaches it",
 003180C8,ported,close screen over the race editor pause,"pause.rs, main.rs"
 0031A2E0,network,Whether the hosted session has a matching user race,"pause list 358BF0/35A9C0, session host only"
-0031A308,open,Whether the city has a user race of this type,GU-198
+0031A308,ported,Whether the city has a user race of this type,mc3/src/frontend.rs has_user_type
 0031AD18,replaced,destroy race editor,main.rs editor exit
 0031AEB8,replaced,race editor destructor body,main.rs editor exit
 0031AFB0,replaced,Small object destructor,drop

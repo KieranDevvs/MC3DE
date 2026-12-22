@@ -132,4 +132,31 @@ mod tests {
         assert_eq!(a.lean, if 0.0 < z.lean_torque { lean + (z.lean_torque - lean) * 0.5 } else { lean });
         assert_eq!(sim.cog, Vec3::new(x, z.center_of_mass[1], z.center_of_mass[2]));
     }
+
+    #[test]
+    fn a_contact_lowers_the_centre_of_mass_and_the_frame_brings_it_back() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/engine/audio/vehicles/vp_350z_04.physics.json");
+        let Ok(p) = super::super::tune::CarPhysics::load(&path) else { return };
+        let mut sim = CarSim::new(p.stock.clone(), &[(true, Vec3::new(-0.8, 0.3, -1.3)), (false, Vec3::new(0.8, 0.3, 1.3))]);
+        let y = sim.tune.center_of_mass[1];
+        // FUN_002DCF20: 5·y a second down, to 0.001 and no further.
+        sim.ease_com_height(0.001, 5.0);
+        assert!((sim.cog.y - y * (1.0 - 5.0 / 60.0)).abs() < 1e-6);
+        for _ in 0..20 {
+            sim.ease_com_height(0.001, 5.0);
+        }
+        assert_eq!(sim.cog.y, 0.001);
+        // FUN_002DF0C8: 2·y a second back, so half a second.
+        for _ in 0..28 {
+            sim.wrapper_kinematics(true, 1.0, Vec3::ZERO);
+        }
+        assert!(sim.cog.y < y);
+        for _ in 0..4 {
+            sim.wrapper_kinematics(true, 1.0, Vec3::ZERO);
+        }
+        assert_eq!(sim.cog.y, y);
+        sim.ease_com_height(0.001, 5.0);
+        sim.car_reset();
+        assert_eq!(sim.cog.y, y);
+    }
 }

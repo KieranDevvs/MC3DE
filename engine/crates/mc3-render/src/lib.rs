@@ -103,6 +103,12 @@ pub fn sky_base_scale(weather: u32, flash: f32) -> f32 {
 /// environment map (0x56354C) pass (1, 1, 1, 1).
 const SKY_ALPHA: f32 = 64.0 / 128.0;
 
+/// −K of the city's textures under the PS2 look: their TEX1's −4 and the detail bias DAT_0070FBE4 the bind FUN_002B8718
+/// adds, −3.5 with one local player and 0.5 in split screen (FUN_00257660, GU-194; TEX1 K −7.5 read live).
+fn ps2_lod_offset(single: bool) -> f32 {
+    4.0 - if single { -3.5 } else { 0.5 }
+}
+
 impl Frame {
     pub fn new(view_proj: Mat4, sky_view_proj: Mat4, camera_pos: glam::Vec3) -> Frame {
         Frame { view_proj, sky_view_proj, camera_pos, fog_color: [0.0; 3], fog_start: 0.0, fog_end: 1.0, fog_max: 0.0, clear_color: [0.02, 0.03, 0.06], color_filter: [0.0; 4], time: 0.0, car_rig: None, car_dent: [[0.0; 16]; DENT_TABLES], overlay_view_proj: None, overlay_rig: None, env_map: None, fb_glow: None, sun: None, sense_of_speed: None, sky_base: 1.0, fov: 65.0, picture: 1.0 }
@@ -3646,7 +3652,7 @@ impl Renderer {
             color_filter: frame.color_filter,
             // z: 1 when this view drew the environment map (the `__envmap__` passes are drawn).
             // w: the view, which picks the props' fade (`set_view_fades`).
-            time: [frame.time, self.ps2_mips as u32 as f32, frame.env_map.is_some() as u32 as f32, view.min(FADE_VIEWS - 1) as f32],
+            time: [frame.time, if self.ps2_mips { ps2_lod_offset(single) } else { 0.0 }, frame.env_map.is_some() as u32 as f32, view.min(FADE_VIEWS - 1) as f32],
             // zw: the view's size in pixels (the AA1 edge draw's screen distances, `vs_aa1_edge`).
             view: {
                 let [w, h] = viewport.map_or([targets.size.0 as f32, targets.size.1 as f32], |v| [v[2], v[3]]);
@@ -5349,6 +5355,14 @@ mod draw_level_tests {
         // A normal facing right moves the sample left by 0.5 · 0.045.
         let st = super::distort_copy_st([0.0, 0.0], [1.0, 0.0], -0.045);
         assert!((st[0] - (0.5 - 0.0225)).abs() < 1e-6 && st[1] == 0.5);
+    }
+
+    /// GU-194: TEX1 K −7.5 with one player (scratchpad 0x70000210 of a PCSX2 save: 0xFFFFFF88_00000120), so the second
+    /// level starts 181 m away; −3.5 in split screen, from 11.3 m.
+    #[test]
+    fn the_detail_bias_keeps_textures_sharp_for_one_player() {
+        assert_eq!((super::ps2_lod_offset(true), super::ps2_lod_offset(false)), (7.5, 3.5));
+        assert_eq!((0xFFFFFF88_00000120u64 as i64 >> 32) as f32 / 16.0, -super::ps2_lod_offset(true));
     }
 
     #[test]

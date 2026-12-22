@@ -354,14 +354,15 @@ impl CarSim {
     /// scale. `arcade_blocks`: the arcade controller is absent or busy (V+0x12 lean or V+0x10 nonzero).
     /// `up_y` is owner +0x18 +0x20: the phInst matrix (+0x10, rows of 12 bytes; FUN_004DB030 copies it) row 1 y,
     /// i.e. the body's up vector y. Returns the bound material's (friction, elasticity) for this frame (written to
-    /// owner +0x4C → +0x10 by FUN_003A3240 / FUN_003A3248). Not ported: the CoM y/z ramp (a no-op unless something
-    /// moves them), the burnout engine floor. `pos`: the phInst's position (owner +0x18 → +0x34), for the take-off
+    /// owner +0x4C → +0x10 by FUN_003A3240 / FUN_003A3248). Not ported: the burnout engine floor. `pos`: the phInst's position (owner +0x18 → +0x34), for the take-off
     /// point and the jump statistics' distance.
     pub fn wrapper_kinematics(&mut self, arcade_blocks: bool, up_y: f32, pos: Vec3) -> (f32, f32) {
         // Bound material: blended from the tune's toward (1, 0.25) as the car tips over; elasticity is WD4 while
         // airborne for over 0.25 s (vtable +0x38 = the airtime before this frame's update) or the aero scale is > 1.
         let (friction, elasticity) =
             bound_material(self.tune.bound_friction, self.tune.bound_elasticity, self.tune.wd4, self.airtime, self.aero_scale, up_y);
+        // 0x2DF1D0..0x2DF25C: the centre of mass's height back towards the tune's.
+        self.ease_com_height(self.tune.center_of_mass[1], 2.0);
         // Airtime: counts while no wheel touches (+0x171 from the last tyre step, FUN_0025F918).
         let n = self.wheels.iter().filter(|w| w.on_ground).count();
         if n == 0 {
@@ -735,6 +736,15 @@ impl CarSim {
         });
     }
 
+    /// The centre of mass's height eased towards `target` by `rate` · y per second (y the tune's CenterOfMass y),
+    /// FUN_002DDB98 only: the frame's return to the tune's (FUN_002DF0C8, 2), the handbrake's (FUN_002DDBD8, 5) and a
+    /// contact's drop to 0.001 (FUN_002DCF20, 5).
+    pub fn ease_com_height(&mut self, target: f32, rate: f32) {
+        let step = self.tune.center_of_mass[1] * rate * DT;
+        let y = self.cog.y;
+        self.cog.y = if y < target { (y + step).min(target) } else if target < y { (y - step).max(target) } else { y };
+    }
+
     /// FUN_002DDB98 then each wheel's vt+0x0C (FUN_00267B90: the static load FUN_00267C90 from the new centre of mass and
     /// FUN_00267D60): the burnout's centre-of-mass moves (FUN_002DDBD8).
     pub fn set_com_and_loads(&mut self, com: Vec3) {
@@ -822,7 +832,7 @@ impl CarSim {
         self.takeoff = Vec3::ZERO;
         // +0x158, the time parked.
         self.idle_time = 0.0;
-        self.cog -= Vec3::X * self.com_lean_shift;
+        self.cog = Vec3::from(self.tune.center_of_mass);
         self.com_lean_shift = 0.0;
         self.aero_scale = 1.0;
     }

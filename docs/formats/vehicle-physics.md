@@ -513,6 +513,11 @@ FUN_002DD2B8(car, matrix): callers 0x2DD6F8, 0x3DE828 and FUN_003FC5B0 (the race
 4. Zero the velocity and angular velocity (FUN_0057C108 / FUN_0057C1D8 with the zero vector 0x6BBC20).
 5. If the gear is above neutral, select first gear (2).
 
+**Settling at the session's start** (FUN_001A3D50, from the session reset FUN_001A3AA8 at every start, restart and
+replay): 60 world steps with the cars' updates run without input before the first frame, so every car stands on its springs when
+the picture comes up. Measured in the port (2026-12-22): without it the 350Z rose 0.02 m and a Ducati bounced between
+0.01 and 0.07 m in the first quarter second; with it both stand still. `main.rs settle_cars`.
+
 ## Axle (FUN_0026C190, vtable 0x6254F8; AxleFront car +0xF0 = whl0+whl1, AxleBack +0xF4 = whl2+whl3)
 
 Data (FUN_0026C4E0): TorqueCoef +0x00, DampCoef +0x04 (defaults FUN_0026C488: 2.5, 0.25). The tune constructors
@@ -746,7 +751,14 @@ FUN_002DCEA0(car) = car +4 (the owner).
   Owner +0x18 is the phInst: its matrix is at +0x10 (rows of 12 bytes, copied there by the collider's FUN_004DB030),
   so +0x20 is the up row's y, i.e. how upright the car is. The values go to the bound material owner +0x4C → +0x10
   (FUN_003A3240 friction, FUN_003A3248 elasticity). `carsim::car::bound_material`.
-- CoM y/z (car +0x60/+0x64) ramp toward the tune's at 2·target per second (FUN_002DDB98).
+- The centre of mass's height (car +0x60) ramps toward the tune's CenterOfMass y at 2·y per second (FUN_002DDB98; x and
+  z are written back as they are). What lowers it is **every contact**: the owner's contact callback FUN_002C5308 calls the
+  car's vt+0x24 (FUN_002DCF20, call at 0x2C53AC) once per instance touched, which moves the height toward 0.001 at 5·y per second.
+  A car that scrapes along a wall so has its weight at ground level within 0.3 s and does not tip over; clear of it, it
+  is back in half a second. The car reset FUN_002DC140 restores the tune's.
+  Read live (2026-12-22, PCSX2 over PINE, San Diego cruise, the player's car, y = 0.2063, the game's step 0.04 s): the height
+  moves by +0.0165 (2·y·dt) and −0.0413 (5·y·dt) a frame, and was below y for 42 % of 30 s of careless driving.
+  `CarSim::ease_com_height`, `Car::owner_contacts`.
 - **Airtime car +0x154:** while no wheel is in contact (FUN_0025F918) and no hitch is attached it grows by dt. On
   touching down with airtime > 0: for the player (owner +0x5E clear) above 0.5 s the statistics `gsAT` (mode 2, the
   airtime), `gsJT` (mode 0, the airtime), `gmJD` (mode 2, the x-z distance from the take-off point +0x170..+0x178

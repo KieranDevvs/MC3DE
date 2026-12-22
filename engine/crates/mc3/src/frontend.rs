@@ -721,6 +721,10 @@ pub trait ArcadeWorld {
     fn user_race(&self, _city: usize, _slot: usize) -> Option<(i32, bool)> {
         None
     }
+    /// FUN_0031A308: one of the city's 15 records has 2 to 32 checkpoints and this type.
+    fn has_user_type(&self, _city: usize, _race_type: i32) -> bool {
+        false
+    }
 }
 
 /// FUN_0033D6F8's user-race walk (set-up +0x48) from `start` on the city's page: a city below 4 whose record
@@ -831,8 +835,27 @@ impl ArcadeSetup {
         self.race = walk_races(races, next, self.race_type, dir, self.one_lap, |r| w.available(self.city, r)).0;
     }
 
+    /// FUN_00345090, back in the front end from a race: a session of a user race (`slot`, type `ty`) keeps it in the
+    /// set-up while the city has a user race of that type (FUN_0031A308); otherwise, or in a locked city (San Diego
+    /// then), the set-up goes to the city's first cruise (type 0, FUN_004B7A98).
+    pub fn return_from_user_race(&mut self, w: &impl ArcadeWorld, slot: usize, ty: i32) {
+        let unlocked = w.city_unlocked(self.city);
+        if unlocked && w.has_user_type(self.city, ty) {
+            self.user = Some(slot);
+            self.race_type = ty;
+            return;
+        }
+        if !unlocked {
+            self.city = 0;
+        }
+        self.user = None;
+        self.race_type = 0;
+        self.race = w.races(self.city).iter().position(|r| r.0 == 0).unwrap_or(0);
+    }
+
     /// MenuArcade's activation checks (FUN_0033CB00): a type FUN_0033D9A0 refuses steps forward, a locked city
-    /// steps forward, an unavailable race steps forward.
+    /// steps forward, an unavailable race steps forward. A user race is picked again from its slot (FUN_0031A370), and
+    /// one that is no longer raceable (FUN_0031AB48) steps the type forward.
     pub fn validate(&mut self, w: &impl ArcadeWorld) {
         if !arcade_type_allowed(self.race_type, 0) {
             self.step_type(w, 1);
@@ -840,7 +863,12 @@ impl ArcadeSetup {
         if !w.city_unlocked(self.city) {
             self.step_city(w, 1);
         }
-        if !w.available(self.city, self.race) {
+        if let Some(slot) = self.user {
+            match w.user_race(self.city, slot) {
+                Some((ty, true)) => self.race_type = ty,
+                _ => self.step_type(w, 1),
+            }
+        } else if !w.available(self.city, self.race) {
             self.step_race(w, 1);
         }
     }
@@ -1950,6 +1978,29 @@ mod tests {
                 _ => (7, false),
             })
         }
+        fn has_user_type(&self, city: usize, ty: i32) -> bool {
+            city == 0 && (ty == 4 || ty == 7)
+        }
+    }
+
+    #[test]
+    fn a_user_race_survives_the_return_while_one_of_its_type_is_left() {
+        let w = Users(World(vec![vec![(7, 1), (0, 1)], vec![(7, 1), (0, 1)], vec![], vec![]], vec![true, true, false, true]));
+        let at = |city, slot, ty| {
+            let mut s = ArcadeSetup { city, race_type: 7, race: 0, one_lap: true, players: 1, user: None };
+            s.return_from_user_race(&w, slot, ty);
+            let before = (s.city, s.user, s.race_type, s.race);
+            s.validate(&w);
+            (before, s.user)
+        };
+        assert_eq!(at(0, 3, 4), ((0, Some(3), 4, 0), Some(3)));
+        // Its own slot is empty now, another of the type is left: kept by the return, stepped on by MenuArcade.
+        assert_eq!(at(0, 5, 4), ((0, Some(5), 4, 0), None));
+        // None of the type left: the city's first cruise.
+        assert_eq!(at(0, 3, 20), ((0, None, 0, 1), None));
+        assert_eq!(at(1, 3, 4), ((1, None, 0, 1), None));
+        // A locked city: San Diego's.
+        assert_eq!(at(2, 3, 4), ((0, None, 0, 1), None));
     }
 
     #[test]

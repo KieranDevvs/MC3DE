@@ -13,7 +13,7 @@ struct Camera {
     fog_color: vec4<f32>,        // w = the sky hat's constant alpha (FUN_0025C1E8's colour: main view 0.5, mirrored 1)
     fog: vec4<f32>,              // start, end, max amount, enabled (0/1)
     color_filter: vec4<f32>,     // mcColorFilter RGB 0..1, alpha = GS As/128 (0 = off)
-    time: vec4<f32>,             // x = game clock in seconds (DAT_0070E524), y = the PS2 look's mips, z = the view drew
+    time: vec4<f32>,             // x = game clock in seconds (DAT_0070E524), y = −K of the PS2 look's mips (0: off), z = the view drew
                                  // the environment map (in the map's own pass: z = backdrop scroll, w = intensity)
     view: vec4<f32>,             // x = the rider reflection scale's field-of-view factor (rider::fov_factor),
                                  // y = 1 when the HUD arrow's full ambient lights the parked car (GU-182),
@@ -942,13 +942,16 @@ fn fs_city_blend_fail(in: VertexOut) -> @location(0) vec4<f32> {
     return fogged(in, c);
 }
 
-// The PS2 look (camera.time.y = 1): the GS picks the level from Q, not from screen derivatives: every texture's TEX1
-// is LCM 0, L 0, K −4 (tex.md), so LOD = log2(1 / Q) + K = log2(w) − 4 with Q = 1 / clip w (vu1.md; the texture
-// matrix does not enter it), and the nearest-mip filter MMIN 4 takes round(LOD) clamped to [0, MXL] (MXL = the
+// The PS2 look (camera.time.y > 0): the GS picks the level from Q, not from screen derivatives: every texture's TEX1
+// is LCM 0, L 0, K −4 (tex.md) and its bind FUN_002B8718 adds the detail bias (GU-194; time.y = −K with it), so LOD =
+// log2(1 / Q) + K = log2(w) − time.y with Q = 1 / clip w (vu1.md; the texture matrix does not enter it). The vehicle
+// classes that send their textures' registers themselves (carpaint, car_window, carbon fibre, the tyre and the lights)
+// have the plain −4. The nearest-mip filter MMIN 4 takes round(LOD) clamped to [0, MXL] (MXL = the
 // stored levels − 1; PCSX2's GSDrawScanline: + 0.5, truncate). Otherwise the GPU's own level.
 fn gs_sample(t: texture_2d<f32>, uv: vec2<f32>, depth: f32) -> vec4<f32> {
-    let level = clamp(floor(log2(max(depth, 1e-6)) - 4.0 + 0.5), 0.0, f32(textureNumLevels(t) - 1u));
-    return select(textureSample(t, tex_sampler, uv), textureSampleLevel(t, tex_sampler, uv, level), camera.time.y > 0.5);
+    let own = material.kind == 5u || (material.flags & 0x02003000u) != 0u || (material.flags & 0x48000000u) == 0x40000000u;
+    let level = clamp(floor(log2(max(depth, 1e-6)) - select(camera.time.y, 4.0, own) + 0.5), 0.0, f32(textureNumLevels(t) - 1u));
+    return select(textureSample(t, tex_sampler, uv), textureSampleLevel(t, tex_sampler, uv, level), camera.time.y > 0.0);
 }
 
 // CLAMP_1 = 5 (clamp u and v) for a texture bound through the repeating sampler: `__metalflake__`, the 256 × 256 render

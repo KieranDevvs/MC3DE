@@ -1696,9 +1696,7 @@ impl Car {
         {
             let ty = sim.tune.center_of_mass[1];
             let target = ty + (sim.tune.wbc * ty - ty) * sim.inputs.handbrake;
-            let step = ty * 5.0 * crate::carsim::wheel::DT;
-            let y = sim.cog.y;
-            sim.cog.y = if y < target { (y + step).min(target) } else if target < y { (y - step).max(target) } else { y };
+            sim.ease_com_height(target, 5.0);
         }
         let Some(sim) = self.sim.as_mut() else { return };
         let body = &world.physics.bodies[chassis];
@@ -3432,10 +3430,17 @@ impl Car {
         self.rider.as_ref()?.ragdoll.as_ref()?.matrix(world)
     }
 
-    /// The owner's contact callback FUN_002C5308's rider call: while the car has no mode (car vt+0x34), each touching
+    /// The owner's contact callback FUN_002C5308, once per touching pair: the car's vt+0x24 (FUN_002DCF20) lowers its
+    /// centre of mass, so a car that scrapes along does not tip over; then the rider's call: while the car has no mode (car vt+0x34), each touching
     /// pair's summed impulse on this car goes to the rider's contact handler (vt+0x1C = FUN_002E9D98) with whether
     /// the other is a movable prop (its archetype's type flags & 2: 0x402 / 0x2, the port's [`GROUP_PROP`]).
-    pub fn rider_contacts(&mut self, world: &World) {
+    pub fn owner_contacts(&mut self, world: &World) {
+        if let (Some(sim), Some(body)) = (self.sim.as_mut(), world.physics.bodies.get(self.chassis)) {
+            // One callback per instance touched (the whole city is one).
+            for _ in crate::props::pair_impulses(world, body) {
+                sim.ease_com_height(0.001, 5.0);
+            }
+        }
         if !self.free() {
             return;
         }

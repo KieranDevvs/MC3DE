@@ -83,4 +83,16 @@ Texture objects keep their TEX1 at +0x88 (low word) / +0x8C (high word). Every p
 city pack, `decal.pck`, the car packs) has the same values: LCM 0, MXL = levels − 1, MMAG 1 (bilinear), MMIN 4
 (bilinear within the nearest mip level), L 0, K = 0xFC0 (−4.0 in the 1/16 fixed point). FUN_002B7448 builds the
 same for run-time textures, MMIN 5 (trilinear) when DAT_00615FE0 is set. With LCM 0 the GS picks the level from
-the distance: LOD = log2(1/Q) + K. The engine's PS2 look (R-23) samples bilinear / nearest mip at the GS's level (round(log2(clip w) − 4), clamped to MXL; PCSX2's GSDrawScanline rounds +0.5) over the stored levels (city textures carry them in the glTF as `extras.mc3.mips`, F-05).
+the distance: LOD = log2(1/Q) + K.
+
+**Detail bias** (GU-194, traced 2026-12-22). The city texture class's bind FUN_002B8718 adds DAT_0070FBE4 · 16 to K. The
+city update FUN_00257660 sets that to −3.5 with one local player and 0.5 with more (through FUN_002B64D0, which also keeps
+2^bias for the streamer's level choice FUN_002B6508). A PCSX2 save of a one-player race holds −3.5 and the bound TEX1
+0xFFFFFF88_00000120: **K = −7.5**, so the second level starts 181 m away; in split screen K = −3.5, from 11 m. The vehicle
+classes that upload their textures' registers themselves (`carpaint`, `car_window`, `carbon_fiber`, `tire` and the head,
+brake, tail and reverse lights: vu1.md) send the stored −4.
+
+The engine's PS2 look (R-23) samples bilinear / nearest mip at that level (round(log2(clip w) + K), clamped to MXL; PCSX2's
+GSDrawScanline rounds +0.5) over the stored levels (city textures carry them in the glTF as `extras.mc3.mips`, F-05). The
+other lights' classes (third brake light, cop lights) share its material kind and take the −4 as well. The enhanced look
+keeps the GPU's own level choice.

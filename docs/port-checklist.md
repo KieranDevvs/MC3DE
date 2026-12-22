@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 443 / 453 items checked (98%)**
+**Progress: 444 / 453 items checked (98%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -3152,8 +3152,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       lights the road ahead, as PCSX2 shows with its flag on and off. Glow.md "Headlight cone". Tests in `headlight_cone.rs`,
       `headlight.rs` and `Every_car_has_the_same_headlight_cone`; the mask's shape, steps and strength compared with the
       PS2's GS memory. The cars must be exported again (`mc3de setup`); older exports draw no cone.
-- [ ] GU-194 Texture detail bias (FUN_002B64D0): -3.5 with one player, +0.5 in split screen. The port has none; whether to
-      reproduce a PS2 sampling choice is undecided.
+- [x] GU-194 Texture detail bias (opened and closed 2026-12-22; FUN_002B64D0, FUN_002B8718): −3.5 with one player, 0.5 in
+      split screen, added to every city-class texture's TEX1 K. The PS2 look (R-23) used the stored −4, so it went to
+      blurrier levels from 23 m; now K = −7.5 / −3.5 as a PCSX2 save's bound TEX1 shows, the vehicle classes with their own
+      register packets keeping −4. The enhanced look keeps the GPU's choice (PC-only). Tex.md "Detail bias". Test
+      `the_detail_bias_keeps_textures_sharp_for_one_player`.
 - [x] GU-195 Break parts and props (opened and closed 2026-12-22): impact and bounce sounds (FUN_0038B2E0, FUN_0038B510), a
       knocked prop's pitch by force (FUN_00388678), the oldest part beyond 200 m freed (FUN_00394190). City.md "Loose parts'
       sounds and range". Test `a_broken_part_clatters_three_times_and_is_freed_far_away`; not listened to in a run.
@@ -3168,9 +3171,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       ColorShift_reward also opening Pearlescent (FUN_00329128). Customisation.md "The Hud menu's preview". The texts,
       title and movie values were not seen on screen. Closed earlier by fa7151dc: the other paint type locks, the help
       texts and the plate Letters row.
-- [ ] GU-198 Unsettled functions: buoyancy (FUN_0030C6B8, FUN_0030C638, FUN_0030C668: a breakpoint on the first settles it),
-      FUN_002DCF20 (no caller found), FUN_0031A308 (a deleted user race on returning to the front end), FUN_001A3D50 (60
-      settling steps at session start).
+- [ ] GU-198 Unsettled functions. Settled 2026-12-22: FUN_002DCF20 lowers the centre of mass on every contact (caller
+      found and rule measured in PCSX2, vehicle-physics.md), FUN_001A3D50 settles the cars for 60 steps at session start,
+      FUN_0031A308 keeps or drops a user race on returning to the front end (frontend.md; unit tests only, not driven
+      through the menus). Left: buoyancy (FUN_0030C6B8, FUN_0030C638, FUN_0030C668), which is not on this branch: the
+      port is in the main checkout's uncommitted `carsim/buoyancy.rs`; closes when the two are joined.
 - [x] GU-122 Instant Replay interims (`replay.rs`, `Game::run_frame`, `App::start_replay` / `replay_update`, X-22;
       opened 2026-12-13, closed 2026-12-22: every point below is resolved, or PC-only and marked so): the recorder, the stream, the playback, its controls, menus and ends are ported
       (replay.md "Ported"), with these interim choices:
@@ -6093,7 +6098,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       MXL = levels − 1, as FUN_002B7448 builds for run-time textures (MMIN 5 there when DAT_00615FE0): bilinear
       within the nearest mip, so the PS2 look samples bilinear / nearest mip without anisotropy
       (`Renderer::use_ps2_filtering`). The GS's level choice is ported (2026-12-07): Q = 1 / clip w (vu1.md), so
-      with LCM 0, L 0, K −4 the LOD is log2(view depth) − 4, and the nearest-mip filter takes round(LOD) clamped to
+      with LCM 0, L 0, K −4 (and since GU-194 the detail bias) the LOD is log2(view depth) + K, and the nearest-mip filter takes round(LOD) clamped to
       [0, MXL] (the reference: PCSX2's GSDrawScanline adds 0.5 and truncates); scene.wgsl samples the base texture at
       that level under the PS2 look (`camera.time.y`, the clip w as a varying). The stored PS2 mips (2026-12-07: the city exports carry them, texture `extras.mc3.mips` → `TextureData::mips`, and
       the PS2 look uploads exactly those levels, TEX1 MXL = levels − 1, in place of the generated chain; Atlanta

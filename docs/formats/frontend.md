@@ -337,6 +337,11 @@ profile; the race editor's and garage's yes are not ported and close the box. `m
   type), failing back at the start. The race step FUN_0033DDE0 with +0x48 picks slot (DAT_00616465 + dir) mod 15 and
   walks from it. The items (FUN_0033ECC0) then read `GE_EXIT_TO_RE` for the type and `%s` of the working copy's
   name for the race (0x33EED8 / 0x33EF98). (`ArcadeSetup::user`, `walk_user_races`.)
+- Back in the front end from a race (FUN_00345198 → FUN_00345090): a set-up on a user race stays on it while its city
+  has a user race of the session's type (FUN_0031A308: one of the 15 records with 2 to 32 checkpoints and that type at
+  +0x15). Otherwise, or when the city is locked (San Diego then), it goes to the city's first race of type 0 (cruise,
+  FUN_004B7A98) with +0x48 cleared. MenuArcade's activation (FUN_0033CB00) then picks the slot DAT_00616465 again and
+  steps the type forward when FUN_0031AB48 refuses that record. (`ArcadeSetup::return_from_user_race`, `validate`.)
 - The walk (FUN_0033D6F8(set-up, dir, one lap)): from the named race, in steps of dir, the first race whose type is
   the set-up's, allowed (FUN_0033D9A0), a `cp_ordered` with laps == 1 as the flag, and available (FUN_004D43B0),
   naming it; coming back to the start it fails, except for a cruise (type 0), which succeeds there.

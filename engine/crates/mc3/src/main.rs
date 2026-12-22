@@ -457,6 +457,8 @@ struct Args {
     /// `--user-race FILE:N`: record N (0..74) of a race editor `file01` raced as the session's user race (+0x48;
     /// FUN_003D3A68, `userraces::to_race`), in its city, time and weather with its traffic and pedestrians.
     user_race: Option<userraces::UserRace>,
+    /// The slot on its city's page the arcade took `user_race` from (set-up +0x47).
+    user_slot: Option<usize>,
     /// `--last-man-out`: the set-up's Last Man Out (+0x46, MenuCustomRaceType's `RO_LastManOut`), copied to the
     /// session DAT_00619B10 +0x46 (`lastman`).
     last_man_out: bool,
@@ -738,6 +740,7 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
         race: None,
         laps: None,
         user_race: None,
+        user_slot: None,
         tuner: false,
         vehicle_select: false,
         pc_options: false,
@@ -2104,6 +2107,20 @@ fn mount_rim(scene: &mut Scene, dir: &std::path::Path, index: u8) -> Result<()> 
     scene.append(parts);
     log::info!("mounted rim {index} on {} wheels", matrices.len());
     Ok(())
+}
+
+/// 60 world steps (FUN_004F2630), each followed by the frame update of `cars` (FUN_002C3338) without input: the finishing
+/// grid's (FUN_003DD5F0) and the session's start (FUN_001A3D50).
+fn settle_cars(world: &mut World, mut cars: Vec<&mut Car>, props: [&mut Option<props::Props>; 2]) {
+    let mut sets: Vec<&mut props::Props> = props.into_iter().flatten().collect();
+    for _ in 0..60 {
+        world.physics.step_with_events(&props::ContactHooks::default(), &());
+        for car in &mut cars {
+            car.update(world, Controls::default(), PHYSICS_DT);
+        }
+        // Each world step's end re-lists the moved active props (vt+0x44 FUN_004E7218).
+        props::Props::settle(&mut sets, world);
+    }
 }
 
 /// A car's exhaust effect (FUN_002ECDE8 / FUN_002ED808): its outlets by its carcfg's rear bumper and side exhaust,
@@ -3482,6 +3499,12 @@ impl Game {
                 }
                 None => log::warn!("--cheat {code}: not a cheat"),
             }
+        }
+        // The session reset every start, restart and replay ends with (FUN_001A3AA8) settles every car on its wheels
+        // before the first frame (FUN_001A3D50). The garage places its car itself.
+        if let (false, Some(world)) = (args.garage, &mut game.world) {
+            let cars = game.car.iter_mut().chain(game.opponents.iter_mut().map(|o| &mut o.car)).collect();
+            settle_cars(world, cars, [&mut game.props, &mut game.race_props]);
         }
         Ok(game)
     }
@@ -7678,15 +7701,8 @@ impl Game {
         }
         // The settle: 60 times the world step, then each of those vehicles' frame update (FUN_002C3338), no input
         // written (the finish mode's brakes act through `finish_steer`).
-        for _ in 0..60 {
-            world.physics.step_with_events(&props::ContactHooks::default(), &());
-            for car in self.car.iter_mut().chain(self.opponents.iter_mut().filter(|o| !o.cop).map(|o| &mut o.car)).take(n) {
-                car.update(world, Controls::default(), PHYSICS_DT);
-            }
-            // Each world step's end re-lists the moved active props (vt+0x44 FUN_004E7218).
-            let mut sets: Vec<&mut props::Props> = [&mut self.props, &mut self.race_props].into_iter().flatten().collect();
-            props::Props::settle(&mut sets, world);
-        }
+        let cars = self.car.iter_mut().chain(self.opponents.iter_mut().filter(|o| !o.cop).map(|o| &mut o.car)).take(n).collect();
+        settle_cars(world, cars, [&mut self.props, &mut self.race_props]);
         self.prev_pose = None;
         self.accumulator = 0.0;
         // The player's reset vt+0x24 is FUN_00513758: the trip meter flushed (FUN_00514358), the crumb (+0xA0..+0xB0)
@@ -10358,7 +10374,7 @@ impl Game {
                     o.car.collide(world, v, &racers, o.local.is_some(), shot(k + 1));
                 }
                 // The owner's contact callback FUN_002C5308 → the rider's (vt+0x1C).
-                o.car.rider_contacts(world);
+                o.car.owner_contacts(world);
                 self.sparks.scatter_all(&mut sound::GameRand::shared(), &std::mem::take(&mut o.car.sparks), 1.0 / 60.0);
             }
             car.collide(world, v_before, &racers, true, shot(0));
@@ -10378,7 +10394,7 @@ impl Game {
             }
             // The blasts' frame update (FUN_002BF8F0 from the game loop, 0x1A38F4).
             self.explosions.update_blasts(PHYSICS_DT);
-            car.rider_contacts(world);
+            car.owner_contacts(world);
             // Tag: the it car's contact callback (FUN_002D2CC8 at 0x2D3D7C → FUN_002DBAC0 → race vt+0xAC FUN_003CF440 →
             // FUN_003CF538) hands "it" to the racer it touches, then FUN_003CED40's splash.
             if let Some(t) = &mut self.tag
@@ -16168,6 +16184,9 @@ impl frontend::ArcadeWorld for ArcadeLists {
         let n = city * 15 + slot;
         Some((self.users.0.get(n)?.race_type as i32, self.users_raceable[n]))
     }
+    fn has_user_type(&self, city: usize, race_type: i32) -> bool {
+        self.users.0.iter().skip(city * 15).take(15).any(|r| (2..=32).contains(&r.checkpoints.len()) && r.race_type as i32 == race_type)
+    }
 }
 
 impl Arcade {
@@ -16209,6 +16228,9 @@ impl Arcade {
         let (city, race) = from_race.unwrap_or((scene_city, 0));
         let (race_type, laps) = world.pairs[city].get(race).copied().unwrap_or((0, 1));
         let mut setup = frontend::ArcadeSetup { city, race_type, race, one_lap: laps == 1, players: 1, user: None };
+        if let (Some(u), None, Some(slot)) = (&args.user_race, &args.race, args.user_slot) {
+            setup.return_from_user_race(&world, slot, u.race_type as i32);
+        }
         setup.validate(&world);
         let title = game.strings.get("CM_Arcade").to_string();
         let mut screen = Paused::front_end_screen(&tune, args.settings.lang(), "menuarcade.ui", "bg_arcade", Vec::new(), 1, Some(&title));
@@ -16998,6 +17020,7 @@ impl App {
         self.args.scene = variant_scene(&self.args.scene, name, time, weather);
         log::info!("race editor: `{}` loads the editor in {name} ({})", working.name, self.args.scene);
         self.args.user_race = Some(working);
+        self.args.user_slot = None;
         self.enter_race_editor();
     }
 
@@ -17538,6 +17561,7 @@ impl App {
         self.args.race = None;
         self.args.race_editor = false;
         self.args.user_race = Some(u);
+        self.args.user_slot = None;
         self.args.editor_test = true;
         self.args.scene = scene;
         log::info!("race editor: test race with {:?}", sel.cars);
@@ -22806,6 +22830,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             // A user race (set-up +0x48) is set up from its record (FUN_003D3A68), its racers from the session's +0x40
             // and slots.
             self.args.user_race = a.user_race().cloned();
+            self.args.user_slot = a.setup.user;
             self.args.laps = Some(laps);
             // FUN_0034C870 copies the players (set-up +0x50) and their layout (+0x54: 0, or 2 for two) to the session.
             self.args.players = a.setup.players.clamp(1, 2) as usize;
