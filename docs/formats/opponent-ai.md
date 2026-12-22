@@ -1267,7 +1267,8 @@ radius 5 and state 4's calls; placed by FUN_0051B618, which shifts the car along
 | −271, −837.5 | +x | 144 | 144, 36 |
 | −303, −856 | +z | 149 | 146, 144, 36 |
 
-The port's planner gives the same (test `a_race_to_the_start_plans_as_the_game`). The PS2 car reached the start from
-three of the eight placements and from (−552, −274) and (−375, −552); four runs were cut off while it was still
-driving. Facing −x beside road 155 it stood still, its two-road plan emptied behind it: that stop is the game's.
+The port's planner gives the same (test `a_race_to_the_start_plans_as_the_game`). Eight placements were run on the PS2 (−270, −837.5
+and −303, −855, each at headings 0, ±π/2 and π). One was run for long enough and reached the start (−270, heading 0);
+six were cut off after 9 s, still driving at 19..41 m/s; one stood still: facing −x beside road 155, its two-road plan
+emptied behind it, so that stop is the game's. The car also reached the start from (−552, −274) and (−375, −552).
 

@@ -508,11 +508,24 @@ pub struct Recorder {
     /// objects do (FUN_001A6798(app, 0) keeps them), so its finish record, orbit bit, preset cursor and crane carry
     /// over; the engine keeps it with the recording.
     pub director: Director,
+    /// PC-only (`stretch`): the stream's length at the last frame and the bytes not yet added to its capacity.
+    stretched: (usize, f32),
 }
 
 impl Recorder {
     pub fn new() -> Recorder {
-        Recorder { coder: Coder::new(CAPACITY), show_text: true, seeds: Seeds::default(), check: 0, desync: false, desync_at: None, director: Director::default() }
+        Recorder { coder: Coder::new(CAPACITY), show_text: true, seeds: Seeds::default(), check: 0, desync: false, desync_at: None, director: Director::default(), stretched: (0, 0.0) }
+    }
+
+    /// PC-only: the game writes a packet a frame, one every `max` seconds at its frame rate (the step cap
+    /// DAT_00618E34, 1/25 s; read live), and drops what passes 128 KiB. At a higher frame rate the same drive takes more packets, so the
+    /// capacity grows by the share of each frame's bytes above the game's rate, and the stream lasts as long as the
+    /// game's. A frame of `max` or longer adds nothing.
+    pub fn stretch(&mut self, dt: f32, max: f32) {
+        let len = self.coder.stream.len();
+        let bytes = len.saturating_sub(self.stretched.0) as f32 * (1.0 - dt / max).max(0.0) + self.stretched.1;
+        self.coder.stream.cap += bytes as usize;
+        self.stretched = (len, bytes.fract());
     }
 
     /// FUN_001BED30 (the play state's enter, through FUN_001BB188): the stream emptied and opened for writing in mode 1
@@ -521,6 +534,8 @@ impl Recorder {
     pub fn start_recording(&mut self, players: usize, seed: u32) {
         self.coder.set_size(packet_size(players));
         self.coder.open_write();
+        self.coder.stream.cap = CAPACITY;
+        self.stretched = (0, 0.0);
         self.seeds.seed = seed;
         self.desync = false;
         self.desync_at = None;
@@ -2501,5 +2516,32 @@ mod tests {
         assert_eq!(r, [Vec3::X, Vec3::Y, Vec3::Z]);
         assert_eq!(PRESETS[4].offset[0], 1.65);
         assert!(PRESETS[5].car_frame && PRESETS[4].car_frame && !PRESETS[7].car_frame);
+    }
+
+    /// The stream holds the same driving time at any frame rate, the game's at its own 25 a second.
+    #[test]
+    fn the_stream_lasts_as_long_at_any_frame_rate() {
+        let seconds = |rate: u32| {
+            let mut r = Recorder::new();
+            r.start_recording(1, 1);
+            let mut frames = 0u32;
+            loop {
+                r.frame_start();
+                for k in 0..packet_size(1) {
+                    r.coder.write((frames as usize * 7 + k) as u8);
+                }
+                r.frame_end(Vec3::ZERO);
+                r.stretch(1.0 / rate as f32, 1.0 / 25.0);
+                if !r.coder.stream.not_at_cap() || r.coder.stream.cap < r.coder.stream.len() + 64 {
+                    return (frames as f32 / rate as f32, r.coder.stream.cap);
+                }
+                frames += 1;
+            }
+        };
+        let (game, cap) = seconds(25);
+        assert_eq!(cap, CAPACITY);
+        for rate in [60, 144, 240] {
+            assert!((seconds(rate).0 / game - 1.0).abs() < 0.01, "{rate}: {} against {game}", seconds(rate).0);
+        }
     }
 }

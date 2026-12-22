@@ -7760,6 +7760,9 @@ impl Game {
         let Some(r) = self.replay.as_mut() else { return ReplayFrame::Continue };
         let desync = r.desync;
         let end = r.frame_end(position);
+        if !playing {
+            r.stretch(dt, max);
+        }
         if !desync && r.desync {
             if let Some((frame, rec, now)) = r.desync_at {
                 log::warn!("replay: desync at frame {frame}: recorded {rec:?}, replayed {now:?}");

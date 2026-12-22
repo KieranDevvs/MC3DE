@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 430 / 440 items checked (98%)**
+**Progress: 431 / 440 items checked (98%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -3127,8 +3127,8 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [x] GU-186 A scared walker's head turn (X-11, `peds::HeadTurn`; opened and closed 2026-12-22, found while tracing
       FUN_004607E8): an alert walker, or one beside a stopped car, within 14 m turns its head to the player's car. Traced, ported and
       read live (peds.md "Head turn"); test `a_scared_head_turns_to_the_car`. Not compared as images.
-- [ ] GU-122 Instant Replay interims (`replay.rs`, `Game::run_frame`, `App::start_replay` / `replay_update`, X-22;
-      opened 2026-12-13): the recorder, the stream, the playback, its controls, menus and ends are ported
+- [x] GU-122 Instant Replay interims (`replay.rs`, `Game::run_frame`, `App::start_replay` / `replay_update`, X-22;
+      opened 2026-12-13, closed 2026-12-22: every point below is resolved, or PC-only and marked so): the recorder, the stream, the playback, its controls, menus and ends are ported
       (replay.md "Ported"), with these interim choices:
       - Inputs:
         - The controls are quantised from the engine's `Controls` (`replay::write_controls`). Stick X is written as 0,
@@ -3177,8 +3177,10 @@ values below are interim placeholders that keep the engine runnable; each must b
         (audio.md, `GameAudio::cars_loaded`), and the walkers' gate read the camera instead of the nearest player's car
         (peds.md "Avoidance", activity level). 16 random 20 s drives in the San Diego CTF race then replayed with no
         desync, against 5 of 24 failing before. Nine PCSX2 replays had none either.)
-      - Frame rate: the engine records one packet per rendered frame, so above 60 Hz the 128 KiB stream fills sooner
-        than on the PS2 (the cap still drops silently).
+      - (Resolved 2026-12-22: frame rate. The engine records one packet per rendered frame, so the 128 KiB filled
+        sooner than on the PS2, which writes one each 0.04 s (read live: the step DAT_00618E20 at its cap DAT_00618E34).
+        PC-only: the capacity now grows with the frame rate (`Recorder::stretch`), so the stream lasts as long as the
+        game's; the cap still drops silently.)
       - (Resolved 2026-12-20: race end. FUN_003ECB40 case 6 offline (DAT_00619D5C +0x10 < 0; ≥ 0 is online) calls
         FUN_001BAEC8 every frame from 3.1 s while the pause manager is in state 3 and not paused (+9), so the replay
         ends there; the timer keeps counting, but the end opens the menu and pauses. The port holds the clock in
@@ -6845,7 +6847,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (2026-12-22, closed: the PS2's own hookman driver, run live, does not stop there (opponent-ai.md "A race to the
       start that stops"). Two port errors: the chase plan lacked FUN_00506800's two added roads (it also served the cops
       and the flag and user racers), and racers outside the checkpoint races had an endless lead, so the rubber band held rivals at about
-      19.6 m/s. Carlos now reaches the start at 33..50 m/s. The other points left open above: the offers are X-13's, the
+      19.6 m/s. Carlos now reaches the start,
+      at 33..50 m/s over the last 360 m. The other points left open above: the offers are X-13's, the
       follow races are the career rivals (race.md "Native rival checks"), the peds AI-05's, and the roam class has no
       behaviour of its own (race.md: its overrides only call the base). Each city's roam race driven for 12 s:
       crews parked, traffic, map and HUD; Detroit's and San Diego's patrolling cops at 18..20 m/s.)

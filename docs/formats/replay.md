@@ -36,6 +36,8 @@ min(8, 0x20000/0x8000) = 4 chunks of 0x8000 (FUN_00245850). Which streamer this 
 Memory stream: write FUN_00436088 / FUN_00436128 (fails, returns -1, when len + n > cap, so bytes past
 128 KiB are silently dropped), read FUN_00436018 / FUN_004360F8 (-1 past the end), tell FUN_00436198,
 length FUN_00436178, cap FUN_00436188, rewind FUN_00436160, "not at cap" FUN_004361B0.
+A packet covers one frame: 0.04 s in play (read live 2026-12-22, San Diego CTF, PAL). The engine draws more frames a second,
+so it lets the capacity grow in proportion (PC-only, `Recorder::stretch`).
 
 ## 2. Recording
 
