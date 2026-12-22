@@ -41,6 +41,8 @@ that `play` alone starts the game (the retail boot), with engine options after `
 
 ### In a browser
 
+Play it at <https://kierandevvs.github.io/MC3DE/> with your own `.iso`.
+
 `python tools/release_web.py` packs a web page with the engine and the disc tool, both as WebAssembly, into `dist/`;
 `--serve 8080` also opens it to this computer at `http://localhost:8080`. The page holds nothing of the game: it asks for
 your `.iso`, which is read where it is and never leaves the computer. The Windows app stays the main version. The page
