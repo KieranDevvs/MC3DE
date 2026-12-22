@@ -866,3 +866,34 @@ stored at car +0x184 at 0x50BF7C): +0x04 tune, +0x08 owner, +0x0C player index; 
   the
   stats `gSST` / `nSST` and the rumble; the unlock bit is taken as unlocked (X-13).
 
+## Measured against the PS2 (V-04, 2026-12-22)
+
+The stock Jetta (`vp_jetta_03`, 1250 kg) driven in San Diego on PCSX2 and in the port with the same inputs. PS2 side: buttons
+and the left stick fed over PINE (race.md "Driving the game over PINE"), the player's body read each frame (vehicle =
+[[[0x61B1E0] + 8] + 0x14], owner = [vehicle + 4], body = [[owner + 0x68] + 0xC], engine = [owner + 0x10]). Port side: the control
+channel's `state` (`clock`, `sim`). Times run from the first frame whose engine throttle is on.
+
+**The step.** The PAL race runs at DAT_00618E20 = 0.04 s (the variable step at its cap DAT_00618E34; overview.md "Frame time"); the
+port's physics steps 1/60 s (E-04). The runs below have 1/60 written to DAT_00618E34, so both integrate the same step. At the PAL
+step the PS2 car reaches 5 m/s in 0.56 s instead of 0.40 s and then runs parallel (0.32 m/s RMS over 0.6..5 s once shifted by the
+difference): the step size, not a formula.
+
+| Full throttle from rest, flat avenue (577.3, 925) → -z | PS2 | Port |
+|---|---|---|
+| 0-30 / 0-60 / 0-80 mph | 1.12 / 3.52 / 5.33 s | 1.08 / 3.52 / 5.36 s |
+| 0-100 / 0-115 mph | 8.65 / 13.01 s | 8.68 / 12.97 s |
+| Quarter mile | 11.86 s at 49.8 m/s | 11.86 s at 49.8 m/s |
+| Distance at 14 s | 512.5 m | 512.8 m |
+
+Speed differs by 0.14 m/s RMS over the 14 s, gear changes included. Set moving at 85 m/s in first gear (body velocity written; `speed 85`),
+both shed the excess, change up and are within 0.35 m/s from 3 s to 7 s (52.5 / 52.3 m/s at 7 s). No straight in the city is long
+enough for the car to stop gaining speed, so the terminal speed itself was not reached on either side.
+
+| Other manoeuvres (from (-874, 130), 0..4.7 s) | Result |
+|---|---|
+| Foot brake, 30 → 20 m/s | PS2 0.63 s, 15.7 m; port 0.60 s, 15.2 m |
+| Full right 1 s then full left 1 s at 20..25 m/s | paths within 2.7 m; headings within about 7° |
+| Full right with the handbrake 0.6 s (drift, about 100° of turn) | paths within 2.5 m; final heading -95° and -101°; speeds within 1.6 m/s |
+
+The inputs reach the two games up to two frames apart, which accounts for differences of this size (inference: 0.03 s at full
+lock is about 2-3° of heading). Only this car was measured; bikes and the other classes were not.

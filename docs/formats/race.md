@@ -2482,5 +2482,7 @@ the libpad bytes at 0x238728..0x238744 and stores it at 0x238750. Writing `lw v0
 `andi` at 0x238744 (0x3042FFFF) makes it the word at +0x1BC (0x6BB5BC for pad 0, otherwise unused there). Bits: L2 1, R2 2, L1 4,
 R1 8, triangle 0x10, circle 0x20, cross 0x40, square 0x80, select 0x100, L3 0x200, R3 0x400, start 0x800, up 0x1000,
 right 0x2000, down 0x4000, left 0x8000. PCSX2 picks the code write up at once. Press edges come from the previous word, so a
-press lasts at least a frame (0.12 s used) with a gap after it. The analog sticks are not covered. A save state taken afterwards
+press lasts at least a frame (0.12 s used) with a gap after it. The left stick: `lbu v0, 0x1BE(s0)` (0x920201BE) at 0x238428 (X) and
+`lbu v0, 0x1BF(s0)` (0x920201BF) at 0x23843C (Y) take its bytes from the same word's upper half (127 centre); the button read is then
+`lhu` (0x960201BC). A save state taken afterwards
 keeps the patch. Observed driving the pause menu, the arcade menus into a race, and L3 / cross in the race.

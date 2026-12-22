@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 425 / 438 items checked (97%)**
+**Progress: 426 / 438 items checked (97%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -6285,7 +6285,12 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [x] V-03 Suspension and wheel contact on city collision (F-36): the ported wheel probes (FUN_0025FEB8), suspension
       (FUN_00269148 / FUN_00268440) and surfaces (physicslib, per polygon material) on every city's collision mesh,
       with each car's own wheel tune (vehicle-physics.md); bikes' extra probes are traced but bikes are not run (V-09)
-- [ ] V-04 Handling parity tests against the PS2 (acceleration times, top speed, drift behaviour)
+- [x] V-04 Handling parity tests against the PS2 (acceleration times, top speed, drift behaviour)
+      (closed 2026-12-22, vehicle-physics.md "Measured against the PS2": the stock Jetta with the same inputs on PCSX2, driven
+      over PINE, and in the port, both at the 1/60 s step. 0-60 mph 3.52 s on both, 0-100 8.65 / 8.68 s, the quarter mile
+      11.86 s at 49.8 m/s on both, 0.14 m/s RMS over 14 s; braking, a slalom and a handbrake turn within input timing. No
+      constant needed changing. The PAL game steps 0.04 s, which makes its launch 0.16 s slower to 5 m/s; the port keeps
+      1/60 (E-04). Not measured: the terminal speed (no straight is long enough), bikes and other classes)
 - [x] V-05 Nitrous, slipstream, burnout, wheelies/stoppies (bikes), two-wheel driving, hydraulics (started: the
       nitro is car +0x180 (`vehZone`, tune = car-sim tune +0x80, NitrosMax charges refilled by the car reset) and is
       ported (`carsim::nitro`: NITRO fires a charge, the push along the car for NitroBoostTime, the chase camera's

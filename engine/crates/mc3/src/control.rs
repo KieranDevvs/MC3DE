@@ -34,6 +34,8 @@ pub enum Command {
     State,
     /// `tp x,y,z,h`: the player's car teleported (heading in degrees).
     Tp([f32; 3], f32),
+    /// The player's car set moving forwards at this speed (m/s), wheels untouched (V-04's comparisons).
+    Speed(f32),
     /// `tp-racer i x,y,z,h`: opponent `i`'s car teleported (heading in degrees), to place a view's racers for a
     /// comparison with PCSX2 (GU-94).
     /// Opponent i placed (heading degrees); `park` keeps it braked there (no AI goal) until placed again without it.
@@ -116,6 +118,7 @@ pub fn parse(line: &str) -> Result<Command, String> {
             }
             Command::Tp([v[0], v[1], v[2]], v[3])
         }
+        "speed" => Command::Speed(f(0)?),
         "powerup" => {
             let kind = args.first().and_then(|k| k.parse::<u32>().ok()).filter(|&k| k < 13).ok_or("powerup: want 0..12 [hit | deflect]")?;
             Command::Powerup(kind, match args.get(1).copied() {
@@ -249,6 +252,7 @@ mod tests {
         assert_eq!(parse("shot C:/x y.png"), Ok(Command::Shot("C:/x y.png".into())));
         assert_eq!(parse("state"), Ok(Command::State));
         assert_eq!(parse("tp -150, 7, 208, 90"), Ok(Command::Tp([-150.0, 7.0, 208.0], 90.0)));
+        assert_eq!(parse("speed 62"), Ok(Command::Speed(62.0)));
         assert_eq!(parse("tp-racer 2 -150,7,208,90"), Ok(Command::TpRacer(2, [-150.0, 7.0, 208.0], 90.0, false)));
         assert_eq!(parse("tp-racer 0 -675.34,0.02,-253.87,104.7 park"), Ok(Command::TpRacer(0, [-675.34, 0.02, -253.87], 104.7, true)));
         assert_eq!(parse("powerup 6"), Ok(Command::Powerup(6, PowerupUse::Hold)));

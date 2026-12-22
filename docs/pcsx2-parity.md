@@ -24,7 +24,7 @@ including a linked issue for any mismatch. A blocked attempt stays unchecked.
 | [ ] | Cruise GU-154 | Flash a nearby rival while an offer is visible | Marker fade, label removal and follow prompt |
 | [ ] | Tournament GU-150 GU-151 | First SDAutoX announcement, enter and finish a round | Narration count, beacon, results then standings and player highlight |
 | [ ] | Race HUD G-11 | City Loop countdown ends, cross first gate | Speed, right bar fill direction, position and gate change |
-| [ ] | Handling V-04 | Stock 350Z at rest, full throttle then brake at a fixed landmark | Speed at 1, 3 and 5 seconds, shift points and stopping position |
+| [x] | Handling V-04 | Stock Jetta (`vp_jetta_03`), full throttle, brake, slalom and handbrake turn from fixed spots (2026-12-22) | Times, speeds and paths: vehicle-physics.md "Measured against the PS2" |
 | [ ] | Weather GU-129 | Rainy Tokyo dusk, pan past a lit road | Streak angle, spray, wet reflections and rain volume |
 | [ ] | Lighting GU-94 GU-128 | Follow a rival in Atlanta at dawn and midnight | Icon tint, lamp halos and clipping |
 | [ ] | Replay GU-122 | Select replay after a finish | First cut, finish camera and return to menu |

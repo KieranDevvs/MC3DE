@@ -22790,6 +22790,17 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                     let s = self.control_state();
                     reply(s);
                 }
+                control::Command::Speed(v) => {
+                    let moved = match (&mut self.game.world, &self.game.car) {
+                        (Some(w), Some(car)) => {
+                            let v = -car.pose(w).z_axis.truncate() * v;
+                            w.physics.bodies[car.chassis].set_linvel(v, true);
+                            true
+                        }
+                        _ => false,
+                    };
+                    reply(if moved { "ok".into() } else { "error: speed: no car".into() });
+                }
                 control::Command::Tp(at, heading) => {
                     let ok = self.game.teleport_to(Vec3::from(at), heading.to_radians(), "control");
                     reply(if ok { "ok".into() } else { "error: tp: no ground there".into() });
@@ -22871,7 +22882,14 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                     "{{\"dirs\":[{},{},{}],\"colors\":[{},{},{}],\"ambient\":{}}}",
                     v(r.directions[0]), v(r.directions[1]), v(r.directions[2]), v(r.colors[0]), v(r.colors[1]), v(r.colors[2]), v(r.ambient)
                 );
-                format!("{{\"pos\":[{:.2},{:.2},{:.2}],\"heading\":{h:.1},\"speed\":{:.2},\"rig\":{rig},\"eye\":{},\"look\":{},\"fovy\":{:.2}}}", p.x, p.y, p.z, c.speed(w), v(self.game.last_eye), v(look), fovy)
+                // The drivetrain, for the handling comparisons with PCSX2 (V-04).
+                let sim = c.sim.as_ref().map_or("null".into(), |s| {
+                    format!(
+                        "{{\"omega\":{:.2},\"torque\":{:.1},\"throttle\":{:.3},\"gear\":{},\"clutch\":{},\"axle\":{:.3}}}",
+                        s.engine.omega, s.engine.torque, s.engine.throttle, s.trans.gear, s.driven.engaged, s.driven.omega
+                    )
+                });
+                format!("{{\"pos\":[{:.2},{:.2},{:.2}],\"heading\":{h:.1},\"speed\":{:.2},\"sim\":{sim},\"rig\":{rig},\"eye\":{},\"look\":{},\"fovy\":{:.2}}}", p.x, p.y, p.z, c.speed(w), v(self.game.last_eye), v(look), fovy)
             }
             _ => "null".into(),
         };
@@ -22895,14 +22913,15 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         });
         let rivals = serde_json::Value::Array(rivals);
         format!(
-            "{{\"app\":{},\"loading\":{},\"paused\":{},\"screen\":{},\"menu\":{menu},\"race\":{race},\"player\":{player},\"rivals\":{rivals},\"navigation\":{navigation},\"scene\":{},\"race_name\":{},\"frame\":{}}}",
+            "{{\"app\":{},\"loading\":{},\"paused\":{},\"screen\":{},\"menu\":{menu},\"race\":{race},\"player\":{player},\"rivals\":{rivals},\"navigation\":{navigation},\"scene\":{},\"race_name\":{},\"frame\":{},\"clock\":{:.4}}}",
             js(app),
             self.loading.is_some(),
             self.pause.is_some() || self.navsys.is_some(),
             js(&heading),
             js(&self.args.scene),
             self.args.race.as_deref().map_or("null".into(), js),
-            self.frames
+            self.frames,
+            self.game.clock
         )
     }
 
