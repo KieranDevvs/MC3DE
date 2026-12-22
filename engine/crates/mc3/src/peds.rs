@@ -98,6 +98,8 @@ pub struct Threat {
     pub zone: bool,
     pub flip: bool,
     pub stop: bool,
+    /// The car's +0xB0 · 2.2369 ≥ 80 (DAT_00619498), which FUN_004607E8 reads.
+    pub fast: bool,
 }
 
 impl Threat {
@@ -110,7 +112,7 @@ impl Threat {
         let dir = flat.normalize_or_zero();
         let turn = if 11.0 <= speed && 0.2 < steer { 1 } else if 11.0 <= speed && steer < -0.2 { 2 } else { 0 };
         let cone = std::f32::consts::FRAC_PI_8.clamp(0.349, std::f32::consts::PI);
-        Threat { position, dir, speed: flat.length(), slide: 1.0 - dir.dot(z_row).abs().min(1.0), cone, turn, two_wheeler, zone, flip: reverse, stop: finished }
+        Threat { position, dir, speed: flat.length(), slide: 1.0 - dir.dot(z_row).abs().min(1.0), cone, turn, two_wheeler, zone, flip: reverse, stop: finished, fast: 80.0 <= speed * 2.2369 }
     }
 
     /// FUN_0046A1A0(threat, ped): the reaction kind (0 run, 1 run, 2 dive, 3 alert, 4 a stopped car), the escape, the
@@ -348,6 +350,19 @@ pub fn bone_rotation(x: i16, y: i16, z: i16) -> glam::Mat3 {
 
 /// The root position's scale (FUN_005B6E90's 0.0015259255; FUN_005B7388 computes 50 / 32767).
 pub const ROOT_SCALE: f32 = 50.0 / 32767.0;
+
+/// FUN_004607E8: the walker's activity level +0xB8 from the nearest local player's car (FUN_00464608: x / z distance²,
+/// the first of equals): 2 beyond 30 m (DAT_006D9100 900) or when that car does 80 mph (DAT_00619498; its +0xB0 ·
+/// 2.2369) or more, 1 beyond 14 m (DAT_006D9104 196), else 0. No camera is read, so a replay's walkers repeat.
+pub fn activity(threats: &[Threat], position: Vec3) -> u32 {
+    let d2 = |t: &Threat| (t.position.x - position.x).powi(2) + (t.position.z - position.z).powi(2);
+    let Some(t) = threats.iter().min_by(|a, b| d2(a).total_cmp(&d2(b))) else { return 2 };
+    match d2(t) {
+        d if 900.0 < d || t.fast => 2,
+        d if 196.0 < d => 1,
+        _ => 0,
+    }
+}
 
 pub fn lod(camera: Vec3, position: Vec3) -> u32 {
     const LOD_D2: [f32; 3] = [196.0, 196.0, 6400.0];
@@ -929,8 +944,7 @@ impl Peds {
     /// members' positions and vt+0x18 radii (the cars' bound radius, the traffic cars' +0x270, the train segments'
     /// half length); the pedestrians add themselves (0.5, DAT_00667384).
     /// `root` is a Transformed slot's root position (channels 0..2) at a frame (None for other slots: no root motion).
-    /// The objects carry their vt+0x10 velocity too (the bodies' +0x40; trains 1.2 · speed along −z). `camera` sets
-    /// the LOD the avoidance needs (< 2: within 14 m), `player` is player 0's car (FUN_0051A050 → FUN_0051B808) and
+    /// The objects carry their vt+0x10 velocity too (the bodies' +0x40; trains 1.2 · speed along −z). `player` is player 0's car (FUN_0051A050 → FUN_0051B808) and
     /// `props` the level's prop objects by stable index with their place in the level query's order
     /// (`Props::ped_obstacles`), for the obstacle table.
     /// FUN_00466A68 / FUN_0045F938: the ped's (x, z) inside its current polygon.
@@ -1045,7 +1059,7 @@ impl Peds {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn update(&mut self, dt: f32, zones: &[Zone], grid: (f32, f32), objects: &[(Vec3, f32, Vec3)], camera: Vec3, player: Option<Vec3>, props: &[TableProp], senses: &Senses, rand: &mut impl FnMut() -> u32, frames: &impl Fn(usize, usize) -> Option<(usize, bool)>, root: &impl Fn(usize, usize, usize) -> Option<Vec3>) {
+    pub fn update(&mut self, dt: f32, zones: &[Zone], grid: (f32, f32), objects: &[(Vec3, f32, Vec3)], player: Option<Vec3>, props: &[TableProp], senses: &Senses, rand: &mut impl FnMut() -> u32, frames: &impl Fn(usize, usize) -> Option<(usize, bool)>, root: &impl Fn(usize, usize, usize) -> Option<Vec3>) {
         if self.pack.pool == 0 {
             return;
         }
@@ -1195,9 +1209,8 @@ impl Peds {
             // FUN_00464A48: the entries in the window get +0x19A (the window's start advancing per entry).
             let slice = self.slices.take(i);
             p.slice = slice;
-            // FUN_004607E8 before the move: the LOD the avoidance's gate reads.
-            let level = lod(camera, p.position);
-            let near = level < 2;
+            // FUN_004607E8 before the move: +0xB8, which the avoidance and the ground probe read (not the draw's LOD).
+            let level = activity(senses.threats, p.position);
             let group = self.pack.types.get(p.kind).map_or(0, |t| usize::from(t.group.starts_with('f')));
             // FUN_004638C8's perception: 2 → 3; 3 assesses the nearest threat (FUN_00464540 → FUN_0046A1A0; none → 4)
             // into a stimulus with a clip by its kind (DAT_00619810..3C, one seed draw each; kind 4 picks one of four,
@@ -1321,9 +1334,9 @@ impl Peds {
             let [xr, _, zr] = rows(p.facing);
             let step = xr * delta.x + zr * delta.z;
             p.velocity = step;
-            // The avoidance runs at LOD < 2 in reaction state 5 with a step over 1 mm, DAT_006194AC (1) and the update
+            // The avoidance runs at +0xB8 < 2 in reaction state 5 with a step over 1 mm, DAT_006194AC (1) and the update
             // slice +0x19A set, counted in DAT_006194A8.
-            let avoiding = near && p.react.state == 5 && 0.001 < step.length() && slice;
+            let avoiding = level < 2 && p.react.state == 5 && 0.001 < step.length() && slice;
             if avoiding {
                 self.avoiders += 1;
             }
@@ -1350,9 +1363,9 @@ impl Peds {
                     p.facing[k] = if f < w { (f + TURN_RATE * dt).min(w) } else if w < f { (f - TURN_RATE * dt).max(w) } else { f };
                 }
             }
-            // FUN_0045F0A0 for a dived ped at LOD 0: the ground probe from 1 m above the old position to 1 m below the new
+            // FUN_0045F0A0 for a dived ped at +0xB8 0 in its update slice (0x460E68..0x460E84): the ground probe from 1 m above the old position to 1 m below the new
             // one sets the height (GU-118: through the level ray).
-            if p.react.ground && level == 0 {
+            if p.react.ground && level == 0 && slice {
                 if let Some(hit) = (senses.ground)(old + Vec3::Y, p.position - Vec3::Y) {
                     p.position.y = hit.y;
                 }
@@ -1500,7 +1513,7 @@ mod tests {
         let frames = |_: usize, _: usize| Some((10usize, true));
         let threats = [Threat::new(Vec3::new(105.0, 0.0, -3.0), Vec3::new(0.0, 0.0, 20.0), Vec3::Z, 20.0, 0.0, false, false, false, false)];
         let senses = Senses { threats: &threats, ray: &|_, _| None, ground: &|_, _| None, clip: &|_, _| (false, 0.0) };
-        peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], Vec3::splat(1.0e6), None, &[], &senses, &mut rand, &frames, &|_, _, _| None);
+        peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], None, &[], &senses, &mut rand, &frames, &|_, _, _| None);
         // Head on within r1: kind 0, the avoidRun slot (13) facing the escape (on the line: the direction turned π/2).
         let p = &peds.peds[0];
         assert_eq!((p.react.alert, p.react.state, p.slot, p.react.slots), (3, 1, 13, [2, 13, NONE, 2]));
@@ -1508,7 +1521,7 @@ mod tests {
         // The car gone: the clip, then the run once (state 3), then the walk again.
         let mut states = Vec::new();
         for _ in 0..30 {
-            peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], Vec3::splat(1.0e6), None, &[], &Senses::none(), &mut rand, &frames, &|_, _, _| None);
+            peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], None, &[], &Senses::none(), &mut rand, &frames, &|_, _, _| None);
             states.push(peds.peds[0].react.state);
         }
         let p = &peds.peds[0];
@@ -1527,7 +1540,7 @@ mod tests {
         let frames = |_: usize, _: usize| Some((49usize, true));
         let zones = [Zone::new(Vec3::new(120.0, 0.0, 100.0), Vec3::Z)];
         for _ in 0..5 {
-            peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], Vec3::splat(1.0e6), None, &[], &Senses::none(), &mut rand, &frames, &|_, _, _| None);
+            peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], None, &[], &Senses::none(), &mut rand, &frames, &|_, _, _| None);
         }
         assert!(!peds.peds.is_empty());
         // FUN_00465AF8 pops the stack: the first spawned is the last instance.
@@ -1544,7 +1557,7 @@ mod tests {
         peds.peds[0].react.back = Some(Vec3::ONE);
         // Every view far away: all freed (FUN_00469A90), each instance keeping its state.
         let far = [Zone::new(Vec3::splat(1.0e5), Vec3::Z)];
-        peds.update(1.0 / 60.0, &far, (0.0, 0.0), &[], Vec3::splat(1.0e6), None, &[], &Senses::none(), &mut rand, &frames, &|_, _, _| None);
+        peds.update(1.0 / 60.0, &far, (0.0, 0.0), &[], None, &[], &Senses::none(), &mut rand, &frames, &|_, _, _| None);
         assert!(peds.peds.is_empty() && peds.free.len() == n);
         assert_eq!((peds.pool[first].react.pick, peds.pool[first].pending), (2, Some(IDLE)));
         // The return point's flag stays; the walker start puts the point at the new position.
@@ -1552,7 +1565,7 @@ mod tests {
         // Reuse without resetting the session. LOD 2 ignores slices, so
         // only the new start's bit 3 can replace the old lighting.
         for _ in 0..60 {
-            peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], Vec3::splat(1.0e6), None, &[], &Senses::none(), &mut rand, &frames, &|_, _, _| None);
+            peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], None, &[], &Senses::none(), &mut rand, &frames, &|_, _, _| None);
             if let Some(p) = peds.peds.iter_mut().find(|p| used.contains(&p.instance)) {
                 assert!(p.relight);
                 assert_eq!(p.light(2, |_| Rig::RESET).ambient, Rig::RESET.ambient);
@@ -1571,7 +1584,7 @@ mod tests {
         let frames = |_: usize, _: usize| Some((49usize, true));
         let zones = [Zone::new(Vec3::new(120.0, 0.0, 100.0), Vec3::Z)];
         for _ in 0..20 {
-            peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], Vec3::splat(1.0e6), None, &[], &Senses::none(), &mut rand, &frames, &|_, _, _| None);
+            peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], None, &[], &Senses::none(), &mut rand, &frames, &|_, _, _| None);
         }
         assert!(!peds.peds.is_empty() && peds.counts.iter().any(|&c| c != 0));
         let counters = peds.counters.clone();
@@ -1595,7 +1608,7 @@ mod tests {
         // A walk clip moving 0.05 m along its z per frame (the root at frame f is (0, 0, 0.05 f)).
         let root = |_: usize, slot: usize, f: usize| (slot == WALK).then(|| Vec3::new(0.0, 0.0, 0.05 * f as f32));
         let zones = [Zone::new(Vec3::ZERO, Vec3::new(-1.0, 0.0, 0.0))];
-        peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], Vec3::splat(1.0e6), None, &[], &Senses::none(), &mut rand, &frames, &root);
+        peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], None, &[], &Senses::none(), &mut rand, &frames, &root);
         assert!(!peds.peds.is_empty());
         // Each spawn steered once: its target lies on a portal edge of its home polygon (10..90 % along it), its
         // next polygon is across that edge, and its home polygon counts it.
@@ -1610,7 +1623,7 @@ mod tests {
         let walker = peds.peds.iter().position(|p| p.slot == WALK).expect("a walker");
         let (start, target) = (peds.peds[walker].position, peds.peds[walker].target);
         for _ in 0..30 {
-            peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], Vec3::splat(1.0e6), None, &[], &Senses::none(), &mut rand, &frames, &root);
+            peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], None, &[], &Senses::none(), &mut rand, &frames, &root);
         }
         let p = &peds.peds[walker];
         assert!(p.position.distance(start) > 0.5, "the walker moved");
@@ -1625,11 +1638,11 @@ mod tests {
         let mut rand = || lcg.next();
         let frames = |_: usize, slot: usize| Some(if slot == IDLE { (65, true) } else { (49, true) });
         let zones = [Zone::new(Vec3::ZERO, Vec3::new(-1.0, 0.0, 0.0))];
-        peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], Vec3::splat(1.0e6), None, &[], &Senses::none(), &mut rand, &frames, &|_, _, _| None);
+        peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], None, &[], &Senses::none(), &mut rand, &frames, &|_, _, _| None);
         let i = peds.peds.iter().position(|p| p.slot == IDLE).expect("an idler");
         assert!(peds.peds[i].idle && (10.0..=15.0).contains(&peds.peds[i].timer));
         peds.peds[i].timer = 0.01;
-        peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], Vec3::splat(1.0e6), None, &[], &Senses::none(), &mut rand, &frames, &|_, _, _| None);
+        peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], None, &[], &Senses::none(), &mut rand, &frames, &|_, _, _| None);
         let p = &peds.peds[i];
         assert!(p.slot == WALK && !p.idle && p.rate == p.scale && (10.0..=15.0).contains(&p.timer));
         // A queued idle plays only once the walk wraps, then at its queued rate.
@@ -1638,9 +1651,9 @@ mod tests {
         p.rate = 1.0;
         p.next_rate = 1.0;
         p.frame = 47.5;
-        peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], Vec3::splat(1.0e6), None, &[], &Senses::none(), &mut rand, &frames, &|_, _, _| None);
+        peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], None, &[], &Senses::none(), &mut rand, &frames, &|_, _, _| None);
         assert_eq!((peds.peds[i].slot, peds.peds[i].pending), (WALK, Some(IDLE)));
-        peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], Vec3::splat(1.0e6), None, &[], &Senses::none(), &mut rand, &frames, &|_, _, _| None);
+        peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], None, &[], &Senses::none(), &mut rand, &frames, &|_, _, _| None);
         assert_eq!((peds.peds[i].slot, peds.peds[i].pending, peds.peds[i].rate), (IDLE, None, 1.0));
     }
 
@@ -1732,6 +1745,18 @@ mod tests {
     }
 
     #[test]
+    fn activity_by_the_nearest_players_car() {
+        let car = |x: f32, speed: f32| Threat::new(Vec3::new(x, 0.0, 0.0), Vec3::new(0.0, 0.0, speed), Vec3::Z, speed, 0.0, false, false, false, false);
+        let at = |x: f32| Vec3::new(x, 30.0, 0.0);
+        let slow = [car(0.0, 5.0)];
+        assert_eq!([13.9, 14.1, 29.9, 30.1].map(|x| activity(&slow, at(x))), [0, 1, 1, 2]);
+        // 80 mph = 35.76 m/s; only the nearest car counts.
+        assert_eq!((activity(&[car(0.0, 35.7)], at(5.0)), activity(&[car(0.0, 35.8)], at(5.0))), (0, 2));
+        assert_eq!(activity(&[car(0.0, 5.0), car(20.0, 40.0)], at(5.0)), 0);
+        assert_eq!(activity(&[], at(0.0)), 2);
+    }
+
+    #[test]
     fn lod_by_camera_distance() {
         assert_eq!(lod(Vec3::ZERO, Vec3::new(10.0, 50.0, 0.0)), 0);
         assert_eq!(lod(Vec3::ZERO, Vec3::new(14.5, 0.0, 0.0)), 2);
@@ -1800,7 +1825,7 @@ mod tests {
         // The view at the origin facing +x (z row −x): circles 1 / 2 at (56.25, 0), so the grid 100..140 m out lies in the ring.
         let zones = [Zone::new(Vec3::ZERO, Vec3::new(-1.0, 0.0, 0.0))];
         for _ in 0..4 {
-            peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], Vec3::splat(1.0e6), None, &[], &Senses::none(), &mut rand, &frames, &|_, _, _| None);
+            peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], None, &[], &Senses::none(), &mut rand, &frames, &|_, _, _| None);
         }
         assert!(!peds.peds.is_empty(), "nobody spawned");
         assert!(peds.peds.iter().all(|p| zones[0].accepts((p.position.x, p.position.z))));
@@ -1813,10 +1838,10 @@ mod tests {
         assert!(peds.peds.len() as u32 <= peds.limit);
         // Clocks advance by the rate (the scale).
         let before: Vec<f32> = peds.peds.iter().map(|p| p.frame).collect();
-        peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], Vec3::splat(1.0e6), None, &[], &Senses::none(), &mut rand, &frames, &|_, _, _| None);
+        peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], None, &[], &Senses::none(), &mut rand, &frames, &|_, _, _| None);
         assert!(peds.peds.iter().zip(&before).all(|(p, b)| (p.frame - b - p.scale).abs() < 1e-4 || p.frame == p.scale));
         // A view 1 km away: everyone is beyond circle 2 and despawns.
-        peds.update(1.0 / 60.0, &[Zone::new(Vec3::new(5000.0, 0.0, 0.0), Vec3::Z)], (0.0, 0.0), &[], Vec3::splat(1.0e6), None, &[], &Senses::none(), &mut rand, &frames, &|_, _, _| None);
+        peds.update(1.0 / 60.0, &[Zone::new(Vec3::new(5000.0, 0.0, 0.0), Vec3::Z)], (0.0, 0.0), &[], None, &[], &Senses::none(), &mut rand, &frames, &|_, _, _| None);
         assert!(peds.peds.is_empty());
     }
 

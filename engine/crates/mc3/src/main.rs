@@ -8813,7 +8813,6 @@ impl Game {
                     props.extend(set.ped_obstacles(w));
                 }
             }
-            let camera = self.camera_matrices(1.0).2;
             let grid = self.city.city_bounds.map_or((0.0, 0.0), avoid::grid_origin);
             // A Transformed slot's root position (channels 0..2) at a frame, for the root motion (FUN_004634F8).
             let root = |group: usize, slot: usize, f: usize| {
@@ -8871,7 +8870,7 @@ impl Game {
             };
             let senses = peds::Senses { threats: &threats, ray: &ray, ground: &ground, clip: &clip };
             if let Some(p) = &mut self.peds {
-                p.update(dt, &zones, grid, &objects, camera, player, &props, &senses, &mut rand, &frames, &root);
+                p.update(dt, &zones, grid, &objects, player, &props, &senses, &mut rand, &frames, &root);
                 // Event 0x24 reads player 0's car speed (+0xB0) when it is handled (FUN_001BA158).
                 let speed = match (&self.world, &self.car) {
                     (Some(w), Some(c)) => c.speed(w),
@@ -19707,13 +19706,18 @@ fn parse_input_script(text: &str) -> anyhow::Result<Vec<(f32, ScriptEvent)>> {
 }
 
 /// The game's audio for the scene and car `args` name, with the settings' volumes and music channel.
-fn game_audio(args: &Args) -> sound::GameAudio {
-    let root = audio_root(args);
+/// The player's car, the city and the car's sound levels for the audio (`GameAudio::new` / `cars_loaded`).
+fn audio_setup(args: &Args) -> (Option<String>, Option<String>, engine_sound::AudioLevels) {
     let city = std::path::Path::new(&args.scene).file_stem().and_then(|s| s.to_str()).and_then(|s| s.split('_').next()).map(str::to_string);
     let levels = installed_parts(args.performance, player_carcfg(args).as_ref());
     // The race editor's player has the showroom's first car (`Game::load_scene`).
     let editor = args.race_editor.then(|| garage_movie::editor_car(args)).flatten();
-    let mut audio = sound::GameAudio::new(&root, editor.as_ref().unwrap_or(args).car.as_deref(), city.as_deref(), engine_sound::AudioLevels::from_levels(&levels));
+    (editor.as_ref().unwrap_or(args).car.clone(), city, engine_sound::AudioLevels::from_levels(&levels))
+}
+
+fn game_audio(args: &Args) -> sound::GameAudio {
+    let (car, city, levels) = audio_setup(args);
+    let mut audio = sound::GameAudio::new(&audio_root(args), car.as_deref(), city.as_deref(), levels);
     let st = &args.settings;
     audio.set_user_volumes(st.volume_master, st.volume_music, st.volume_effects);
     audio.set_music_channel(st.music_channel_index());
@@ -23825,6 +23829,8 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                     // FUN_001A43E8: the audio session reset of the (re)loaded race (not at the front end's entry,
                     // FUN_001A5B08).
                     if let Some(s) = &mut self.sound {
+                        let (car, city, levels) = audio_setup(&self.args);
+                        s.cars_loaded(car.as_deref(), city.as_deref(), levels);
                         if !front_end {
                             s.music_race_start();
                         }

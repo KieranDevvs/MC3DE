@@ -1528,8 +1528,14 @@ struct Speech {
     mix: u8,
 }
 
+/// The city's playlist folder name, when it has one.
+fn music_city(root: &Path, city: Option<&str>) -> Option<String> {
+    city.filter(|c| root.join("tune").join("playlist").join("city").join(c).is_dir()).map(str::to_ascii_lowercase)
+}
+
 impl Speech {
-    fn new(root: &Path, city: Option<&str>) -> Speech {
+    /// The city's cop lines (18 pools) and pedestrian lines.
+    fn city_lines(root: &Path, city: Option<&str>) -> (Vec<Playlist>, [Playlist; 4]) {
         let city = city.unwrap_or("sd");
         let dir = root.join("tune").join("playlist").join("city").join(city).join("cop");
         let pools: Vec<Playlist> = ["cop", "heli"]
@@ -1542,11 +1548,15 @@ impl Speech {
             })
             .collect();
         log::info!("speech: {} cop lines ({})", pools.iter().take(9).map(|p| p.songs.len()).sum::<usize>(), dir.display());
-        let pre = |n: &str| Playlist::parse(&mc3_assets::overlay::read_to_string(root.join("tune").join("playlist").join("prerace").join(format!("{n}.play"))).unwrap_or_default());
-        let prerace = [pre("chopper"), pre("muscle"), pre("generic")];
         let ped_dir = root.join("tune").join("playlist").join("city").join(city).join("ped");
         let ped = |n: &str| Playlist::parse(&mc3_assets::overlay::read_to_string(ped_dir.join(format!("ped_{n}.play"))).unwrap_or_default());
-        let peds = [ped("male_drastic"), ped("male_drastic_quick"), ped("female_drastic"), ped("female_drastic_quick")];
+        (pools, [ped("male_drastic"), ped("male_drastic_quick"), ped("female_drastic"), ped("female_drastic_quick")])
+    }
+
+    fn new(root: &Path, city: Option<&str>) -> Speech {
+        let (pools, peds) = Self::city_lines(root, city);
+        let pre = |n: &str| Playlist::parse(&mc3_assets::overlay::read_to_string(root.join("tune").join("playlist").join("prerace").join(format!("{n}.play"))).unwrap_or_default());
+        let prerace = [pre("chopper"), pre("muscle"), pre("generic")];
         Speech {
             root: root.to_path_buf(),
             pools,
@@ -2609,8 +2619,8 @@ impl GameAudio {
         let mut banks = Banks::new(root);
         banks.city = city.and_then(|c| c.chars().next()).map(|c| c.to_ascii_lowercase().to_string());
         let mut music = Music::new(root, 5, 0.0);
-        if let Some(c) = city.filter(|c| root.join("tune").join("playlist").join("city").join(c).is_dir()) {
-            music.city = c.to_ascii_lowercase();
+        if let Some(c) = music_city(root, city) {
+            music.city = c;
         }
         let speech = Speech::new(root, city);
         // The manager's events (FUN_00205EE0 → FUN_00209D30 → FUN_0020A618: `tune/audio/mix/<name>.audeventdata`).
@@ -3280,6 +3290,24 @@ impl GameAudio {
             if m.playing(audio) {
                 m.stop(audio);
             }
+        }
+    }
+
+    /// A race or front-end load: every car's vehAudio is built again with its car (FUN_002CFB40), so none keeps the
+    /// last race's car or state, and the city's music and speech lists follow the scene. (The engine sounds draw on
+    /// the simulation's seed, so an Instant Replay needs them as fresh as the recorded race had them.)
+    pub fn cars_loaded(&mut self, car: Option<&str>, city: Option<&str>, levels: engine_sound::AudioLevels) {
+        self.clear_opponents();
+        for mut c in self.local_cars.drain(..) {
+            c.stop(&self.audio);
+        }
+        self.car.stop(&self.audio);
+        let root = self.banks.root.clone();
+        self.car = CarAudio::load(&mut self.banks, &root, car, false, levels);
+        log::info!("car sounds: {} in {}", car.unwrap_or("none"), city.unwrap_or("no city"));
+        if let Some(c) = music_city(&root, city).filter(|c| *c != self.music.city) {
+            (self.speech.pools, self.speech.peds) = Speech::city_lines(&root, Some(&c));
+            self.music.city = c;
         }
     }
 

@@ -525,6 +525,10 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
   audWind, +0x28 an object of tag 0x7B0868 (bank `Wind`, sample `Wind:WINDNOISE`, floats 0.1, 0.95, 0.08, 1.1, 25,
   1.0, 1.2 from +0x44; class not identified: the `bigair*.audbigair` files hold only a curve), +0x30 audWheel ×3,
   +0x48 gearshift ×3, +0x54 backfire ×3.
+- Each car's vehAudio is built with the car (FUN_002CFB40), so every race load has fresh ones: `GameAudio::cars_loaded`
+  (2026-12-22; the player's sounds were built only at the start and at the front end, so a car or city chosen in a menu
+  kept the old engine sound and city lists, and a replay began with the last race's voices, 28 and 20 seed draws in its
+  first frames against 32).
 - The vehicle-audio update FUN_002D0CF8 (per frame, on the world step DAT_00618E20 read at 0x2D0D94, so the port
   feeds the car sounds the game step, the recorded one in a replay) drives its run-time objects: engine / exhaust (+0x50 / +0x54,
   FUN_002EC108), tyres FUN_002D10F0 (+0x5C audWheel), FUN_002D13B8 (+0x48), wind FUN_002D1450 (+0x74), hydraulics

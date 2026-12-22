@@ -281,7 +281,7 @@ Headless check with `detroit_dawn_clear`, `--cutscene racestart_13l_puffy_2c_1`,
 
 ### Walking (traced 2026-12-13, X-11)
 
-Each instance's update FUN_00460988 (unless +0x154 & 0x10) runs the LOD FUN_004607E8, the reaction state machine
+Each instance's update FUN_00460988 (unless +0x154 & 0x10) runs the activity level FUN_004607E8 (below), the reaction state machine
 FUN_00460F20 (the sub-object +0x168: FUN_00461760 resets it to states +0x174 = +0x17C = 5, the default; 0..4 are
 reactions dispatched by FUN_00461A98), then FUN_00460AF8: the clip clock FUN_004634F8 returns the root delta (a
 Transformed clip's root at int(new frame) − at int(old frame), or − at frame 0 after a loop; zero otherwise), turned
@@ -397,10 +397,18 @@ a fresh `Peds` there.
 ### Avoidance (traced 2026-12-13, X-11; ported, `Peds::avoid`)
 
 The move FUN_00460AF8 stores the step as the instance's velocity +0x144 (vtable 0x632C80 vt+0x10) and runs the
-walker's avoidance FUN_004683F0 before the step when the LOD is below 2 (within 14 m of the camera), the reaction
+walker's avoidance FUN_004683F0 before the step when the activity level +0xB8 is below 2, the reaction
 state is 5, the step is longer than 1 mm and DAT_006194AC (1) and +0x19A are set; +0x19A is the update slice flag (below, "Update slices"); each such walker raises
 DAT_006194A8.
 
+- **Activity level** (+0xB8, FUN_004607E8, before the move; corrected 2026-12-22, `peds::activity`): FUN_00464608 gives
+  the nearest local player's car by x / z distance² and its speed +0xB0 · 2.2369. 2 beyond 30 m (DAT_006D9100 900) or
+  at 80 mph (DAT_00619498) or more, 1 beyond 14 m (DAT_006D9104 196), else 0. It is not the draw's LOD +0xBC
+  (FUN_004608C8, the camera's distance), which the port took it for: the walkers then moved with the camera, and as they
+  draw on the simulation's seed, a replay under the director's camera left the recording. Live (PCSX2, San Diego CTF):
+  a replay with DAT_006D9108 / 6D910C set to 10⁶ has the same walkers and seed as one without. The ground probe
+  (+0x18D) needs level 0 and the slice +0x19A (0x460E68..0x460E84). At level 0 a walker in reaction kinds 0..2
+  (+0x174 not 5, +0x17C below 3) also gets the car's position in its look object (+0xDC) +0x0C, else 0: GU-186.
 - **Obstacle table** (root +0xDC → 20 × {object, f32 distance²}, stored empty as (0, 100000.0)): FUN_00465060 refills it
   (FUN_00464E78) only when DAT_006194A8 is positive (DAT_006194AD = 1), then zeroes the count (FUN_0045FA40) before the
   instances update. The refill queries the level (DAT_00619EEC, vtable 0x6274B8 vt+0xC8 / vt+0xCC) with a sphere of
