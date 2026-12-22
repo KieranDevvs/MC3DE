@@ -7791,8 +7791,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       - Cost at 2560 x 1440 on an RTX 4080 SUPER (`--bench`, Tokyo in rain, 200 frames): off 7.0 ms a frame, DLAA 11.4,
         Quality 9.7, Performance 9.4, Ultra Performance 8.9. The processor is the limit there (T-09), so the modes that
         draw fewer pixels do not make the game faster on this card; slower cards are not measured.
-      - Not done: NVIDIA's marks on a splash or credits screen, which its licence asks of a build passed on, so
-        `tools/release.py` leaves DLSS out unless given `--dlss`.
+      - `tools/release.py` packs it whenever the SDKs are there, with the option still off (Kieran, 2026-12-22: the port is
+        for private use). NVIDIA's marks, which its licence asks of a build passed on, are not shown.
 
 ## 19. Tooling, testing and QA (`T`)
 

@@ -31,9 +31,9 @@ engine system.
 Set `DLSS_SDK` to a clone of NVIDIA's DLSS SDK (github.com/NVIDIA/DLSS, 310.9.1 used) and `VULKAN_SDK` to the Vulkan SDK
 before `cargo build`; it needs a C compiler. Without them the engine builds the same but its DLSS option stays off.
 Nothing of the SDK goes in the repository. `mc3 <scene> --shot x.png --dlss quality --dlss-check 48 <dir>` compares the
-last frames of a drive with a 16-sample picture of each. `python tools/release.py` leaves DLSS out; `--dlss` packs it.
-Read the SDK's licence before passing such a build on: among other things it asks for NVIDIA's marks on the splash or
-credits screen, which the game does not show, and for notice to NVIDIA before a commercial release.
+last frames of a drive with a 16-sample picture of each. With both set, `python tools/release.py` packs DLSS too; the
+option still starts off. Such builds are for private use: the game does not show the NVIDIA marks that the SDK's licence
+asks of a build passed on.
 
 ## Architecture
 
