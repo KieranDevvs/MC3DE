@@ -1554,6 +1554,9 @@ pub struct DynLayerId(usize);
 struct DynLayer {
     kind: DynKind,
     group: wgpu::BindGroup,
+    /// What `group` binds besides the renderer's own, to make it again (`Renderer::reconfigure`).
+    params: wgpu::Buffer,
+    texture: wgpu::TextureView,
     identity: wgpu::Buffer,
     vertices: Option<wgpu::Buffer>,
     indices: Option<wgpu::Buffer>,
@@ -1684,8 +1687,8 @@ pub struct Renderer {
     cone: headlight::ConePipelines,
     /// The player's headlight cone (`set_headlight_cone`).
     cone_draw: Option<headlight::ConeDraw>,
-    /// `fx_hlight_glow` as the sun's group 1 (`set_sun_texture`).
-    sun_glow: Option<wgpu::BindGroup>,
+    /// `fx_hlight_glow` as the sun's group 1 (`set_sun_texture`), and its texture.
+    sun_glow: Option<(wgpu::BindGroup, wgpu::TextureView)>,
     /// The light trails' pipelines and `led` target, and this frame's draw (`set_trails`).
     trails: trails::TrailPipelines,
     trail_draw: Option<trails::TrailDraw>,
@@ -2977,23 +2980,57 @@ impl Renderer {
             contents: bytemuck::bytes_of(&params),
             usage: wgpu::BufferUsages::UNIFORM,
         });
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("dynamic"),
-            layout: &self.material_layout,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view) },
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&self.white) },
-                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-            ],
-        });
+        let group = self.dynamic_group(device, &buffer, &view);
         let identity = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("dynamic-instance"),
             contents: bytemuck::cast_slice(&instance_data(&Mat4::IDENTITY, [1.0; 4], None, 0, [1.0; FADE_VIEWS])),
             usage: wgpu::BufferUsages::VERTEX,
         });
-        self.dynamic.push(DynLayer { kind, group, identity, vertices: None, indices: None, index_count: 0, after_glow: false, after_sun: false, reflection: false, view: None });
+        self.dynamic.push(DynLayer { kind, group, params: buffer, texture: view, identity, vertices: None, indices: None, index_count: 0, after_glow: false, after_sun: false, reflection: false, view: None });
         DynLayerId(self.dynamic.len() - 1)
+    }
+
+    fn dynamic_group(&self, device: &wgpu::Device, params: &wgpu::Buffer, texture: &wgpu::TextureView) -> wgpu::BindGroup {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("dynamic"),
+            layout: &self.material_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: params.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(texture) },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&self.white) },
+                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+            ],
+        })
+    }
+
+    /// Changes the MSAA sample count and the PS2 look's texture filtering of a renderer in use (PC options, U-09): the
+    /// pipelines are made again. The dynamic layers and the sun's texture keep their ids. The models stay while the
+    /// filtering does; a change of it needs their textures uploaded again, so they are dropped and true is returned:
+    /// the caller adds them anew. The render targets have to be created again either way (`create_targets`).
+    pub fn reconfigure(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, samples: u32, ps2_look: bool) -> bool {
+        let mut new = Renderer::new(device, queue, self.color_format, samples);
+        if ps2_look {
+            new.use_ps2_filtering(device);
+        }
+        let old = std::mem::replace(self, new);
+        self.render_scale = old.render_scale;
+        self.fixed_size = old.fixed_size;
+        self.fxaa = old.fxaa;
+        self.gpu_timer = old.gpu_timer;
+        self.display_level = old.display_level;
+        self.object_rigs = old.object_rigs;
+        self.debris = old.debris;
+        self.dynamic = old.dynamic;
+        for i in 0..self.dynamic.len() {
+            self.dynamic[i].group = self.dynamic_group(device, &self.dynamic[i].params, &self.dynamic[i].texture);
+        }
+        self.sun_glow = old.sun_glow.map(|(_, view)| (self.sun_group(device, &view), view));
+        if ps2_look != old.ps2_mips {
+            return true;
+        }
+        self.models = old.models;
+        self.traffic = old.traffic;
+        false
     }
 
     /// Draws a layer after the frame-buffer glow (the view draw's calls after FUN_001CD4B0, 0x511C18: the glow lists,
@@ -3066,14 +3103,18 @@ impl Renderer {
     /// The sun's texture (`fx_hlight_glow`, mcGlow +0x128), RGBA8; the sun is drawn only once it is set.
     pub fn set_sun_texture(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u32, rgba: &[u8]) {
         let view = texture(device, queue, width, height, rgba).1;
-        self.sun_glow = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
+        self.sun_glow = Some((self.sun_group(device, &view), view));
+    }
+
+    fn sun_group(&self, device: &wgpu::Device, view: &wgpu::TextureView) -> wgpu::BindGroup {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("sun glow"),
             layout: &self.sun.glow_layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(view) },
                 wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
             ],
-        }));
+        })
     }
 
     /// Replaces this frame's quads of a dynamic layer.
@@ -3623,7 +3664,7 @@ impl Renderer {
         // The frame-buffer glow: one view covering the frame only.
         let glow = frame.fb_glow.filter(|g| single && viewport.is_none() && g.tap_count > 0);
         // The sun: one view covering the frame (0x511D48 is behind the same player-count test), with its texture.
-        let sun = frame.sun.filter(|_| single && viewport.is_none()).zip(self.sun_glow.as_ref());
+        let sun = frame.sun.filter(|_| single && viewport.is_none()).zip(self.sun_glow.as_ref().map(|(group, _)| group));
         // The light trails: FUN_001D0420 at 0x511D08 is behind the same player-count test.
         let trail = self.trail_draw.as_ref().filter(|_| single && viewport.is_none());
         // The sense of speed: one view covering the frame (FUN_001DC108 returns with more than one local player).

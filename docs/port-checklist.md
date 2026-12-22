@@ -5606,7 +5606,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `pc_controls_keyboard_only.map`; unknown actions or keys are logged); written with defaults on first run.
       In-game: the game's own option screens (S-04) and the port's PC Options screen (2026-12-08, U-09: resolution,
       window mode, v-sync, MSAA, FXAA, render scale, PS2 look, draw / car detail distance, HUD aspect, mouse steering,
-      manual gearbox; saved on back, applied at the next start). The backend, the user volume sliders and the
+      manual gearbox; applied at each step since 2026-12-22, saved on back). The backend, the user volume sliders and the
       keyboard bindings stay file-only (the game's Audio Options set its own volumes))
 - [x] E-08 Logging, crash reports, panic handling (env_logger with `RUST_LOG`; panic hook logs and writes
       `mc3-crash.txt` with a backtrace beside the executable)
@@ -7460,8 +7460,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
         list's scroll, and the wheel steps the selection.
       - Value rows by mouse: a left click on a value row's left / right half steps it (`PauseMenu::click_side`).
       - PC options screen (2026-12-08): MenuGeneral's port line `PC Options` (screen 0xF0) with the graphics,
-        HUD aspect, mouse steering and gearbox settings (frontend.md "PC keyboard and mouse"; applied at the next
-        start).
+        HUD aspect, mouse steering and gearbox settings (frontend.md "PC keyboard and mouse"). Since
+        2026-12-22 each step applies without a restart (`App::apply_pc_option`; every line stepped in the running
+        game, the window's size read back from Windows for the resolution and window mode).
       - Keyboard rebinding (2026-12-08): MenuGeneral's port line `Keyboard Config` (screen 0xF1) on the controller
         screen's layout: `Load: PC Default`, then each PC map action with its keys; cross waits for a key (Escape
         cancels), square / Delete clears, triangle saves `key_bindings` (`App::update_key_config`).

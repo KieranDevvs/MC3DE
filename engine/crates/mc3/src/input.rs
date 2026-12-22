@@ -189,6 +189,15 @@ impl Input {
         self.sensitivity = g;
     }
 
+    /// The PC options' gearbox and mouse steering (None: off).
+    pub fn set_manual(&mut self, manual: bool) {
+        self.manual = manual;
+    }
+
+    pub fn set_mouse_map(&mut self, map: Option<PadMap>) {
+        self.mouse_map = map;
+    }
+
     pub fn new(map: Option<KeyboardMap>, pad_map: Option<PadMap>, mouse_map: Option<PadMap>, physical_pads: bool, manual: bool, sensitivity: f32) -> Self {
         let gilrs = physical_pads.then(gilrs::Gilrs::new).and_then(|result| match result {
             Ok(g) => {

@@ -140,8 +140,9 @@ pub struct Settings {
     pub mods: Vec<String>,
 }
 
-/// The graphics scales read where the camera and the car LOD are computed (PC-03), set once at start-up.
-static GRAPHICS: std::sync::OnceLock<(f32, f32, bool, u8)> = std::sync::OnceLock::new();
+/// The graphics scales read where the camera and the car LOD are computed (PC-03): the LOD distances, the far plane, the car
+/// shadows and the effects quality, their defaults until set.
+static GRAPHICS: std::sync::Mutex<(f32, f32, bool, u8)> = std::sync::Mutex::new((1.0, 1.0, true, 2));
 
 /// The game's audio option defaults (FUN_004BC790): SFX 0.8, Voice 1, Music 1, Player Vehicle 0.6.
 pub const GAME_VOLUMES: [f32; 4] = [0.8, 1.0, 1.0, 0.6];
@@ -187,27 +188,27 @@ pub const HUD_ARROWS: [&str; 3] = ["Middle", "Classic", "Off"];
 /// The sound modes in option order (FUN_00384390: `CM_Stereo`, `CM_Surround`, `CM_Mono`).
 pub const SOUND_MODES: [&str; 3] = ["Stereo", "Surround", "Mono"];
 
-/// Startup settings shared by all views.
+/// The graphics settings shared by all views, set at the start and by the PC options screen.
 pub fn set_graphics(s: &Settings) {
-    let _ = GRAPHICS.set((s.lod_bias, s.draw_distance, s.shadows, s.effects_quality));
+    *GRAPHICS.lock().unwrap() = (s.lod_bias, s.draw_distance, s.shadows, s.effects_quality);
 }
 
 pub fn shadows() -> bool {
-    GRAPHICS.get().map_or(true, |g| g.2)
+    GRAPHICS.lock().unwrap().2
 }
 
 pub fn effects_quality() -> u8 {
-    GRAPHICS.get().map_or(2, |g| g.3)
+    GRAPHICS.lock().unwrap().3
 }
 
 /// The car LOD distance scale (1 unless set).
 pub fn lod_bias() -> f32 {
-    GRAPHICS.get().map_or(1.0, |g| g.0)
+    GRAPHICS.lock().unwrap().0
 }
 
 /// The far-plane scale (1 unless set).
 pub fn draw_distance() -> f32 {
-    GRAPHICS.get().map_or(1.0, |g| g.1)
+    GRAPHICS.lock().unwrap().1
 }
 
 /// The PS2 game's frame size (FUN_004BF418 display mode 2, DAT_0070E510 / 514).

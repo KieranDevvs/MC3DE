@@ -257,7 +257,7 @@ pub const PC_OPTIONS_SCREEN: u8 = 0xF0;
 
 /// The PC options screen (a port addition, U-09 / PC-03 / E-07): the `settings.json` options the game has no screen
 /// for, one value line each (left / right step it, `pc_option_step`), in English (the game's tables have no such
-/// strings), and a closing note line. They take effect at the next start; back saves them.
+/// strings). A step takes effect at once (`App::apply_pc_option`); back saves them.
 pub fn pc_options_items(s: &crate::settings::Settings) -> Vec<Item> {
     let on = |b: bool| if b { "On" } else { "Off" };
     let lines = [
@@ -275,9 +275,7 @@ pub fn pc_options_items(s: &crate::settings::Settings) -> Vec<Item> {
         format!("Mouse Steering: {}", on(s.mouse_steering)),
         format!("Manual Gearbox: {}", on(s.manual_transmission)),
     ];
-    let mut v: Vec<Item> = lines.into_iter().enumerate().map(|(i, l)| Item { label: l.into(), action: Action::PcOption(i as u8), value: true }).collect();
-    v.push(Item { label: "Changes apply at the next start".into(), action: Action::Header, value: false });
-    v
+    lines.into_iter().enumerate().map(|(i, l)| Item { label: l.into(), action: Action::PcOption(i as u8), value: true }).collect()
 }
 
 /// One PC options line stepped by `dir` (−1 / 1): the toggles flip, the scales move by 0.25 within the ranges
@@ -1824,8 +1822,8 @@ mod tests {
     fn pc_options() {
         let mut s = crate::settings::Settings::default();
         let items = pc_options_items(&s);
-        assert_eq!(items.len(), 13);
-        assert!(items[..12].iter().all(|i| i.value) && items[12].action == Action::Header);
+        assert_eq!(items.len(), 12);
+        assert!(items.iter().all(|i| i.value));
         pc_option_step(&mut s, 5, 1);
         assert_eq!(s.render_scale, 1.25);
         for _ in 0..10 {

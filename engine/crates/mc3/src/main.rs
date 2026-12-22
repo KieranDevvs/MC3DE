@@ -5843,6 +5843,28 @@ impl Game {
         }
     }
 
+    /// The renderer dropped every model (`Renderer::reconfigure`): `upload` and the lazy uploads start again.
+    fn forget_models(&mut self) {
+        self.city_model = None;
+        self.city_kept = false;
+        self.built_city = None;
+        self.car_model = None;
+        self.stale_ped_models.clear();
+        for (_, id) in &mut self.banger_models {
+            *id = None;
+        }
+        for body in self.ped_assets.iter_mut().flat_map(|a| a.bodies.iter_mut().flatten()) {
+            body.models.clear();
+        }
+        let riders = self.opponents.iter_mut().filter_map(|o| o.rider_draw.as_mut());
+        for actor in riders.chain(&mut self.player_rider).chain(&mut self.shelved_riders).chain(&mut self.cutscene_actors) {
+            actor.model = None;
+            if let Some(h) = &mut actor.head {
+                (h.model, h.drawn) = (None, None);
+            }
+        }
+    }
+
     fn upload_bangers(&mut self, renderer: &mut Renderer, device: &wgpu::Device, queue: &wgpu::Queue) {
         for (scene, id) in &mut self.banger_models {
             if id.is_none() {
@@ -14645,6 +14667,20 @@ impl Gfx {
         }
     }
 
+    /// Takes `config` up: the surface (or `--hidden`'s frame) and the targets drawn into.
+    fn configure(&mut self) {
+        match &mut self.display {
+            DisplayTarget::Desktop(_, surface) => surface.configure(&self.device, &self.config),
+            DisplayTarget::Offscreen(texture) => *texture = offscreen_target(&self.device, &self.config),
+        }
+        self.targets = self.renderer.create_targets(&self.device, self.config.width, self.config.height);
+    }
+
+    fn resize(&mut self, width: u32, height: u32) {
+        (self.config.width, self.config.height) = (width.max(1), height.max(1));
+        self.configure();
+    }
+
     fn acquire(&self) -> Option<GameFrame> {
         match &self.display {
             DisplayTarget::Offscreen(texture) => Some(GameFrame { texture: texture.clone(), present: None }),
@@ -14713,8 +14749,7 @@ fn load_hud(ui: &mut mc3_render::ui::UiLayer, device: &wgpu::Device, queue: &wgp
     game.car.as_ref()?;
     let tune = std::path::PathBuf::from(game.tune_dir.as_deref()?);
     let mut hud = hud::Hud::load(ui, device, queue, &tune, &game.scene_dir.join("hud"), &game.scene_dir.join("strings").join("fonts"), settings.lang(), slot, hud_color(game, slot.slot as usize));
-    // In the PS2 look the HUD is drawn into the 512 x 448 frame, which it fills as on the PS2 (R-23).
-    hud.stretch = settings.ps2_look || settings.hud_aspect.eq_ignore_ascii_case("stretch");
+    hud.stretch = hud_stretch(settings);
     Some(hud)
 }
 
@@ -16748,6 +16783,40 @@ fn audio_root(args: &Args) -> std::path::PathBuf {
 
 /// The front end's load (FUN_001A5B08) from the set-up `args`: its city, time and weather with nothing of the
 /// race, the garage or the race editor, and no player car or collision world, as the default start loads.
+/// The PC data's mouse map with the mouse steering option on.
+fn mouse_map(args: &Args) -> Option<controlmap::PadMap> {
+    if !args.settings.mouse_steering {
+        return None;
+    }
+    let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
+    let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
+    controlmap::PadMap::load(&root.join("tune").join("controller").join("pc_controls_mouse.map")).map_err(|e| log::warn!("mouse map: {e:#}")).ok()
+}
+
+fn present_mode(settings: &settings::Settings) -> wgpu::PresentMode {
+    if settings.vsync { wgpu::PresentMode::AutoVsync } else { wgpu::PresentMode::AutoNoVsync }
+}
+
+/// The settings' window mode for winit (None: windowed).
+fn fullscreen(settings: &settings::Settings) -> Option<winit::window::Fullscreen> {
+    (settings.window_mode == settings::WindowMode::Borderless).then_some(winit::window::Fullscreen::Borderless(None))
+}
+
+/// The HUD fills the frame: in the PS2 look it is drawn into the 512 x 448 frame, as on the PS2 (R-23).
+fn hud_stretch(settings: &settings::Settings) -> bool {
+    settings.ps2_look || settings.hud_aspect.eq_ignore_ascii_case("stretch")
+}
+
+/// `--hidden`'s frame.
+fn offscreen_target(device: &wgpu::Device, config: &wgpu::SurfaceConfiguration) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("hidden control frame"),
+        size: wgpu::Extent3d { width: config.width, height: config.height, depth_or_array_layers: 1 },
+        mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2,
+        format: config.format, usage: config.usage, view_formats: &[],
+    })
+}
+
 fn front_end_args(args: &Args) -> Args {
     let mut a = args.clone();
     a.car = None;
@@ -19997,7 +20066,7 @@ impl Paused {
         let mut p = Paused::front_end_screen(tune, lang, "menugameoptions.ui", "bg_options", frontend::pc_options_items(s), frontend::GAME_OPTION_SCREEN, Some("PC OPTIONS"));
         // Eight rows at a time (the options screen's nine reach the button prompts), the list scrolling with the
         // selection (`PauseMenu::visible`).
-        p.menu.style.bbox = p.menu.style.row * 8.0 - 6.0;
+        p.menu.style.bbox = p.menu.style.row * 8.0;
         if let Some(player) = &mut p.player {
             player.set_global("Showcredits", flash::Value::Int(0));
         }
@@ -20791,7 +20860,7 @@ impl App {
             Window::default_attributes()
                 .with_title("Midnight Club 3: DUB Edition Remix (MC3DE engine)")
                 .with_inner_size(winit::dpi::PhysicalSize::new(self.args.size.0, self.args.size.1))
-                .with_fullscreen((self.args.settings.window_mode == settings::WindowMode::Borderless).then_some(winit::window::Fullscreen::Borderless(None))),
+                .with_fullscreen(fullscreen(&self.args.settings)),
         )?);
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor { backends: self.args.backends, ..wgpu::InstanceDescriptor::new_without_display_handle() });
         let surface = instance.create_surface(window.clone())?;
@@ -20804,7 +20873,7 @@ impl App {
         }
         // The frame buffers the loading screens draw over (`pages`), and the control channel's `shot`, copy the frame.
         config.usage |= pages::Pages::USAGE & surface.get_capabilities(&adapter).usages;
-        config.present_mode = if self.args.settings.vsync { wgpu::PresentMode::AutoVsync } else { wgpu::PresentMode::AutoNoVsync };
+        config.present_mode = present_mode(&self.args.settings);
         surface.configure(&device, &config);
         self.init_graphics(DisplayTarget::Desktop(window, surface), device, queue, config)
     }
@@ -20827,12 +20896,7 @@ impl App {
             alpha_mode: wgpu::CompositeAlphaMode::Auto,
             view_formats: Vec::new(),
         };
-        let target = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("hidden control frame"),
-            size: wgpu::Extent3d { width: config.width, height: config.height, depth_or_array_layers: 1 },
-            mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2,
-            format: config.format, usage: config.usage, view_formats: &[],
-        });
+        let target = offscreen_target(&device, &config);
         self.init_graphics(DisplayTarget::Offscreen(target), device, queue, config)?;
         log::info!("offscreen control loop {width}x{height}");
         while !self.quit {
@@ -22092,6 +22156,59 @@ impl App {
         self.update_general_options(pressed, dt);
     }
 
+    /// Takes up PC options line `line` (`frontend::pc_options_items`) after its step, without a restart (PC-only).
+    fn apply_pc_option(&mut self, line: u8) {
+        let s = &self.args.settings;
+        settings::set_graphics(s);
+        self.input.set_manual(s.manual_transmission);
+        if line == 10 {
+            let map = mouse_map(&self.args);
+            self.input.set_mouse_map(map);
+        }
+        self.args.size = (s.width, s.height);
+        let Some(g) = &mut self.gfx else { return };
+        match line {
+            0 | 1 => {
+                let window = g.window().map(|w| {
+                    if line == 1 {
+                        w.set_fullscreen(fullscreen(s));
+                    }
+                    // A borderless window keeps the screen's size; the resolution is for the window it goes back to.
+                    match s.window_mode {
+                        settings::WindowMode::Borderless => None,
+                        settings::WindowMode::Windowed => w.request_inner_size(winit::dpi::PhysicalSize::new(s.width, s.height)),
+                    }
+                });
+                match window {
+                    // Without a size here the window reports it (`WindowEvent::Resized`).
+                    Some(Some(size)) => g.resize(size.width, size.height),
+                    Some(None) => {}
+                    None => g.resize(s.width, s.height),
+                }
+            }
+            2 => {
+                g.config.present_mode = present_mode(s);
+                g.configure();
+            }
+            3..=6 => {
+                g.renderer.render_scale = s.render_scale;
+                g.renderer.fxaa = s.post_fxaa();
+                g.renderer.fixed_size = s.fixed_scene_size();
+                let samples = s.msaa_samples();
+                if (line == 6 || g.renderer.samples != samples) && g.renderer.reconfigure(&g.device, &g.queue, samples, s.ps2_look) {
+                    self.game.forget_models();
+                    self.game.upload(&mut g.renderer, &g.device, &g.queue);
+                }
+                g.targets = g.renderer.create_targets(&g.device, g.config.width, g.config.height);
+            }
+            _ => {}
+        }
+        for h in &mut g.huds {
+            h.stretch = hud_stretch(s);
+        }
+        log::info!("PC option {line} applied: {}x{} {:?}, {}x MSAA", g.config.width, g.config.height, g.config.present_mode, g.renderer.samples);
+    }
+
     /// A value line's step on an options screen (MenuSimple's left / right: the line's callback with −1 / 1); the
     /// settings file keeps the values (saved on back).
     fn option_step(&mut self, action: pause::Action, dir: i32) {
@@ -22135,7 +22252,10 @@ impl App {
             }
             // FUN_00352180: front end +0xEA + player flips and goes to the player's HUD (FUN_00272BF8).
             pause::Action::HudOption(4) => self.game.hud_on = !self.game.hud_on,
-            pause::Action::PcOption(n) => frontend::pc_option_step(s, n, dir),
+            pause::Action::PcOption(n) => {
+                frontend::pc_option_step(s, n, dir);
+                self.apply_pc_option(n);
+            }
             _ => {}
         }
     }
@@ -24889,10 +25009,7 @@ impl ApplicationHandler for App {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(size) => {
                 if let Some(g) = &mut self.gfx {
-                    g.config.width = size.width.max(1);
-                    g.config.height = size.height.max(1);
-                    if let DisplayTarget::Desktop(_, surface) = &g.display { surface.configure(&g.device, &g.config); }
-                    g.targets = g.renderer.create_targets(&g.device, g.config.width, g.config.height);
+                    g.resize(size.width, size.height);
                 }
             }
             WindowEvent::KeyboardInput { event, .. } => {
@@ -26205,11 +26322,7 @@ fn main() -> Result<()> {
             _ => controlmap::PadMap::load(&root.join("tune").join("controller").join("psx2_controls_automatic_a.map")).map_err(|e| log::warn!("player 2 pad map: {e:#}")).ok(),
         }
     };
-    let mouse_map = args.settings.mouse_steering.then(|| {
-        let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
-        let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
-        controlmap::PadMap::load(&root.join("tune").join("controller").join("pc_controls_mouse.map")).map_err(|e| log::warn!("mouse map: {e:#}")).ok()
-    }).flatten();
+    let mouse_map = mouse_map(&args);
     let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, !args.hidden, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_wipe: None, movie_wiped: false, boot_over: false, movie_prev_pad: 0, fe_music: false, garage_music: false, quit: false, wheel: 0.0, script_start: Instant::now(), movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, open_garage_movie: false, garage_movie: None, navsys: None, pause_font: None, sub_fonts: None, typed: Vec::new(), menu_prev_pad: 0, paused_by: 0, local_prev_pad: Vec::new(), menu_prev_mouse: 0, mouse_at: (0.5, 0.5), mouse_moved: false, race_ctrl: None, race_keys: None, career: None, career_movie: false, career_session: false, garage_return: None, test_drive: None, career_tokyo: false, session_city: None, replay_paused: false, replay_advance: false, replay_pending: None, replay_idle: 0.0, replay_keys: 0, car_choices: None, control: None, control_waits: Vec::new(), frames: 0, loading: Some(loading), background_load: None, pending_switch: None, args };
     if let Some(m) = pad2_map {
         app.input.set_pad2_map(m);

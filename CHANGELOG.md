@@ -6,6 +6,7 @@ it. A release needs its section here. Progress is tracked item by item in `docs/
 
 ## [Unreleased]
 
+- Every PC option takes effect as soon as it is changed, without restarting the game.
 - `Keyboard Mappings`, under Options beside `Controller Mappings`, sets the key of every driving and menu action.
 - With the keyboard in use, button prompts show the bound key as a picture of a keyboard key; with a pad, the pad's
   buttons as before.
