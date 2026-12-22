@@ -24,6 +24,9 @@ public sealed record CityShader(CityShaderKind Kind, int BaseTexture, int LayerT
 {
     /// <summary>Card UV scroll speed (texture widths / heights per second); see <see cref="CityMaterials.CardScroll"/>.</summary>
     public Vector2 UvScroll { get; init; }
+    /// <summary>city_texanimation: the texture objects in order (else empty) and the frames per second.</summary>
+    public IReadOnlyList<int> Frames { get; init; } = [];
+    public float FrameRate { get; init; }
     /// <summary>Class-2 shaders (tag 0x7A1FC8): the template index (flags &gt;&gt; 15) &amp; 0x7F, else -1.</summary>
     public int Template { get; init; } = -1;
     /// <summary>Why the card's UV waveforms could not be reduced to a constant scroll, or null.</summary>
@@ -103,6 +106,9 @@ public sealed class CityMaterials
     /// +0x1C → the texture-matrix waveforms (<see cref="CardScroll"/>) }. The +0x10 slot's texture is the card's
     /// gradient (e.g. the light cone of s_prop_light_card_01x); the +0x08 tint is runtime-dependent (GU-31).</summary>
     public const uint CardTag = 0x007B2258;
+    /// <summary>Class 0x14 `city_texanimation` (vtable 0x635B10): +0x0C rate (f32), +0x10 count (u8), +0x14 → the textures;
+    /// the bind FUN_00597958 takes texture (int)(rate · clock) % count.</summary>
+    public const uint TexAnimTag = 0x007B21F8;
     /// <summary>Named shaders (class 1: water.shader, road_reflector.shader, sign arrows): texture in the +0x10 slot.</summary>
     public const uint NamedTag = 0x007A1F58;
     /// <summary>`garage_car_chrome`'s class: a named shader whose one texture draws through its texgen (GU-182).</summary>
@@ -144,6 +150,13 @@ public sealed class CityMaterials
         // Card (0x7B2258) and named (0x7A1F58: water, road reflector, sign arrows) shaders keep the texture in the
         // +0x10 slot record (+0).
         if ((tag is CardTag or NamedTag or ChromeTag) && baseTex < 0 && Valid(U32(o + 0x10))) baseTex = Tex(Reb(U32(o + 0x10)));
+        if (tag == TexAnimTag && Valid(U32(o + 0x14)))
+        {
+            int list = Reb(U32(o + 0x14));
+            var frames = Enumerable.Range(0, _data[o + 0x10]).Select(k => Tex(list + 4 * k)).ToList();
+            if (frames.Count > 0 && frames.All(f => f != -1))
+                return new CityShader(CityShaderKind.Simple, frames[0], -1, Vector4.One, Vector2.One) { Frames = frames, FrameRate = F(o + 0x0C) };
+        }
         if (baseTex == -1) return null;
         return tag switch
         {

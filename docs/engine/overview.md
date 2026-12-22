@@ -125,7 +125,7 @@ single-pass lit class; 0x10 serves both `chrome` and `city_window`, two-layer cl
 | 0x10 | chrome, city_window |
 | 0x11 | exhaust_chrome, city_road |
 | 0x12 | masked_chrome |
-| 0x13 | city_flarebg, city_flarelightmap (city and props: manager 3, vtable 0x635B68, draw FUN_005971C0, GU-189) |
+| 0x13 | city_flarebg, city_flarelightmap (city and props: manager 3, vtable 0x635B68, draw FUN_005971C0, GU-189: city.md "Turning cards") |
 | 0x14 | city_texanimation (manager 3, vtable 0x635B10, bind FUN_00597958, GU-189) |
 | 0x19 | more_chrome_wheel_hi_lod |
 | 0x20 | default_shiny |

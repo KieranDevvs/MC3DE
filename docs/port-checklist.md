@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 438 / 453 items checked (97%)**
+**Progress: 440 / 453 items checked (97%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -3125,9 +3125,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       FUN_00421408), the left stick past 0.7 moves the cursor (FUN_00421798), and what is held while a menu opens counts
       (FUN_004210F0). `input::MenuRepeat`, frontend.md "Menu lists"; test `held_menu_buttons_repeat`; timing, stick and held
       buttons measured on PCSX2 in the pause menu.
-- [ ] GU-189 City cards and signs: `city_flarebg` / `city_flarelightmap` cards turn about their Y axis to the camera, scroll out
-      of step and are mirrored by position (FUN_005971C0); `city_texanimation` signs change frame (FUN_00597958). Drawn
-      fixed and still. Corrects GU-31 / F-34, which gave these classes the car's shaders.
+- [x] GU-189 City cards and signs (opened and closed 2026-12-22): `city_flarebg` / `city_flarelightmap` cards turn about
+      their Y axis to the camera, scroll out of step and are mirrored by position (FUN_005971C0; `card_model`);
+      `city_texanimation` signs change frame (FUN_00597958; `CityMotion::Frames`). Corrects GU-31 / F-34 / R-09, which gave
+      these classes the car's shaders or called the signs unused. City.md "Turning cards". Seen in Atlanta renders before and
+      after; not compared with the PS2 picture. The city models must be exported again (`mc3de world`): older exports draw as
+      before. Tests `an_animated_sign_steps_through_its_frames`, `City_signs_and_cards_carry_their_motion`.
 - [ ] GU-190 `trythisathome`: the bike's fire and its wind loop (FUN_004BD938, FUN_0056F418, FUN_0056F540, FUN_0056F578).
       The flag is set and never read (F-19).
 - [ ] GU-191 Powerups: the active one's lightning arcs (FUN_002F1F18, FUN_002F39B8) and the ended one's shrinking icon
@@ -3140,8 +3143,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       shipped game is not established.
 - [ ] GU-194 Texture detail bias (FUN_002B64D0): -3.5 with one player, +0.5 in split screen. The port has none; whether to
       reproduce a PS2 sampling choice is undecided.
-- [ ] GU-195 Break parts and props: impact and bounce sounds (FUN_0038B2E0, FUN_0038B510), a knocked prop's pitch by force
-      (FUN_00388678), the oldest part beyond 200 m freed (FUN_00394190).
+- [x] GU-195 Break parts and props (opened and closed 2026-12-22): impact and bounce sounds (FUN_0038B2E0, FUN_0038B510), a
+      knocked prop's pitch by force (FUN_00388678), the oldest part beyond 200 m freed (FUN_00394190). City.md "Loose parts'
+      sounds and range". Test `a_broken_part_clatters_three_times_and_is_freed_far_away`; not listened to in a run.
 - [x] GU-196 Small screen effects (opened and closed 2026-12-22): scroll arrows on long lists (FUN_0058AB58; seen on the
       controller settings' list), the career map picture's 0.5 s fade (FUN_00290428, FUN_00277CA0) and the 0.5 s music fade
       when leaving a race (FUN_001AD3F8, FUN_001A5048). Frontend.md "Menu lists", audio.md. Tests
@@ -5676,8 +5680,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       props draw in pass 0x20 before the traffic, the props with `alpha` after the city's blend slot. Interims GU-125.)
 - [x] R-09 All city shader types (F-34): water, reflectors, scrolling/animated textures, light shafts, specular:
       water, road reflectors, texture scroll, the light-shaft slot and the light cards (with their compiled tint,
-      GU-31) per F-34; `city_specular` with R-10. `city_texanimation` and `city_lightshaft` are templates no exported
-      asset references
+      GU-31) per F-34; `city_specular` with R-10. `city_lightshaft` is a template no exported asset references;
+      `city_texanimation` and the cards' turning came with GU-189
 - [x] R-10 Daytime window reflections and `city_specular`: no city pack uses template 2 `city_window_daytime`
       (every window shader runs template 1 `city_window`, already ported), so the reflection is `city_specular` only
       (one named shader each in Atlanta, Detroit and San Diego; city.md "Specular"). Its texgen is reversed from VU

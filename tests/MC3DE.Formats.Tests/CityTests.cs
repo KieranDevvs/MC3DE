@@ -8,6 +8,21 @@ public class CityTests
 {
     private const string City = "resources/city/atlanta_midnight_clear";
 
+    /// <summary>GU-189: Atlanta's animated signs list 2 to 4 textures at 0 to 7 frames a second; the props hold the cards.</summary>
+    [GameFact]
+    public void City_signs_and_cards_carry_their_motion()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        var materials = new CityMaterials(assets.Read(assets.Entries.First(e => e.Name == City + ".pck")));
+        var signs = Enumerable.Range(0, 1329).Select(id => materials.Shader(id)).Where(s => s is { Frames.Count: > 0 }).ToList();
+        Assert.True(signs.Count >= 10, $"{signs.Count} animated signs");
+        Assert.All(signs, s => { Assert.InRange(s!.Frames.Count, 2, 4); Assert.InRange(s.FrameRate, 0, 7); Assert.Equal(s.Frames[0], s.BaseTexture); });
+
+        var props = new ModelLoader(assets).LoadPropLibrary("resources/prop/atlanta_midnight_clear_props.pck");
+        Assert.Equal(4, props.Billboards.Count);
+        Assert.Single(props.TextureFrames);
+    }
+
     [GameFact]
     public void City_meshes_materials_and_textures_resolve()
     {

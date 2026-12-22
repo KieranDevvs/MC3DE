@@ -248,7 +248,7 @@ Solved via the game's per-level texture accessor (`FUN_002b7cd0`), which reads a
   | `0x007A1FC8` | 533 | `{ tag, flags, tex [, rgba f32 x4] }` | class 2, template (flags >> 15) & 0x7F: `0x2430002` = 6 `doublesided`; `0x3428002` = 5 `hdr_object` with `basecolor` = the RGBA (0..255; tint rgb / 255, alpha ((a + 1) >> 1) / 128) |
   | `0x007B2318` | 1,151 | `{ tag, 0x7808010, base, layer, rgba f32 x4 }` | **window**: base alpha (0/255) masks the panes (RGB black); the layer (lit interiors) uses the mesh's **second UV set** (V4-16 `zw`; distinct from `xy` in 643/687 materials), tinted |
   | `0x007B22B8` | 434 | `{ tag, 0x7020011, base, detail, su, sv }` | **detail**: a shared 128x128 PSMT4 alpha-only grain (RGB 0, alpha 0-30) tiled `su x sv` (2-16) over the base UVs, blended `Cd * (1 - As)` |
-  | `0x007B21F8` | 18 | `{ tag, 0x14, tex, rate f32, frames u8, textures }` | **animated sign** `city_texanimation` (corrected 2026-12-22: class 0x14 of shader manager 3, vtable 0x635B10, not the car's brake glow): FUN_00597958 binds frame (int)(rate · clock) mod frames. Not ported (GU-189): the still texture is drawn |
+  | `0x007B21F8` | 18 | `{ tag, 0x14, tex, rate f32, frames u8, textures }` | **animated sign** `city_texanimation` (corrected 2026-12-22: class 0x14 of shader manager 3, vtable 0x635B10, not the car's brake glow): FUN_00597958 binds frame (int)(rate · clock) mod frames. Ported (GU-189): `CityShader.Frames`, exported as `extras.mc3 = { kind: "frames", frameRate, frames }` |
   | `0x007A1F58` | 18 | named (`water.shader`, `road_reflector.shader`) | special |
 
   Texture fields point at a texture object or a binding (`0x007A20E0`, texture at `+0x0C`).
@@ -815,10 +815,18 @@ the prop (FUN_004A3B30 over FUN_004A2D60, N·s) reaches the record's threshold +
 1 for six), only when neither contact body's archetype TypeFlags (FUN_004A1B28 / FUN_004A1B60 → phInst +4 →
 +0x10) is exactly 4 or 8: 8 is the player car's (set-up 0x50C06C), 4 the AI cars' (0x416798; opponent-ai.md
 "Collision slide"); props carry 0x402 / 0x2 and the traffic `.phys` 641 / 4736. So a knocked prop sounds on the
-ground and other props, not on cars. The +0x48 path needs +0x4C values 2..4, which nothing sets. Ported: `PropPhysics.ReadSounds` exports the bound records with the
+ground and other props, not on cars. For a whole prop the +0x48 path needs +0x4C values 2..4, which nothing sets; the
+loose break parts use it (below). When one body of the contact is the world, FUN_00388678 also sets the voice's pitch to
+1.5 − 0.5 · min(1, (J − 1000) / 1000), J the impulse, so harder hits sound lower. Ported: `PropPhysics.ReadSounds` exports the bound records with the
 archetype (`sounds`), `Props` queues the activation sound (`take_sounds`) and `GameAudio::play_prop` plays it, one
 voice per type, at gain (1 − (d − near) / (far − near))^e × `Impacts.Volume` (0.69) × the SFX option, updated each
 frame from the nearest listener; `Props::contact_sounds` adds the second record's sound after each step.
+
+**Loose parts' sounds and range (traced and ported 2026-12-22, GU-195).** A break part counts its hits, contacts with the
+two car types excepted (FUN_0038B2E0). The first impulse to reach the second record's threshold plays that voice when it
+is idle; each of the next three to reach the +0x48 record's threshold restarts that record's voice at a lower volume,
+and later hits are silent. FUN_0038B510 moves both voices with the part (`Body::part_sounds`). Each frame FUN_00394190
+returns to the pool the oldest part that is more than 200 m (in x / z) from every player (`Props::free_far_part`).
 
 **Sleep (traced 2026-12-07).** Every active level record (0x2C0 bytes at level +0x40) holds a sleep object at
 +0x270 (vtable 0x6348F0: update vt+0x0C FUN_004F27F0, reset vt+0x10 FUN_004F2748; bound to the body by FUN_004F26F8
@@ -1270,10 +1278,19 @@ replays it (any of bits 0xC0 set → the 4-byte form) into the GS state shadow D
 state, then applies the pass's texture and container (FUN_002B1BA0). `basecolor r g b a` (parser 0x2B17E0) is state
 8 = r | g << 8 | b << 16 | ((a + 1) >> 1) << 24, i.e. DAT_70000080, the colour the city programs read as mem 42.
 
-The class-0x13 draw FUN_003B94E8 (light cards; vtable shared with the car calipers) first writes DAT_70000080 from
-the caller's parameter array at the indices in bytes +0x30..+0x33, then calls FUN_002B2118 → FUN_002B1F40, whose
-state 8 overwrites it: every card stream has a basecolor, so the card's tint is its compiled template colour
-(Atlanta: e.g. `c8 f0 f0 f0 36`, `c8 ff ff ff 4b`, `c8 cc 3f 3f 66`) and the parameter-array read is dead.
+City and prop shaders belong to shader manager 3, so class 0x13 (light, smoke, fire and fountain cards) is drawn by
+FUN_005971C0 (vtable 0x635B68), not by the car caliper's FUN_003B94E8 (corrected 2026-12-22). Every card stream has a
+basecolor, so the card's tint is its compiled template colour (Atlanta: e.g. `c8 f0 f0 f0 36`, `c8 ff ff ff 4b`,
+`c8 cc 3f 3f 66`).
+
+**Turning cards (traced and ported 2026-12-22, GU-189).** FUN_005971C0 turns a mesh without light sets (every shipped
+card) to the camera. The instance keeps its y axis and its position; with d the unit vector from the position to the
+camera, x = unit(d × y) and z = unit(x × y). Two things vary by position (x, z): the clock the waveforms read runs
+(x + z) · 2.4333334 s ahead, and when (int)(1269 x) + (int)(1031 z) is even the x axis is negated (with the cull side
+swapped), so about half the cards are mirrored. Ported in the vertex stage (`card_model` in scene.wgsl; the reflection map
+turns them to its own camera), for materials exported with `extras.mc3.billboard`; cards draw without culling, so the swap
+has no counterpart. Seen in Atlanta renders: smoke and light beams that were edge-on from the side now face the
+camera.
 
 ## Shader waveforms (`scales` / `scalet` / `slides` / `slidet`)
 

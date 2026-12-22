@@ -184,6 +184,10 @@ public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnly
     public IReadOnlySet<string> WaterMaterials { get; init; } = new HashSet<string>();
     /// <summary>Light-card UV scroll speeds (per second; CityMaterials.CardScroll), keyed by material texture key.</summary>
     public IReadOnlyDictionary<string, Vector2> UvScroll { get; init; } = new Dictionary<string, Vector2>();
+    /// <summary>Materials that turn to the camera (`CityShaderKind.Card`, FUN_005971C0).</summary>
+    public IReadOnlySet<string> Billboards { get; init; } = new HashSet<string>();
+    /// <summary>`city_texanimation` materials: frames per second and the texture keys (FUN_00597958).</summary>
+    public IReadOnlyDictionary<string, (float Rate, IReadOnlyList<string> Keys)> TextureFrames { get; init; } = new Dictionary<string, (float, IReadOnlyList<string>)>();
     /// <summary>Car placement offset along the local z (metres; <see cref="CarDefinition.ReadSpawnShift"/>), cars only.</summary>
     public float? SpawnShift { get; init; }
     /// <summary>Cars: the drop shadow quad (`neonglow.mesh`, shadows.md "Car drop shadow"): x, y, z, u, v per triangle
@@ -713,6 +717,8 @@ public sealed class ModelLoader
         var meshes = new Dictionary<int, (Mesh Mesh, List<string?> Textures)?>();
         var cards = new HashSet<int>();
         var scroll = new Dictionary<string, Vector2>();
+        var billboards = new HashSet<string>();
+        var frames = new Dictionary<string, (float, IReadOnlyList<string>)>();
         var tints = new Dictionary<string, Vector4>();
         var layers = new Dictionary<string, LayeredMaterial>();
         var states = new Dictionary<string, IReadOnlyDictionary<int, int>>();
@@ -765,11 +771,19 @@ public sealed class ModelLoader
                     // Materials are keyed by texture, and cards sharing a texture can scroll at different speeds
                     // (Detroit: 0.1 and 0.15), so a scrolling card gets its own key for the same texture.
                     // Cards also carry their template's `basecolor %3..%6` tint (GU-31), so tinted cards get a key per tint.
-                    if (sh.Kind != CityShaderKind.Card || (sh.UvScroll == Vector2.Zero && sh.Tint == Vector4.One)) return key;
-                    string keyed = key;
+                    if (sh.Frames.Count > 1 && sh.Frames.Select(RawTexture).ToList() is var own2 && own2.All(k => k is not null))
+                    {
+                        string animated = FormattableString.Invariant($"{key}@frames{id}");
+                        _slotTextures[animated] = _slotTextures[key];
+                        frames[animated] = (sh.FrameRate, own2!);
+                        return animated;
+                    }
+                    if (sh.Kind != CityShaderKind.Card) return key;
+                    string keyed = key + "@card";
                     if (sh.UvScroll != Vector2.Zero) keyed += FormattableString.Invariant($"@uv{sh.UvScroll.X:R},{sh.UvScroll.Y:R}");
                     if (sh.Tint != Vector4.One) keyed += FormattableString.Invariant($"@tint{sh.Tint.X:R},{sh.Tint.Y:R},{sh.Tint.Z:R},{sh.Tint.W:R}");
                     _slotTextures[keyed] = _slotTextures[key];
+                    billboards.Add(keyed);
                     if (sh.UvScroll != Vector2.Zero) scroll[keyed] = sh.UvScroll;
                     if (sh.Tint != Vector4.One) tints[keyed] = sh.Tint;
                     return keyed;
@@ -839,6 +853,8 @@ public sealed class ModelLoader
         return new Model($"{path}:props", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings)
         {
             UvScroll = scroll,
+            Billboards = billboards,
+            TextureFrames = frames,
             Tints = tints,
             Layers = layers,
             MaterialStates = states,
@@ -1968,6 +1984,8 @@ public sealed class ModelLoader
         var overridePasses = new Dictionary<string, CityPass>();
         var overrideCounts = new Dictionary<string, int>();
         var cityScroll = new Dictionary<string, Vector2>();
+        var cityBillboards = new HashSet<string>();
+        var cityFrames = new Dictionary<string, (float, IReadOnlyList<string>)>();
         var templateKeys = new Dictionary<string, int>();
         var templateSlots = new Dictionary<string, int>();
         var namedMeshes = new Dictionary<int, string>();
@@ -2006,6 +2024,9 @@ public sealed class ModelLoader
                 if (shader.Kind is CityShaderKind.Simple or CityShaderKind.Card && shader.Tint != Vector4.One) tints[key] = shader.Tint;
                 if (shader.Kind == CityShaderKind.Water) { waterKeys.Add(key); overridePasses[key] = CityPass.Water; }
                 if (shader.UvScroll != Vector2.Zero) cityScroll[key] = shader.UvScroll;
+                if (shader.Kind == CityShaderKind.Card) cityBillboards.Add(key);
+                if (shader.Frames.Count > 1 && shader.Frames.Select(RawTexture).ToList() is var frameKeys && frameKeys.All(k => k is not null))
+                    cityFrames[key] = (shader.FrameRate, frameKeys!);
                 if (shader.Template >= 0) templateKeys[key] = shader.Template;
                 if (shader.UvScrollProblem is { } problem) warnings.Add($"material {materialId}: UV waveform not decoded ({problem})");
                 // City road reflectors (shaderlib/city/road_reflector.shadert): their state mask +0x2C = 0x339 sets
@@ -2285,6 +2306,8 @@ public sealed class ModelLoader
             var props = LoadPropLibrary(library, colourTable);
             parts.AddRange(props.Parts);
             uvScroll = props.UvScroll;
+            cityBillboards.UnionWith(props.Billboards);
+            foreach (var (k, v) in props.TextureFrames) cityFrames[k] = v;
             propStates = props.MaterialStates;
             foreach (var (k, v) in props.Tints) tints[k] = v;
             foreach (var (k, v) in props.Layers) layers[k] = v;
@@ -2305,6 +2328,8 @@ public sealed class ModelLoader
                 .ToDictionary(k => k, k => (IReadOnlyDictionary<int, int>)new Dictionary<int, int> { [9] = 7 })
                 .Concat(propStates).ToDictionary(),
             UvScroll = uvScroll.Concat(cityScroll).ToDictionary(),
+            Billboards = cityBillboards,
+            TextureFrames = cityFrames,
             CityBounds = bounds.All(float.IsFinite) && bounds[0] < bounds[3] && bounds[2] < bounds[5] ? bounds : null,
         };
     }

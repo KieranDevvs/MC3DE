@@ -645,8 +645,32 @@ struct PaintUniform {
     spots: [[[f32; 4]; 2]; PAINT_SPOTS],
 }
 
+/// `CityMotion::Frames`: the rate and each frame's bind group and thumbnail variants.
+type TextureFrames = (f32, Vec<(wgpu::BindGroup, Option<ThumbVariants>)>);
+
+/// FUN_00597958's frame of `count` at clock `t`.
+fn texture_frame(rate: f32, t: f32, count: usize) -> usize {
+    ((rate * t) as i32).rem_euclid(count.max(1) as i32) as usize
+}
+
+impl GpuModel {
+    fn frame_of(&self, material: usize, t: f32) -> Option<&(wgpu::BindGroup, Option<ThumbVariants>)> {
+        let (rate, frames) = self.texture_frames.get(&material)?;
+        frames.get(texture_frame(*rate, t, frames.len()))
+    }
+
+    fn group(&self, material: usize, t: f32) -> &wgpu::BindGroup {
+        self.frame_of(material, t).map_or(&self.material_groups[material], |f| &f.0)
+    }
+
+    fn thumb(&self, material: usize, t: f32) -> Option<&ThumbVariants> {
+        self.frame_of(material, t).map_or_else(|| self.thumbs.get(material)?.as_ref(), |f| f.1.as_ref())
+    }
+}
+
 struct GpuModel {
     material_groups: Vec<wgpu::BindGroup>,
+    texture_frames: std::collections::HashMap<usize, TextureFrames>,
     window_params: Vec<(wgpu::Buffer, [f32; 4])>,
     decal_params: Vec<(wgpu::Buffer, MaterialParams)>,
     /// The light lenses (`Material::light`, `set_car_lights`).
@@ -757,6 +781,7 @@ impl ModelBuilder {
         let mut brake_params = Vec::new();
         let mut carbon_buffers = Vec::new();
         let mut thumbs = Vec::new();
+        let mut texture_frames = std::collections::HashMap::new();
         let mut pre_body_groups = Vec::new();
         let material_groups = scene
             .materials
@@ -866,6 +891,10 @@ impl ModelBuilder {
                     Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Tyre, .. } => crate::envmap::TYRE_TEXGEN,
                     _ => [0.0; 4],
                 } };
+                // The cards' mark for the vertex stage (scene.wgsl `card_model`).
+                if m.city == Some(mc3_assets::CityMotion::Card) {
+                    params._pad[3] = -1.0;
+                }
                 // GU-127: `sprocket`'s pass 1 (program 1's lit branch, `colorwrite a`) writes the texel alpha × ftoi0(the
                 // +128 byte · I · 128) >> 7; every sprocket vertex of the 14 bikes holds 255, so C = 127.
                 if m.template() == "sprocket" && matches!(m.layer, Layer::Rig { extra: mc3_assets::RigPasses::Masked { lit: true, .. }, .. }) {
@@ -934,14 +963,24 @@ impl ModelBuilder {
                 let group = |base_view: &wgpu::TextureView, layer_view: &wgpu::TextureView| group_of(&buffer, base_view, layer_view);
                 let thumb_of = |t: Option<usize>| t.and_then(|i| Some((thumb_views.get(i)?.as_ref()?, scene.textures[i].level_count as u32)));
                 let (base_thumb, layer_thumb) = (thumb_of(base), thumb_of(layer));
-                thumbs.push((base_thumb.is_some() || layer_thumb.is_some()).then(|| ThumbVariants {
-                    levels: [base_thumb.map_or(u32::MAX, |t| t.1), layer_thumb.map_or(u32::MAX, |t| t.1)],
-                    groups: [
-                        base_thumb.map(|(b, _)| group(b, layer_view)),
-                        layer_thumb.map(|(l, _)| group(base_view, l)),
-                        base_thumb.zip(layer_thumb).map(|((b, _), (l, _))| group(b, l)),
-                    ],
-                }));
+                let variants = |base_view: &wgpu::TextureView, base_thumb: Option<(&wgpu::TextureView, u32)>| {
+                    (base_thumb.is_some() || layer_thumb.is_some()).then(|| ThumbVariants {
+                        levels: [base_thumb.map_or(u32::MAX, |t| t.1), layer_thumb.map_or(u32::MAX, |t| t.1)],
+                        groups: [
+                            base_thumb.map(|(b, _)| group(b, layer_view)),
+                            layer_thumb.map(|(l, _)| group(base_view, l)),
+                            base_thumb.zip(layer_thumb).map(|((b, _), (l, _))| group(b, l)),
+                        ],
+                    })
+                };
+                thumbs.push(variants(base_view, base_thumb));
+                if let Some(mc3_assets::CityMotion::Frames { rate, textures }) = &m.city {
+                    let frames = textures.iter().map(|&t| {
+                        let view = views.get(t).unwrap_or(&self.white);
+                        (group(view, layer_view), variants(view, thumb_of(Some(t))))
+                    });
+                    texture_frames.insert(mi, (*rate, frames.collect()));
+                }
                 // GU-125: the pre-body block of the first car the traffic draw draws sees the begin's basecolor
                 // 0x00FFFFFF: mem 42 alpha 0 (scene.wgsl's program-15 alpha = tint.w × the instance's).
                 pre_body_groups.push(m.pre_body.then(|| {
@@ -1088,6 +1127,7 @@ impl ModelBuilder {
         let spheres = order.iter().map(|&i| scene.instances[i].sphere.map(glam::Vec4::from)).collect();
         BuiltModel(GpuModel {
             material_groups,
+            texture_frames,
             thumbs,
             pre_body_groups,
             pre_body_slots: None, traffic_copies: Vec::new(),
@@ -3945,7 +3985,7 @@ impl Renderer {
                         let prim = &model.primitives[batch.primitive];
                         pass.set_vertex_buffer(0, prim.vertices.slice(..));
                         pass.set_index_buffer(prim.indices.slice(..), wgpu::IndexFormat::Uint32);
-                        let thumb = model.thumbs.get(prim.material).and_then(|t| t.as_ref());
+                        let thumb = model.thumb(prim.material, frame.time);
                         // GU-125: the window car's slots of a pre-body material draw with its alpha-0 groups.
                         let pre_body = model.pre_body_groups.get(prim.material).and_then(|g| g.as_ref()).zip(model.pre_body_slots.as_deref())
                             .filter(|(_, k)| slots.clone().any(|s| k[s as usize]));
@@ -3989,7 +4029,7 @@ impl Renderer {
                                     None => pass.draw_indexed(indices.clone(), 0, range),
                                 };
                                 if thumb.is_none() && mask.is_none() && pre_body.is_none() {
-                                    pass.set_bind_group(1, &model.material_groups[prim.material], &[]);
+                                    pass.set_bind_group(1, model.group(prim.material, frame.time), &[]);
                                     draw(pass, slots.clone());
                                     continue;
                                 }
@@ -4019,7 +4059,7 @@ impl Renderer {
                                         Some((g, _)) => g[s & 3].as_ref().or(g[0].as_ref()),
                                         None => thumb.filter(|_| s != 0).and_then(|t| t.groups[s - 1].as_ref()),
                                     };
-                                    pass.set_bind_group(1, group.unwrap_or(&model.material_groups[prim.material]), &[]);
+                                    pass.set_bind_group(1, group.unwrap_or(model.group(prim.material, frame.time)), &[]);
                                     draw(pass, start..end);
                                     start = end;
                                 }
@@ -4109,7 +4149,7 @@ impl Renderer {
                         bound = true;
                     }
                     let prim = &model.primitives[batch.primitive];
-                    pass.set_bind_group(1, &model.material_groups[prim.material], &[]);
+                    pass.set_bind_group(1, model.group(prim.material, frame.time), &[]);
                     pass.set_vertex_buffer(0, prim.vertices.slice(..));
                     pass.set_index_buffer(prim.indices.slice(..), wgpu::IndexFormat::Uint32);
                     pass.draw_indexed(0..prim.index_count, 0, batch.instances.clone());
@@ -4494,7 +4534,7 @@ impl Renderer {
                     pass.set_vertex_buffer(1, model.instance_buffer.slice(..));
                     for batch in model.batches.iter().filter(|b| b.pass == step) {
                         let prim = &model.primitives[batch.primitive];
-                        pass.set_bind_group(1, &model.material_groups[prim.material], &[]);
+                        pass.set_bind_group(1, model.group(prim.material, frame.time), &[]);
                         pass.set_vertex_buffer(0, prim.vertices.slice(..));
                         pass.set_index_buffer(prim.indices.slice(..), wgpu::IndexFormat::Uint32);
                         pass.draw_indexed(0..prim.index_count, 0, batch.instances.clone());
@@ -4559,7 +4599,7 @@ impl Renderer {
     /// In the garage the mask also holds every garage prop (FUN_00563C58's passes 2 and 0x20). Interim (GU-126): the
     /// glows of FUN_005641E8 are not drawn.
     fn draw_env_map(&self, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, main: &FrameUniform, env: &envmap::EnvMap) {
-        let u = FrameUniform { view_proj: envmap::gs_pixel(envmap::gs_depth(env.view_proj)).to_cols_array(), sky_view_proj: envmap::gs_pixel(envmap::gs_depth(env.sky_view_proj)).to_cols_array(), fog_color: [0.0, 0.0, 0.0, 1.0], fog: [0.0, 1.0, 0.0, 0.0], time: [main.time[0], main.time[1], env.scroll, env_alpha(env.intensity)], picture: [1.0, 0.0, 0.0, 0.0], ..*main };
+        let u = FrameUniform { view_proj: envmap::gs_pixel(envmap::gs_depth(env.view_proj)).to_cols_array(), sky_view_proj: envmap::gs_pixel(envmap::gs_depth(env.sky_view_proj)).to_cols_array(), fog_color: [0.0, 0.0, 0.0, 1.0], fog: [0.0, 1.0, 0.0, 0.0], time: [main.time[0], main.time[1], env.scroll, env_alpha(env.intensity)], picture: [1.0, 0.0, 0.0, 0.0], camera_pos: env.eye.extend(main.camera_pos[3]).to_array(), ..*main };
         queue.write_buffer(&self.env.buffer, 0, bytemuck::bytes_of(&u));
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("envmap"),
@@ -4589,11 +4629,11 @@ impl Renderer {
                     }
                     let prim = &model.primitives[batch.primitive];
                     // Every texture that has a thumbnail draws it.
-                    let thumb = model.thumbs.get(prim.material).and_then(|t| t.as_ref()).and_then(|t| {
+                    let thumb = model.thumb(prim.material, main.time[0]).and_then(|t| {
                         let s = (t.levels[0] != u32::MAX) as usize | ((t.levels[1] != u32::MAX) as usize) << 1;
                         s.checked_sub(1).and_then(|s| t.groups[s].as_ref())
                     });
-                    pass.set_bind_group(1, thumb.unwrap_or(&model.material_groups[prim.material]), &[]);
+                    pass.set_bind_group(1, thumb.unwrap_or(model.group(prim.material, main.time[0])), &[]);
                     pass.set_vertex_buffer(0, prim.vertices.slice(..));
                     pass.set_index_buffer(prim.indices.slice(..), wgpu::IndexFormat::Uint32);
                     for pipeline in if batch.rgb_only { rgb } else { pipelines } {
@@ -4614,7 +4654,7 @@ impl Renderer {
                     bound = true;
                 }
                 let prim = &model.primitives[batch.primitive];
-                pass.set_bind_group(1, &model.material_groups[prim.material], &[]);
+                pass.set_bind_group(1, model.group(prim.material, main.time[0]), &[]);
                 pass.set_vertex_buffer(0, prim.vertices.slice(..));
                 pass.set_index_buffer(prim.indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..prim.index_count, 0, batch.instances.clone());
@@ -4804,7 +4844,7 @@ mod mip_tests {
             name: "m".into(), base: None, base_color: [1.0; 4],
             layer: Layer::Rig { scale: [1.0; 4], morph: false, texgen: None, tinted: false, opaque: false, extra },
             uv_scroll: [0.0; 2], tex_matrix: None, slot: None, states: Vec::new(), pass: None, pass_after_carpaint: None, sweep: None, cull: false,
-            rim, rim_insert: false, brake: None, rider: None, vu15: None, pre_body: false, light: None,
+            rim, rim_insert: false, brake: None, rider: None, vu15: None, pre_body: false, light: None, city: None,
         };
         let masked = |lit| RigPasses::Masked { texgen: [0.0; 4], specular: false, lit, overlay: false };
         let mut visor = m(RigPasses::None, false);
@@ -5213,7 +5253,14 @@ mod split_tests {
 
 #[cfg(test)]
 mod draw_level_tests {
-    use super::draw_level;
+    use super::{draw_level, texture_frame};
+
+    /// FUN_00597958: (int)(rate · clock) mod the frame count; rate 0 stays on the first.
+    #[test]
+    fn an_animated_sign_steps_through_its_frames() {
+        assert_eq!([0.0, 0.49, 0.5, 1.0, 1.5].map(|t| texture_frame(2.0, t, 3)), [0, 0, 1, 2, 0]);
+        assert_eq!(texture_frame(0.0, 90.0, 4), 0);
+    }
 
     /// A texture shows its thumbnail when its level count is below the level: from 24 m for 3 levels, 12 m for 2
     /// and 6 m for 1 (GU-111).

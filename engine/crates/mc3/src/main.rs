@@ -10057,7 +10057,12 @@ impl Game {
                 .chain(self.opponents.iter().filter(|o| o.local.is_some()).map(|o| o.car.chassis))
                 .filter_map(|h| world.physics.bodies.get(h).map(|b| b.translation()))
                 .collect();
+            let parts: Vec<_> = [&self.props, &self.race_props].into_iter().flatten().flat_map(|p| p.part_positions(world)).collect();
+            if let Some(p) = self.props.as_ref().or(self.race_props.as_ref()).filter(|_| !parts.is_empty()) {
+                p.free_far_part(&parts, &local_cars);
+            }
             for p in [&mut self.props, &mut self.race_props].into_iter().flatten() {
+                p.drop_evicted(world);
                 p.clock = self.clock;
             }
             let city_props = self.props.as_mut().is_some_and(|p| p.activate(world, &local_cars));

@@ -295,8 +295,26 @@ fn rig_row(r: u32, j: u32) -> vec4<f32> {
 // The PS2 clip matrix's ×4 guard band (camera +0x198, FUN_0052E1C0; vu1.md "The guard band", GU-180).
 const GUARD_BAND: f32 = 0.25;
 
+// The light, smoke, fire and fountain cards (class 0x13's draw FUN_005971C0; `MaterialParams._pad[3]` = -1): the instance
+// keeps its y axis and place, x = the direction to the camera × y, z = x × y, both unit. Every other place mirrors x.
+fn card_model(model: mat4x4<f32>) -> mat4x4<f32> {
+    let up = model[1].xyz;
+    let at = model[3].xyz;
+    let to_camera = camera.camera_pos.xyz - at;
+    let x = unit_or_zero(cross(unit_or_zero(to_camera), up));
+    let z = unit_or_zero(cross(x, up));
+    let even = ((i32(at.x * 1269.0) + i32(at.z * 1031.0)) & 1) == 0;
+    return mat4x4<f32>(vec4<f32>(select(x, -x, even), 0.0), model[1], vec4<f32>(z, 0.0), model[3]);
+}
+
+fn unit_or_zero(v: vec3<f32>) -> vec3<f32> {
+    let l = dot(v, v);
+    return select(vec3<f32>(0.0), v / sqrt(l), l > 0.0);
+}
+
 fn scene_vertex(v: VertexIn) -> VertexOut {
     let model = mat4x4<f32>(v.m0, v.m1, v.m2, v.m3);
+    let card = material.kind == 0u && material.glow.y == -1.0;
     var out: VertexOut;
     // The carpaint morph stage (vu1.md program 13, 0x7C..0x9F): position += (dent − 127.5) × table[zone].w.
     var position = v.position;
@@ -306,6 +324,10 @@ fn scene_vertex(v: VertexIn) -> VertexOut {
         position += v.dent.xyz * camera.car_dent[base + zone / 4u][zone % 4u];
     }
     out.clip = camera.view_proj * model * vec4<f32>(position, 1.0);
+    // Apart, so that every other vertex keeps its exact position.
+    if (card) {
+        out.clip = camera.view_proj * card_model(model) * vec4<f32>(position, 1.0);
+    }
     out.depth = out.clip.w;
     // The instance colour multiplies the vertex colour, except for the other materials of a model whose `ambient_body`
     // materials take it as their GS base colour (flags bit 9; the traffic paint, FUN_003B8BD8).
@@ -321,6 +343,10 @@ fn scene_vertex(v: VertexIn) -> VertexOut {
         out.color.a = v.tint.a;
     }
     out.uv0 = v.uv0;
+    if (card) {
+        // Its scroll clock runs (x + z) · 2.4333334 s ahead (DAT_0070E528).
+        out.uv0 += fract(material.uv_scroll * ((v.m3.x + v.m3.z) * 2.4333334));
+    }
     out.uv1 = v.uv1;
     out.normal = (model * vec4<f32>(v.normal, 0.0)).xyz;
     // GU-180: the texgen inputs in the PS2's clip space. Every VU1 texgen (programs 6, 7, 9..14, 16, 17) reads clip.xy

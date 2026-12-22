@@ -4622,14 +4622,14 @@ address,status,purpose,where
 00387958,replaced,"prop instance constructor, destructor, fixup or loader",".NET ModelLoader.LoadPropLibrary, mc3-assets prop.rs, props.rs"
 003881F0,unused,"far-from-player predicate, vtable slot +0x28 never called",no caller of the slot found in the decompile
 00388278,replaced,"prop instance constructor, destructor, fixup or loader",".NET ModelLoader.LoadPropLibrary, mc3-assets prop.rs, props.rs"
-00388678,gap,ground hit of activated prop: sound with force-dependent pitch,GU-195
+00388678,ported,ground hit of activated prop: sound with force-dependent pitch,props.rs contact_sounds
 00388FA0,ported,prop activation slot returning none,prop.rs
 00389E98,replaced,"prop instance constructor, destructor, fixup or loader",".NET ModelLoader.LoadPropLibrary, mc3-assets prop.rs, props.rs"
 00389F30,helper,Accessor,its callers
 0038B1D0,ported,prop fixup of break parts; obstacle size never read,prop.rs / props.rs; objects never enter the AI grid
 0038B280,replaced,"prop instance constructor, destructor, fixup or loader",".NET ModelLoader.LoadPropLibrary, mc3-assets prop.rs, props.rs"
-0038B2E0,gap,loose break part impact and bounce sounds,GU-195
-0038B510,gap,moves a loose part's sounding voices with the part,GU-195
+0038B2E0,ported,loose break part impact and bounce sounds,props.rs part_sounds
+0038B510,ported,moves a loose part's sounding voices with the part,props.rs part_sounds
 0038B5C0,unused,"far-from-player predicate, vtable slot +0x28 never called",no caller of the slot found in the decompile
 0038B658,ported,decide whether a wide prop queries contacts,"prop.rs, props.rs"
 0038B6B0,replaced,"prop instance constructor, destructor, fixup or loader",".NET ModelLoader.LoadPropLibrary, mc3-assets prop.rs, props.rs"
@@ -4730,7 +4730,7 @@ address,status,purpose,where
 00393E58,ported,nearest race prop of a type,"prop.rs, propanim.rs"
 00393F60,unused,"No call, pointer or table reaches it",
 00393F68,unused,"No call, pointer or table reaches it",
-00394190,gap,frees oldest break part farther than 200 m from players,GU-195
+00394190,ported,frees oldest break part farther than 200 m from players,props.rs free_far_part
 00394200,ported,break part pool list membership and free,props.rs Records::free_entry
 00394410,replaced,"prop instance constructor, destructor, fixup or loader",".NET ModelLoader.LoadPropLibrary, mc3-assets prop.rs, props.rs"
 00394508,replaced,"prop instance constructor, destructor, fixup or loader",".NET ModelLoader.LoadPropLibrary, mc3-assets prop.rs, props.rs"
@@ -10839,11 +10839,11 @@ address,status,purpose,where
 00596BB8,replaced,"city shader set-up, texture name mapping and buffers","ModelLoader.cs, CityMaterials.cs"
 00596BF0,ported,draws road base and detail passes,mc3-render scene.wgsl detail
 00597190,replaced,"city shader set-up, texture name mapping and buffers","ModelLoader.cs, CityMaterials.cs"
-005971C0,gap,"turns light and smoke cards, offsets scroll, mirrors half",GU-189
-00597618,replaced,builds an animated texture shader from text,packs supply it built; its run-time half is GU-189
-00597660,replaced,builds an animated texture shader from text,packs supply it built; its run-time half is GU-189
-00597720,replaced,builds an animated texture shader from text,packs supply it built; its run-time half is GU-189
-00597958,gap,cycles animated sign textures by clock,GU-189
+005971C0,ported,"turns light and smoke cards, offsets scroll, mirrors half",scene.wgsl card_model
+00597618,replaced,builds an animated texture shader from text,packs supply it built; its run-time half is texture_frame
+00597660,replaced,builds an animated texture shader from text,packs supply it built; its run-time half is texture_frame
+00597720,replaced,builds an animated texture shader from text,packs supply it built; its run-time half is texture_frame
+00597958,ported,cycles animated sign textures by clock,mc3-render texture_frame
 00597A78,unused,chrome garage car draw built by shader name,only the by-name factory installs it; packs do not
 00597B60,unused,chrome garage car draw built by shader name,only the by-name factory installs it; packs do not
 00597D08,unused,chrome garage car draw built by shader name,only the by-name factory installs it; packs do not

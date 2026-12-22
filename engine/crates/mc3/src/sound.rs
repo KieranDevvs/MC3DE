@@ -1944,6 +1944,7 @@ struct PropVoice {
     near: f32,
     far: f32,
     exponent: f32,
+    pitch: f32,
 }
 
 /// FUN_0044B270's gain for a positional voice: 1 within `near`, 0 from `far` on (also outside the range, +0x5C =
@@ -2681,7 +2682,7 @@ impl GameAudio {
         if ev.def.slot == crate::props::ANIM_END_SLOT && self.banks.flagged(&ev.def.name, "Impacts_1") {
             return;
         }
-        if anim && !ev.stop && !ev.restart {
+        if anim && !ev.stop && !ev.restart || ev.tone == Some(crate::props::Tone::Move) {
             // FUN_0044BD40 alone: moved while it plays.
             if let Some(v) = self.prop_voices.get_mut(&key)
                 && v.set.playing(&self.audio)
@@ -2710,7 +2711,7 @@ impl GameAudio {
             set.mix = if whoosh { 13 } else { 5 };
             let d = &ev.def;
             let group = if whoosh { self.whoosh_volume } else { self.impacts_volume };
-            self.prop_voices.insert(key.clone(), PropVoice { set, group, position: ev.position, volume: d.volume, near: d.near, far: d.far, exponent: d.exponent });
+            self.prop_voices.insert(key.clone(), PropVoice { set, group, position: ev.position, volume: d.volume, near: d.near, far: d.far, exponent: d.exponent, pitch: 1.0 });
         }
         let Some(v) = self.prop_voices.get_mut(&key) else { return };
         if !ev.restart && v.set.playing(&self.audio) {
@@ -2719,12 +2720,17 @@ impl GameAudio {
             }
             return;
         }
+        match ev.tone {
+            Some(crate::props::Tone::Volume(x)) => v.volume = x,
+            Some(crate::props::Tone::Pitch(x)) => v.pitch = x,
+            _ => {}
+        }
         v.position = ev.position;
         let (distance, pan) = if listeners.is_empty() { (f32::INFINITY, 0.0) } else { nearest_listener(listeners, ev.position) };
         let gain = positional_gain(distance, v.near, v.far, v.exponent) * v.group;
         v.set.stop(&self.audio);
         PLAY_PAN.with(|c| c.set(play_pan_degrees(pan)));
-        v.set.drive(&self.audio, v.volume, gain, 1.0);
+        v.set.drive(&self.audio, v.volume, gain, v.pitch);
         PLAY_PAN.with(|c| c.set(0));
     }
 
@@ -2738,7 +2744,7 @@ impl GameAudio {
         if !self.prop_voices.contains_key(&key) {
             let mut set = self.banks.tones(&key.3, "Hud_MC3");
             set.mix = 5;
-            self.prop_voices.insert(key.clone(), PropVoice { set, group: self.impacts_volume, position: at, volume: 1.0, near: 50.0, far: 250.0, exponent: 2.0 });
+            self.prop_voices.insert(key.clone(), PropVoice { set, group: self.impacts_volume, position: at, volume: 1.0, near: 50.0, far: 250.0, exponent: 2.0, pitch: 1.0 });
         }
         let Some(v) = self.prop_voices.get_mut(&key) else { return };
         v.position = at;
@@ -2755,7 +2761,7 @@ impl GameAudio {
         for v in self.prop_voices.values_mut() {
             let distance = if listeners.is_empty() { f32::INFINITY } else { nearest_listener(listeners, v.position).0 };
             let gain = positional_gain(distance, v.near, v.far, v.exponent) * v.group;
-            v.set.update(&self.audio, v.volume, gain, 1.0);
+            v.set.update(&self.audio, v.volume, gain, v.pitch);
         }
     }
 

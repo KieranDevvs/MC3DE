@@ -320,6 +320,14 @@ impl Records {
         }
     }
 
+    /// The oldest used entry whose part passes goes back to the pool, its part left for its owner to remove.
+    fn free_oldest(&mut self, far: impl Fn(u64) -> bool) {
+        if let Some(e) = self.pool_used.iter().copied().find(|&e| self.entries[e].is_some_and(|(id, _)| far(id))) {
+            let old = self.free_entry(e);
+            self.evicted.extend(old);
+        }
+    }
+
     /// The pool entry part `id` occupies now.
     pub fn part_entry(&self, id: u64) -> Option<usize> {
         self.entries.iter().position(|x| x.is_some_and(|(p, _)| p == id))
@@ -469,9 +477,12 @@ pub struct SoundDef {
 
 /// The slot an animation object's own voice takes in a [`SoundEvent`] (city.md "Prop animation": object +0x44, its
 /// type's +0x7C + 4 · state names); `ty` is then the prop. Not started by a plain move: only `restart` plays it.
-pub const ANIM_SLOT: u8 = 5;
+pub const ANIM_SLOT: u8 = 15;
 /// The same voice's stop at an unlooped track's end for a crossing gate: only when the sound's `.td` flag is clear.
-pub const ANIM_END_SLOT: u8 = 6;
+pub const ANIM_END_SLOT: u8 = 16;
+/// The type's +0x48 record: a loose break part's bounces, at these volumes (0x65B95C).
+const BOUNCE_SLOT: u8 = 5;
+const BOUNCES: [f32; 3] = [1.0, 0.5, 0.25];
 
 /// A prop sound to play at the prop's matrix position: the type's slot-0 voice on activation (FUN_003887D8) or its
 /// slot-1 voice on a hard contact (FUN_003889D0).
@@ -485,6 +496,18 @@ pub struct SoundEvent {
     pub restart: bool,
     /// Stop the voice if it is playing, nothing else (the effects' FUN_0038E9D8).
     pub stop: bool,
+    pub tone: Option<Tone>,
+}
+
+/// What an event sets on its voice, which keeps it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Tone {
+    /// FUN_0044A638.
+    Volume(f32),
+    /// FUN_0044A6A8.
+    Pitch(f32),
+    /// Only moves the voice, while it plays (FUN_0044BD40).
+    Move,
 }
 
 fn one() -> f32 {
@@ -613,6 +636,9 @@ struct Body {
     sound: Option<SoundDef>,
     /// The type's slot-1 sound, played on a hard contact once the type is armed.
     hit_sound: Option<SoundDef>,
+    /// The +0x48 record and the part's sound state +0x74: 0 no hard contact yet, 1..3 bounces left to play, 4 done.
+    bounce: Option<SoundDef>,
+    hits: u8,
     /// The break parts not yet made, with their city instances.
     parts: Vec<(PartDef, Vec<usize>)>,
     /// Every break part as placed, for the reset (FUN_00388318 frees the made ones, FUN_0038B7F0).
@@ -653,6 +679,24 @@ struct Body {
 }
 
 impl Body {
+    /// A loose break part's contacts (FUN_0038B2E0; not with cars): the first of its slot-1 threshold plays that voice when
+    /// it is idle, the next three of the +0x48 record's restart that one, softer each time. FUN_0038B510 moves both.
+    fn part_sounds(&mut self, world: &World, cars: &[RigidBodyHandle], out: &mut Vec<SoundEvent>) {
+        let Some(body) = world.physics.bodies.get(self.handle) else { return };
+        let event = |def: &SoundDef, restart, tone| SoundEvent { ty: self.ty, def: def.clone(), position: body.translation(), restart, stop: false, tone };
+        out.extend(self.hit_sound.iter().chain(&self.bounce).filter(|_| 0 < self.hits).map(|d| event(d, false, Some(Tone::Move))));
+        let mut hits = self.hits;
+        for (_, j) in pair_impulses(world, body).into_iter().filter(|(o, _)| !o.is_some_and(|h| cars.contains(&h))) {
+            match (hits, &self.hit_sound, &self.bounce) {
+                (0, Some(d), _) if d.threshold <= j.length() => out.push(event(d, false, None)),
+                (1..=3, _, Some(d)) if d.threshold <= j.length() => out.push(event(d, true, Some(Tone::Volume(BOUNCES[hits as usize - 1])))),
+                _ => continue,
+            }
+            hits += 1;
+        }
+        self.hits = hits;
+    }
+
     /// Inactive props that a pair can activate (not the trees' `stays`, but the window; not broken or out of the level).
     fn can_activate(&self) -> bool {
         !self.active && (!self.stays || self.window) && !self.broken && !self.out
@@ -1365,6 +1409,8 @@ impl Props {
                 ty: b.archetype,
                 sound: arch.sounds.iter().find(|s| s.slot == 0).cloned(),
                 hit_sound: arch.sounds.iter().find(|s| s.slot == 1).cloned(),
+                bounce: arch.sounds.iter().find(|s| s.slot == BOUNCE_SLOT).cloned(),
+                hits: 0,
                 all_parts: parts.clone(),
                 parts,
                 broken: false,
@@ -1909,7 +1955,7 @@ impl Props {
         // FUN_00388FB0 → FUN_003887D8: the type's first sound record's voice plays at the prop (its matrix +0x24,
         // the placement still), in the sound manager's group +0x24 (5, `Impacts`).
         if let Some(def) = &b.sound {
-            self.sounds.push(SoundEvent { ty: b.ty, def: def.clone(), position: body.translation(), restart: true, stop: false });
+            self.sounds.push(SoundEvent { ty: b.ty, def: def.clone(), position: body.translation(), restart: true, stop: false, tone: None });
             self.armed.insert(b.ty);
         }
         // FUN_00388FB0: the state +0x2F = 1 and the stamp +0x2C = clock · 30, then the effects object's parts.
@@ -2018,12 +2064,26 @@ impl Props {
     /// plays that sound, unless the other body is a car (archetype TypeFlags 8, the player set-up 0x50C06C, or 4, the
     /// AI's 0x416798: `cars`).
     pub fn contact_sounds(&mut self, world: &World, cars: &[RigidBodyHandle]) {
-        for b in &self.bodies {
+        for b in self.bodies.iter_mut().filter(|b| !b.broken) {
+            if b.part {
+                b.part_sounds(world, cars, &mut self.sounds);
+                continue;
+            }
+            // FUN_001BB508 → FUN_00388678, before that callback: an activated prop against the world itself, the pitch
+            // falling from 1.5 to 1 between 1000 and 2000 N·s, whatever the record's threshold.
+            if let Some(def) = b.hit_sound.as_ref().filter(|_| b.active)
+                && let Some(body) = world.physics.bodies.get(b.handle)
+            {
+                for (_, j) in pair_impulses(world, body).into_iter().filter(|(o, j)| o.is_none() && 1000.0 < j.length()) {
+                    let pitch = 1.5 - 0.5 * ((j.length() - 1000.0) * 0.001).min(1.0);
+                    self.sounds.push(SoundEvent { ty: b.ty, def: def.clone(), position: body.translation(), restart: false, stop: false, tone: Some(Tone::Pitch(pitch)) });
+                }
+            }
             let Some(def) = b.hit_sound.as_ref().filter(|_| self.armed.contains(&b.ty)) else { continue };
             let Some(body) = world.physics.bodies.get(b.handle) else { continue };
             let hit = pair_impulses(world, body).into_iter().any(|(other, j)| !other.is_some_and(|h| cars.contains(&h)) && def.threshold <= j.length());
             if hit {
-                self.sounds.push(SoundEvent { ty: b.ty, def: def.clone(), position: body.translation(), restart: false, stop: false });
+                self.sounds.push(SoundEvent { ty: b.ty, def: def.clone(), position: body.translation(), restart: false, stop: false, tone: None });
             }
         }
     }
@@ -2207,6 +2267,8 @@ impl Props {
                     ty: part.archetype,
                     sound: arch.sounds.iter().find(|s| s.slot == 0).cloned(),
                     hit_sound: arch.sounds.iter().find(|s| s.slot == 1).cloned(),
+                    bounce: arch.sounds.iter().find(|s| s.slot == BOUNCE_SLOT).cloned(),
+                    hits: 0,
                     parts: Vec::new(),
                     all_parts: Vec::new(),
                     broken: false,
@@ -2243,6 +2305,18 @@ impl Props {
         drop(level);
         self.drop_evicted(world);
         any
+    }
+
+    /// This set's break parts with their positions.
+    pub fn part_positions(&self, world: &World) -> Vec<(u64, Vec3)> {
+        self.bodies.iter().filter(|b| b.part && !b.broken).filter_map(|b| Some((b.id, world.physics.bodies.get(b.handle)?.translation()))).collect()
+    }
+
+    /// FUN_00394190, each frame (FUN_00392190): of the parts more than 200 m in x / z from every local player the
+    /// oldest goes back to the pool; `drop_evicted` then removes it. `parts` are every set's.
+    pub fn free_far_part(&self, parts: &[(u64, Vec3)], players: &[Vec3]) {
+        let near = |p: Vec3| players.iter().any(|c| (c.x - p.x).powi(2) + (c.z - p.z).powi(2) < 40000.0);
+        self.level.lock().unwrap().free_oldest(|id| parts.iter().any(|&(i, p)| i == id && !near(p)));
     }
 
     /// Removes this set's break parts the pool recycled (FUN_0038B5F0: unfiled from the manager, out of the level
@@ -2844,6 +2918,37 @@ mod tests {
         let drawn = props.update(&mut world).unwrap();
         assert_eq!(drawn[0], at(10.0));
         assert_eq!((drawn[1], drawn[2]), (Mat4::ZERO, Mat4::ZERO));
+    }
+
+    #[test]
+    fn a_broken_part_clatters_three_times_and_is_freed_far_away() {
+        let mut world = World::flat();
+        let sound = |slot, thr| serde_json::json!({"slot":slot,"name":"Impacts_1:PAYPHONE_IMP","volume":1.0,"threshold":thr,"near":10.0,"far":40.0,"exponent":2.0});
+        let arch = |name: &str| serde_json::json!({"name":name,"kind":1,"mass":50.0,"inertia":[2.0,1.0,2.0],
+            "shapes":[{"type":1,"matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,0.5,0,1],"radius":0.3,"length":0.4}],"sounds":[sound(1, 1.0), sound(5, 0.5)]});
+        let json = serde_json::json!({"archetypes":[arch("a_prop_phone_01x"), arch("a_prop_phone_01x_breakpart01")],
+            "bodies":[{"archetype":0,"class":9,"index":6,"matrix":[1,0,0,0,0,1,0,0,0,0,1,0,10,0,0,1],"parts":[{"archetype":1,"offset":[0,0,0]}]}]});
+        let mut props = Props::from_json(json, &mut world, &Scene::default()).unwrap();
+        let ball = world.physics.insert_body(RigidBodyBuilder::dynamic().translation(Vec3::new(8.0, 0.5, 0.0)).linvel(Vec3::new(10.0, 0.0, 0.0)));
+        world.physics.insert_collider(ColliderBuilder::ball(0.5).mass(1000.0), Some(ball));
+        let mut heard = Vec::new();
+        for _ in 0..240 {
+            world.physics.step();
+            props.activate(&mut world, &[Vec3::ZERO]);
+            props.contact_sounds(&world, &[ball]);
+            heard.extend(props.take_sounds().into_iter().filter(|e| e.ty == 1 && e.tone != Some(Tone::Move)).map(|e| (e.def.slot, e.restart, e.tone)));
+            props.break_parts(&mut world);
+        }
+        let bounce = |v| (5, true, Some(Tone::Volume(v)));
+        assert_eq!(heard, [(1, false, None), bounce(1.0), bounce(0.5), bounce(0.25)]);
+        let parts = props.part_positions(&world);
+        let at = parts[0].1;
+        props.free_far_part(&parts, &[at + Vec3::new(1000.0, 0.0, 0.0), at + Vec3::new(0.0, 500.0, 199.0)]);
+        props.drop_evicted(&mut world);
+        assert_eq!(props.part_positions(&world).len(), 1, "one player is near: height does not count");
+        props.free_far_part(&parts, &[at + Vec3::new(0.0, 0.0, 201.0)]);
+        props.drop_evicted(&mut world);
+        assert!(props.part_positions(&world).is_empty());
     }
 
     #[test]

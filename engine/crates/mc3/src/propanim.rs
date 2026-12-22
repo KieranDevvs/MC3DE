@@ -121,7 +121,7 @@ pub fn sound_event(k: usize, v: Voice) -> crate::props::SoundEvent {
         Voice::StopUnflagged(n) => (n, Vec3::ZERO, false, true, crate::props::ANIM_END_SLOT),
     };
     let def = crate::props::SoundDef { slot, name, volume: 1.0, threshold: 0.0, near: 50.0, far: 200.0, exponent: 2.0 };
-    crate::props::SoundEvent { ty: k, def, position, restart, stop }
+    crate::props::SoundEvent { ty: k, def, position, restart, stop, tone: None }
 }
 
 /// FUN_00394E68(track, key): the time (0..1) at which the track passes `key`: the first segment i whose

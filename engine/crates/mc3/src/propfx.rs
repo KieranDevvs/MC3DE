@@ -254,12 +254,12 @@ pub fn voices(extras: &std::sync::Arc<mc3_assets::prop::Extras>, at: Vec3, playe
         && near(w)
         && w.threshold <= speed * 2.2369
     {
-        out.push(crate::props::SoundEvent { ty, def: sound_def(4, w), position: at, restart: false, stop: false });
+        out.push(crate::props::SoundEvent { ty, def: sound_def(4, w), position: at, restart: false, stop: false, tone: None });
     }
     if let Some(a) = &extras.ambient
         && near(a)
     {
-        out.push(crate::props::SoundEvent { ty, def: sound_def(2, a), position: at, restart: false, stop: false });
+        out.push(crate::props::SoundEvent { ty, def: sound_def(2, a), position: at, restart: false, stop: false, tone: None });
     }
     out
 }
@@ -305,10 +305,10 @@ pub fn apply(out: Requests, sparks: &mut crate::sparks::Sparks, papers: Option<&
     let Some(def) = voice else { return };
     // FUN_0038E968 moves the voice each call and plays it only when it is not playing.
     if let Some(&at) = out.voice.last() {
-        sounds.push(crate::props::SoundEvent { ty, def: def.clone(), position: at, restart: false, stop: false });
+        sounds.push(crate::props::SoundEvent { ty, def: def.clone(), position: at, restart: false, stop: false, tone: None });
     }
     if out.stop_voice {
-        sounds.push(crate::props::SoundEvent { ty, def: def.clone(), position: Vec3::ZERO, restart: false, stop: true });
+        sounds.push(crate::props::SoundEvent { ty, def: def.clone(), position: Vec3::ZERO, restart: false, stop: true, tone: None });
     }
 }
 

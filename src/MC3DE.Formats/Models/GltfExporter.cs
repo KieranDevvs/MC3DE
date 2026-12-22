@@ -153,8 +153,20 @@ public static class GltfExporter
             if (key is not null && model.WaterMaterials.Contains(key))
                 mat["extras"] = new JsonObject { ["mc3"] = new JsonObject { ["kind"] = "water" } };
             // Light cards: scroll uv0 by (frac(u*t), frac(v*t)) with t the game clock in seconds (CityMaterials.CardScroll).
-            if (key is not null && model.UvScroll.TryGetValue(key, out var uv))
-                mat["extras"] = new JsonObject { ["mc3"] = new JsonObject { ["kind"] = "card", ["uvScroll"] = new JsonArray(uv.X, uv.Y) } };
+            // `billboard`: it turns to the camera (CityShaderKind.Card).
+            bool billboard = key is not null && model.Billboards.Contains(key);
+            if (key is not null && (model.UvScroll.TryGetValue(key, out var uv) || billboard))
+            {
+                var card = new JsonObject { ["kind"] = "card", ["uvScroll"] = new JsonArray(uv.X, uv.Y) };
+                if (billboard) card["billboard"] = true;
+                mat["extras"] = new JsonObject { ["mc3"] = card };
+            }
+            // Animated signs: texture (int)(frameRate * t) % count.
+            if (key is not null && model.TextureFrames.TryGetValue(key, out var anim))
+                mat["extras"] = new JsonObject
+                {
+                    ["mc3"] = new JsonObject { ["kind"] = "frames", ["frameRate"] = anim.Rate, ["frames"] = new JsonArray(anim.Keys.Select(k => (JsonNode)TextureFor(k)!.Value).ToArray()) },
+                };
             // Car parts drawn by VU program 15: lit by the car's light rig instead of a vertex colour.
             if (key is not null && model.RigLit.TryGetValue(key, out var lit))
                 mat["extras"] = new JsonObject { ["mc3"] = new JsonObject { ["kind"] = "rig", ["litScale"] = new JsonArray(lit.X, lit.Y, lit.Z, lit.W), ["morph"] = model.Morph.Contains(key), ["opaque"] = model.Opaque.Contains(key) } };
