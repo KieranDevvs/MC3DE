@@ -350,6 +350,7 @@ pub const SLOT_REVERSE: u8 = 5;
 pub const SLOT_CINEMATIC: u8 = 6;
 pub const SLOT_WIPEOUT: u8 = 7;
 pub const SLOT_PAUSE: u8 = 8;
+pub const SLOT_ABILITY: u8 = 9;
 
 /// What a tracker object keeps while another camera is the view: its activation (FUN_00591B50) leaves the approach
 /// rates +0xC0 / +0xBC, the approach states +0x120..+0x134, the hill pitch +0x208 and the goal yaw +0x1DC → +0x14.
@@ -446,6 +447,45 @@ impl ChaseCamera {
         c.unwarped = true;
         (c.rate_xz, c.rate_y) = rates;
         c
+    }
+
+    /// The plain base tracker of FUN_005917F8 on a `.camtrackcs` file: no sense-of-speed slot, so `CameraFOV` and
+    /// `MinDist` / `MaxDist` stay as set, and `CollideMinDist` is 0 when the file leaves it out.
+    fn tracker(t: &Tune, slot: u8) -> Self {
+        let mut tune = ChaseTune::from_tune(t);
+        let fov = t.f32("CameraFOV", 60.0);
+        (tune.fov_min, tune.fov_max, tune.dist_scale) = (fov, fov, 1.0);
+        (tune.dist_min, tune.dist_max) = (t.f32("MinDist", 1.0), t.f32("MaxDist", 10.0));
+        tune.collide_min_dist = t.f32("CollideMinDist", 0.0);
+        let rates = (tune.max_app_xz, tune.max_app_y);
+        let mut c = ChaseCamera::plain(tune, rates);
+        c.fov = fov;
+        c.unwarped = t.f32("IgnoreTimeWarp", 0.0) != 0.0;
+        c.slot = Some(slot);
+        c
+    }
+
+    /// The reverse camera (player +0x38, slot 14, built at 0x514DAC) on `<car>_reverse.camtrackcs`.
+    pub fn reverse(t: &Tune) -> Self {
+        ChaseCamera::tracker(t, SLOT_REVERSE)
+    }
+
+    /// The special ability's camera (player +0x3C, slot 15, built at 0x514FB0; camera.md "Ability camera") on
+    /// `tune/camera/{zone,agro,roar}.camtrackcs` (0x514998). `agro`: its collision mask +0x264 is 0 (0x5149D4), so
+    /// nothing pulls it in.
+    pub fn ability(t: &Tune, agro: bool) -> Self {
+        let mut c = ChaseCamera::tracker(t, SLOT_ABILITY);
+        if agro {
+            c.tune.collide_type = 0;
+        }
+        c
+    }
+
+    /// Drops the collision state (+0x7C, +0x238, +0x23C), as 0x516838 does to the ability's camera out of view.
+    pub fn clear_collision(&mut self) {
+        self.hit = false;
+        self.collided = false;
+        self.collide_dist = 0.0;
     }
 
     /// Activation on a cut (FUN_0031F2A8 → vt+0x2C; base FUN_00591B50): +0xD4 = 1 so the next update copies the goal
@@ -962,6 +1002,16 @@ impl ChaseCamera {
         (self.fov, near, self.tune.camera_far * crate::settings::draw_distance())
     }
 
+    /// The camera matrices of the transition from `old` to this camera at the elapsed fraction `t` (mode 3), for the
+    /// blended view (position, forward, up): FUN_0031F508 (0x31F794..0x31F7E0) lerps the FOV, near and far
+    /// (+0x88..+0x90) by the eased fraction and gives them to the projection (FUN_005311F0).
+    pub fn matrices_blended(&self, old: &ChaseCamera, t: f32, aspect: f32, view: (Vec3, Vec3, Vec3)) -> (Mat4, Mat4, Vec3) {
+        let e = (1.0 - (t.clamp(0.0, 1.0) * std::f32::consts::PI).cos()) * 0.5;
+        let (a, b) = (old.lens(), self.lens());
+        let at = |a: f32, b: f32| a + (b - a) * e;
+        (perspective_rh(at(a.0, b.0).to_radians(), aspect, at(a.1, b.1), at(a.2, b.2)), look_to_rh(view.0, view.1, view.2), view.0)
+    }
+
     /// The camera matrices for an explicit view frame (the transition camera).
     pub fn matrices_with_up(&self, aspect: f32, position: Vec3, forward: Vec3, up: Vec3) -> (Mat4, Mat4, Vec3) {
         // The camera's near / far (+0x8C / +0x90) go to the projection (FUN_0031EE38 → FUN_005311F0).
@@ -1329,6 +1379,36 @@ mod switch_tests {
         assert!(cam.manual_yaw == yaw && cam.manual_zoom == 10.0);
         cam.free_look(1.0, 0.0, 0.0, 1.0 / 60.0);
         assert!(yaw < cam.manual_yaw);
+    }
+
+    #[test]
+    fn the_reverse_and_ability_cameras_are_plain_trackers() {
+        let t = Tune::parse("camTrackCS {\n  CameraFOV 50.0\n  MaxDist 8.0\n  MinDist 7.0\n  ApproachOn 0\n}\n").unwrap();
+        let input = CameraInput { speed: 60.0, ..Default::default() };
+        for (mut cam, slot, collide) in [(ChaseCamera::reverse(&t), SLOT_REVERSE, 1), (ChaseCamera::ability(&t, true), SLOT_ABILITY, 0)] {
+            // At any speed the file's FOV and distances: no sense-of-speed slot.
+            cam.update_with(&input, None, 1.0 / 60.0);
+            assert_eq!((cam.fov, cam.far, cam.slot), (50.0, 8.0, Some(slot)));
+            assert_eq!((cam.tune.collide_type, cam.tune.collide_min_dist), (collide, 0.0));
+        }
+    }
+
+    #[test]
+    fn a_transition_eases_the_lens() {
+        let lens = |fov: f32, far: f32| {
+            let mut c = ChaseCamera::new(ChaseTune { camera_far: far, ..Default::default() }, 0.0);
+            c.fov = fov;
+            c
+        };
+        let (old, new) = (lens(40.0, 1600.0), lens(50.0, 1600.0));
+        let fov = |t: f32| {
+            let (proj, ..) = new.matrices_blended(&old, t, 4.0 / 3.0, (Vec3::ZERO, -Vec3::Z, Vec3::Y));
+            (2.0 * (1.0 / proj.y_axis.y).atan()).to_degrees()
+        };
+        // A quarter of the way the cosine ease is at 0.1464.
+        for (t, want) in [(0.0, 40.0), (0.25, 41.464), (0.5, 45.0), (1.0, 50.0)] {
+            assert!((fov(t) - want).abs() < 1e-2, "{t}: {}", fov(t));
+        }
     }
 
     #[test]

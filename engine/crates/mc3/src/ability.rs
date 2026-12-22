@@ -41,6 +41,15 @@ impl Kind {
         }
     }
 
+    /// The kind's camera tune (names DAT_0061B1C0, loaded at 0x514998).
+    pub fn camera_name(self) -> &'static str {
+        match self {
+            Kind::Zone => "zone.camtrackcs",
+            Kind::Agro => "agro.camtrackcs",
+            Kind::Roar => "roar.camtrackcs",
+        }
+    }
+
     /// The tune file under `tune/vehicle/`.
     pub fn tune_name(self) -> &'static str {
         match self {

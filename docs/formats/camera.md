@@ -340,7 +340,8 @@ The change stays in the camera's matrix, so a chase camera smooths from it on th
 - `Shake`: FUN_005194C8(duration, scale, camfx) starts a timed shake, replacing a weaker one; called through
   FUN_005145E8 by the special cameras (0x515E60, with their JoltDuration / JoltAmplitude) and by the slipstream turbo's
   fire FUN_002E12F0 for the local player (0.5 s, 0.78; ported), and by the jolt of a racer's contact callback
-  FUN_002D2CC8 on a player's car (damage.md "Jolt"; ported).
+  FUN_002D2CC8 on a player's car (damage.md "Jolt"; ported), and by the ability button when it starts Roar (0x513C30..
+  0x513C80: kind 2 and state 3, the tune's `ShakeTime` / `ShakeScale`; ported 2026-12-22).
 - `Rumble`: FUN_00519488(camfx, 1, 1.0) from an event handler (0x511214, FUN_005145B8); not in free driving.
 
 Each local player has its own camFX, run by its own player update (split-screen: `local_camfx`, M-01).
@@ -362,7 +363,8 @@ or with an index above 4. FUN_0031F308(manager, cam) is 1 when the camera is cur
   (options 0x6E0398 +0x288[player] − 1) < 2 (0x515094, via FUN_004BD9A0); the options reset FUN_004BC790 sets
   +0x288 = 1, so the random yaw is on. FUN_00592320 turns the reverse camera's goal about the look-at by that yaw
   about up (FUN_0023F510; with ReverseOn 0, as in all 94 `_reverse` tunes, it stays as set).
-- **Released:** in manager mode 3 with the reverse camera current, a cut to +0x3C; POV: +0x144 = 0 and +0xD4 = 1;
+- **Released:** with the special ability active (player +0x118 == 3, 0x515B50) and the reverse camera current, a cut to
+  the ability's camera +0x3C ("Ability camera"); POV: +0x144 = 0 and +0xD4 = 1;
   otherwise, when the reverse camera is current, its +0x1DC fields are zeroed and the view cuts back to slot 9 +
   index. Both paths call FUN_0051C208(player +0x284) when FUN_004B7218() == 0 and DAT_00619B10 +0x50 == 1. Player
   +0x284 is the slow-motion controller (constructor FUN_0051C100; tune fields `m_rSlowMotionDuration` +0xC,
@@ -377,6 +379,15 @@ or with an index above 4. FUN_0031F308(manager, cam) is 1 when the camera is cur
   1 s); airtime ≤ 0 stops it. The POV looking back turns its yaw +0x18C by +2·dt for LEFT and −2·dt for RIGHT (0x516258; the
   view's yaw is π − +0x18C), zeroed while it looks forward (0x516854). Ported (`Game::lookback_warp`, `ChaseCamera::pan`);
   the shipped keyboard map binds no CAM_PAN.
+- **The reverse camera is a plain tracker** (built at 0x514DAC by FUN_005917F8, not the camTrackCS constructor; read live
+  2026-12-22: BlendTime 1.2 kept, no SS* slot): its FOV is the file's `CameraFOV` (50 for the Jetta) at any speed, and
+  `CollideMinDist` is 0 unless set. Until 2026-12-22 the port ran it as camTrackCS (FOV 40..60 with speed).
+- **A cut activates nothing.** FUN_00516730 (once a frame, 0x51212C, after the camera handler) updates (vt+0x30) the
+  camera of slot 9 + index (0x516770), the reverse camera (0x5167C4) and the ability's (0x5167EC) while each is neither
+  the view nor in a transition, so a cut or blend goes on from a settled camera. Only FUN_00517490 (CAM_UP, the
+  resets; vt+0x2C at 0x5174E8) and the wipeout's switches (0x515D80, 0x515F8C) activate one. Ported 2026-12-22
+  (`IdleCameras`; the port snapped the camera on every release before). Compared live, parked and at 20..27 m/s:
+  the released view stands where it was on both.
 - **Cut FUN_0031F088:** sets the manager mode +0x10 = 4 (unless a transition is involved), the current camera +0x30,
   the camera's manager / viewport (FUN_0031EDF8). FUN_0031F2A8 activates the current and transition cameras
   (vt+0x2C) and clears the mode; the base activation FUN_00591B50 sets +0xD4 = 1 (the next update copies the goal:
@@ -384,7 +395,7 @@ or with an index above 4. FUN_0031F308(manager, cam) is 1 when the camera is cur
   FOV = SSFovMin and seeds the smoothed speed.
 
 **camTrackCS constructor FUN_0051C580** (over FUN_005917F8 → FUN_00590F40): the values a tune file does not set,
-e.g. the `_reverse` tunes have no SS* fields: BlendTime 0.33, TrackTo (0, 1.5, 0.5), Offset (0, 0.2, 6),
+e.g. a chase tune without some SS* field: BlendTime 0.33, TrackTo (0, 1.5, 0.5), Offset (0, 0.2, 6),
 CollideMinDist 0.5, AppXRot 8, MinAppXZPos 2.4, MaxAppXZPos 7, Min/MaxAppYPos 5, MinSpeed 1, MaxSpeed 20, AppInc 3,
 AppDec 8, HillMin −0.8, HillMax 1.25, HillLerp 0.15, SSSpeedMin 15, SSSpeedMax 55, SSFovMin 40, SSFovMax 60,
 SSDistScale 0.7, SSDistMin 5, SSDistMax 7, SSFilter 0.1; FUN_005917F8: BlendGoal 1, ApproachOn = AppAppOn = 1,
@@ -533,6 +544,30 @@ replay.md §4 "Target", ported 2026-12-21.) Since 2026-12-20 (GU-121) the object
 switch during another transition waits for its end, the smoothing runs on real time (+0x98) and the camera blended from
 keeps its last hill-camera terms. Not compared with the running PS2 game.
 
+## Ability camera (slot 15, player +0x3C, traced and ported 2026-12-22)
+
+While Zone, Agro or Roar is active the view is the ability's own camera: a plain base tracker (FUN_005917F8, built at
+0x514FB0) on `tune/camera/{zone,agro,roar}.camtrackcs` (0x514984..0x5149D4: the name from the table DAT_0061B1C0 by the
+kind, player +0x11C; none for −1). `CameraFOV` is 30 / 60 / 50. For Agro the collision mask +0x264 is 0, so nothing pulls
+it in.
+
+- **In** (FUN_00515C80, 0x515E70..0x515ED0): camera index ≠ 0, the ability's state (player +0x118) 3, and neither this
+  camera nor the reverse camera the view or in a transition: a mode-3 blend over `InTime` (player +0x260).
+- **Out** (0x515ED8..0x515F40): index ≠ 0, state ≠ 3, this camera the view or in a transition and the reverse camera not:
+  a blend to slot 9 + index over `OutTime` (+0x264), asked for again every frame, so the transition's end cuts to it.
+- The frames that switch skip the rest of the handler (the DrivingRumble update with it). FUN_00517808 returns while it
+  is current. The wreck / wipeout modes come first.
+- Out of view it is updated without collision (vt+0x40 sets CollideType 0 for the update) and +0x7C, +0x238 and +0x23C are
+  cleared (0x5167FC..0x516844).
+- **Order** (FUN_00511FC0): gauge 0x512010, camera handler 0x512058, the button 0x512070, the cameras and the shake
+  0x51212C. So a press reaches the handler one frame later, with the shake already on the old camera; the ability running
+  out reaches it at once.
+
+Ported (`ChaseCamera::ability`, `Game::ability_camera_update`). Compared with the running game (PCSX2, San Diego Beach
+CTF, Jetta, parked and from 17..24 m/s, the kind's camera and ability tunes written into the objects because the car's own
+kind was −1 at load): the FOV through both blends, the position (Roar parked 2.10 m up and 6.21 m behind, then 1.67 / 6.10;
+Agro 4.13 / 4.38) and look-back during Agro agree, within the shake's and the sampling's scatter.
+
 ## Pause camera (player +0x60, traced 2026-12-20)
 
 A camTrackCS (FUN_0051C580 at 0x514F54) the right stick turns round the car while the game is paused, the menu hidden.
@@ -638,4 +673,5 @@ shot camera (+0xFC +0x30), whose update cuts the camera manager to it (FUN_0031F
   wrapping. Each camera's distance d to its tracked point (its target matrix +0x70, position +0x24..+0x2C; the car
   for the player cameras) gives a pivot d along its view ray (position − z row · d); the pivots (fStack_E0 / D0) and
   the distances are lerped, FUN_002412B8 builds the matrix from (d, angles) and the pivot is added, so the blend starts
-  and ends exactly on the two cameras. Ported as `camera::blend_views`.
+  and ends exactly on the two cameras. Ported as `camera::blend_views`; the FOV, near and far (0x31F794..0x31F7E0)
+  since 2026-12-22 (`ChaseCamera::matrices_blended`; they jumped to the new camera's before).

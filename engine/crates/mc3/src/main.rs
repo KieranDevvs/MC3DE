@@ -2433,11 +2433,17 @@ struct Game {
     /// The car's chase camera tunes (`<vp>_chase1..4.camtrackcs`) and the selected camera index (player +0x48:
     /// 0 POV, 1..4 chase1..4; FUN_00517490 uses camera slot 9 + index).
     chase_tunes: Vec<Option<ChaseTune>>,
+    /// The special ability's camera (player +0x3C) as loaded for its kind, and whether FUN_00515C80 switched to or from
+    /// it this frame (it then skips the rest of the handler, the DrivingRumble update with it).
+    ability_cam: Option<(ability::Kind, Option<ChaseCamera>)>,
+    ability_cam_switch: bool,
+    /// The ability's state 3 as FUN_00515C80 sees it this frame.
+    ability_cam_active: bool,
     /// The car's POV camera (`<vp>_pov.campovcs`, index 0).
     pov_tune: Option<(ChaseTune, PovTune)>,
     /// The car's reverse camera (`<vp>_reverse.camtrackcs`, slot 14) and, while LOOKBACK cuts to it, the chase
     /// camera it replaced (the game keeps its camera objects).
-    reverse_tune: Option<ChaseTune>,
+    reverse_tune: Option<ChaseCamera>,
     /// The player's cinematic camera (player +0x4C, `<vp>_cinematic.camtrackcs`; `cinematic.rs`): its set-up state.
     /// While it is the view, `chase` is a camera built from its tune (`ChaseCamera::cinematic`).
     cinematic: Option<cinematic::Cinematic>,
@@ -2554,6 +2560,8 @@ struct Game {
     local_pending: Vec<Option<ChaseCamera>>,
     /// What each player's cameras keep between switches, by `ChaseCamera::slot` (the game has one object per slot).
     cam_states: [std::collections::HashMap<u8, camera::CameraState>; 4],
+    /// The cameras FUN_00516730 keeps updating while they are not the view, by local player.
+    idle_cams: [IdleCameras; 4],
     /// The transition camera's view after this step's camera effects (position, forward, up).
     blend_view: Option<(Vec3, Vec3, Vec3)>,
     fly: FlyCamera,
@@ -3462,6 +3470,9 @@ impl Game {
             car: None,
             chase: None,
             chase_tunes: Vec::new(),
+            ability_cam: None,
+            ability_cam_switch: false,
+            ability_cam_active: false,
             pov_tune: None,
             reverse_tune: None,
             lookback_warp: None,
@@ -3522,6 +3533,7 @@ impl Game {
             cam_pending: None,
             local_pending: Vec::new(),
             cam_states: Default::default(),
+            idle_cams: Default::default(),
             cinematic: None,
             blend_view: None,
             use_chase: false,
@@ -4530,7 +4542,7 @@ impl Game {
                 let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
                 let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
                 let p = root.join("tune").join("camera").join(format!("{}_reverse.camtrackcs", sound::vp_name(car_path)));
-                Tune::load(&p).ok().map(|t| ChaseTune::from_tune(&t))
+                Tune::load(&p).ok().map(|t| ChaseCamera::reverse(&t))
             };
             // The cinematic camera (FUN_00514668: `%s_cinematic`, player +0x4C); 15 cars ship the file, the others keep
             // the constructor's values (FUN_00590FD0 reads nothing).
@@ -6652,6 +6664,7 @@ impl Game {
                 };
                 chase.slot = slot;
                 self.cam_states = Default::default();
+                self.idle_cams = Default::default();
                 step_camera(chase, &car, &world);
             }
             self.world = Some(world);
@@ -6713,6 +6726,7 @@ impl Game {
         next.aspect = chase.aspect;
         let time = next.tune.blend_time;
         step_camera(&mut next, car, world);
+        self.idle_cams[0].chosen = Some(next.clone());
         // FUN_0031F0D8: no time → cut; otherwise blend from the old camera over the new one's BlendTime.
         camera::switch(chase, &mut self.cam_blend, &mut self.cam_pending, next, time);
         self.prev_cam = None;
@@ -6735,7 +6749,12 @@ impl Game {
             return;
         }
         // Released, the view cuts back to slot 9 + index, not to the cinematic camera it may have replaced.
-        let chosen = if held && self.chase.as_ref().is_some_and(|c| c.cinematic) { self.chosen_camera() } else { None };
+        // With the special ability active it cuts to the ability's camera instead (0x515B50..0x515B78).
+        let replaced = |c: &ChaseCamera| c.cinematic || c.slot == Some(camera::SLOT_ABILITY);
+        let chosen = if held && self.chase.as_ref().is_some_and(replaced) { self.chosen_camera() } else { None };
+        let active = !held && self.saved_chase.is_some() && self.ability.as_ref().is_some_and(|g| g.state == 3);
+        let release = !held && self.saved_chase.is_some();
+        let warm = if active { self.ability_camera() } else if release { self.chosen_camera() } else { None };
         self.looking_back = held;
         let Some(chase) = &mut self.chase else { return };
         if chase.pov.is_some() {
@@ -6744,12 +6763,8 @@ impl Game {
             return;
         }
         if held {
-            let Some(tune) = self.reverse_tune.clone() else { return };
-            let mut rev = ChaseCamera::new(tune, 0.0);
-            rev.slot = Some(camera::SLOT_REVERSE);
-            if let Some(s) = self.cam_states[0].get(&camera::SLOT_REVERSE) {
-                rev.resume(s);
-            }
+            let Some(mut rev) = self.idle_cams[0].reverse.clone().or_else(|| self.reverse_tune.clone()) else { return };
+            (rev.manual_yaw, rev.manual_pitch) = (0.0, 0.0);
             rev.aspect = chase.aspect;
             let airborne = match (&self.world, &self.car) {
                 (Some(world), Some(car)) => 0.0 < car.camera_input(world).airtime,
@@ -6767,14 +6782,24 @@ impl Game {
             let prev = std::mem::replace(chase, rev);
             self.saved_chase = Some(chosen.unwrap_or(prev));
         } else if let Some(mut saved) = self.saved_chase.take() {
+            // The cut (FUN_0031F088) activates nothing: the camera kept updating (FUN_00516730). Without a slot
+            // (`--chase`) it is the camera itself, activated.
+            let warm = if saved.slot.is_none() { None } else { warm };
+            if let Some(r) = &mut self.idle_cams[0].reverse {
+                (r.manual_yaw, r.manual_pitch) = (0.0, 0.0);
+            }
             // Released: FUN_0051C208(player +0x284) (one local player, no network session).
             if let Some((w, t)) = &mut self.lookback_warp {
                 w.stop(t);
             }
             saved.aspect = chase.aspect;
-            saved.activate();
-            if let (Some(world), Some(car)) = (&self.world, &self.car) {
-                step_camera(&mut saved, car, world);
+            if let Some(c) = warm {
+                saved = c;
+            } else {
+                saved.activate();
+                if let (Some(world), Some(car)) = (&self.world, &self.car) {
+                    step_camera(&mut saved, car, world);
+                }
             }
             *chase = saved;
         }
@@ -6784,9 +6809,17 @@ impl Game {
         self.camera_cut = true;
     }
 
-    /// The camera of slot 9 + index (FUN_00517490's target: the POV or chase1..4), built from the car's tunes and
-    /// stepped once.
+    /// The camera of slot 9 + index as FUN_00516730 kept it out of view, else a new one.
     fn chosen_camera(&self) -> Option<ChaseCamera> {
+        match self.idle_cams[0].chosen.as_ref().filter(|c| c.slot == Some(self.cam_index as u8)) {
+            Some(c) => Some(c.clone()),
+            None => self.activated_camera(),
+        }
+    }
+
+    /// The camera of slot 9 + index (FUN_00517490's target: the POV or chase1..4), built from the car's tunes and
+    /// activated (its vt+0x2C at 0x5174E8), so stepped once at its goal.
+    fn activated_camera(&self) -> Option<ChaseCamera> {
         let (world, car) = (self.world.as_ref()?, self.car.as_ref()?);
         let mut cam = slot_camera(&self.pov_tune, &self.chase_tunes, &self.cam_states[0], self.cam_index)?;
         if let Some(c) = &self.chase {
@@ -6879,7 +6912,7 @@ impl Game {
 
     /// FUN_00517490(−1, player, 4): a cut (mode 4) to the camera of slot 9 + index, activated (a snap).
     fn cut_to_chosen(&mut self) {
-        if let Some(next) = self.chosen_camera() {
+        if let Some(next) = self.activated_camera() {
             self.chase = Some(next);
         }
         self.pause_look = None;
@@ -6926,6 +6959,7 @@ impl Game {
         swap(&mut self.camfx, &mut self.local_camfx[i]);
         swap(&mut self.cinematic, &mut self.local_cinematic[i]);
         self.cam_states.swap(0, (i + 1).min(3));
+        self.idle_cams.swap(0, (i + 1).min(3));
     }
 
     /// What FUN_00517808 reads from the player's controller and car (`cinematic::TriggerInput`).
@@ -7012,8 +7046,8 @@ impl Game {
             }
         }
         // (States ≥ 9 cut to player +0x20, the finishing camera: `finishing_camera`.) With the wipeout camera (+0x40) or
-        // the reverse camera (+0x38) the view or in a transition, nothing more (+0x3C is not ported).
-        if (self.looking_back && self.saved_chase.is_some()) || self.wipeout_current() != 0 {
+        // the reverse camera (+0x38) or the ability's (+0x3C) the view or in a transition, nothing more.
+        if (self.looking_back && self.saved_chase.is_some()) || self.wipeout_current() != 0 || self.ability_current() != 0 {
             return;
         }
         let Some(input) = self.cinematic_input(controls) else { return };
@@ -7098,6 +7132,71 @@ impl Game {
             (Some(c), None) if c.wipeout => 1,
             (Some(c), Some((old, _, _))) if c.wipeout || old.wipeout => -1,
             _ => 0,
+        }
+    }
+
+    /// FUN_0031F308(manager, player +0x3C): 1 when the special ability's camera is the view, −1 inside a transition from
+    /// or to it, else 0.
+    fn ability_current(&self) -> i32 {
+        let is = |c: &ChaseCamera| c.slot == Some(camera::SLOT_ABILITY);
+        match (&self.chase, &self.cam_blend) {
+            (Some(c), None) if is(c) => 1,
+            (Some(c), Some((old, _, _))) if is(c) || is(old) => -1,
+            _ => 0,
+        }
+    }
+
+    /// Loads the special ability's camera when the ability's kind changed (FUN_00514668, 0x514984).
+    fn load_ability_camera(&mut self) {
+        let kind = self.ability.as_ref().map(|g| g.kind);
+        if self.ability_cam.as_ref().map(|c| c.0) == kind {
+            return;
+        }
+        self.idle_cams[0].ability = None;
+        self.ability_cam = kind.map(|kind| {
+            let file = std::path::Path::new(self.tune_dir.as_deref().unwrap_or("../out/assets/tune")).join("camera").join(kind.camera_name());
+            let tune = Tune::load(&file).map_err(|e| log::warn!("{}: {e:#}", file.display())).ok();
+            (kind, tune.map(|t| ChaseCamera::ability(&t, kind == ability::Kind::Agro)))
+        });
+    }
+
+    /// The special ability's camera as FUN_00516730 kept it out of view, else a new one stepped once.
+    fn ability_camera(&mut self) -> Option<ChaseCamera> {
+        self.load_ability_camera();
+        if let Some(c) = &self.idle_cams[0].ability {
+            return Some(c.clone());
+        }
+        let mut cam = self.ability_cam.as_ref()?.1.clone()?;
+        cam.aspect = self.chase.as_ref().map_or(cam.aspect, |c| c.aspect);
+        step_camera(&mut cam, self.car.as_ref()?, self.world.as_ref()?);
+        Some(cam)
+    }
+
+    /// The special ability's camera in the look-back handler FUN_00515C80 (0x515E70..0x515F40), after the wipeout's part:
+    /// outside the POV (camera index 0) and with the reverse camera not the view, an active ability blends to its
+    /// camera over its `InTime`, and once inactive the view blends back to slot 9 + index over `OutTime` (asked for
+    /// again every frame until the transition ends, whose end then cuts to that camera).
+    fn ability_camera_update(&mut self) {
+        self.ability_cam_switch = false;
+        self.load_ability_camera();
+        let wiped = self.car.as_ref().is_none_or(|c| c.wreck.is_some() || c.wipeout.is_some());
+        let reverse = self.looking_back && self.saved_chase.is_some();
+        if wiped || self.cam_index == 0 || reverse {
+            return;
+        }
+        let current = self.ability_current();
+        let Some(tune) = self.ability.as_ref().map(|g| (g.tune.in_time, g.tune.out_time)) else { return };
+        let active = self.ability_cam_active;
+        let (next, time) = match (active, current) {
+            (true, 0) => (self.ability_camera(), tune.0),
+            (false, c) if c != 0 => (self.chosen_camera(), tune.1),
+            _ => return,
+        };
+        let (Some(next), Some(view)) = (next, &mut self.chase) else { return };
+        self.ability_cam_switch = true;
+        if camera::switch(view, &mut self.cam_blend, &mut self.cam_pending, next, time) {
+            self.prev_cam = None;
+            log::info!("camera: ability {}", if active { "in" } else { "out" });
         }
     }
 
@@ -10357,9 +10456,7 @@ impl Game {
                         *b = None;
                         // FUN_00320098 → FUN_00320230: the pending camera, by a cut.
                         if let (Some(p), Some(view)) = (self.local_pending.get_mut(slot - 1).and_then(Option::take), self.local_chase.get_mut(slot - 1)) {
-                            *view = p;
-                            view.activate();
-                            step_camera(view, &o.car, world);
+                            *view = self.idle_cams[slot.min(3)].take_up(p, &o.car, world);
                         }
                     }
                 }
@@ -10377,9 +10474,8 @@ impl Game {
             if self.cam_blend.as_ref().is_some_and(|b| b.1 <= 0.0) {
                 self.cam_blend = None;
                 // FUN_00320098 → FUN_00320230: the pending camera, by a cut.
-                if let Some(mut next) = self.cam_pending.take() {
-                    next.activate();
-                    step_camera(&mut next, car, world);
+                if let Some(next) = self.cam_pending.take() {
+                    let next = self.idle_cams[0].take_up(next, car, world);
                     self.chase = Some(next);
                     self.prev_cam = None;
                     self.camera_cut = true;
@@ -10396,7 +10492,9 @@ impl Game {
                 (self.cam_shake, &mut self.chase, &mut self.camfx, car.sim.as_ref(), self.car_scene.as_ref().and_then(|s| s.driving_rumble))
             {
                 // FUN_00515C80 skips the DrivingRumble update (0x516460) in the wreck / wipeout modes (car +0x15C & 0xA).
-                if car.wreck.is_none() && car.wipeout.is_none() {
+                // It also skips it in the frames that switch to or from the ability's camera (last frame's here: the
+                // switch comes later in this one).
+                if car.wreck.is_none() && car.wipeout.is_none() && !self.ability_cam_switch {
                     let k = camfx::driving_rumble_scale(sim.speed, sim.tune.trans.high, rumble, sim.airtime);
                     fx.blocks[camfx::DRIVING_RUMBLE].set_continuous(k);
                 }
@@ -10450,6 +10548,20 @@ impl Game {
                     None => chase.apply_fx(fx, car_pos, &mut self.debris_rand),
                 }
             }
+            // FUN_00516730's other cameras.
+            let reverse = || self.reverse_tune.clone();
+            let ability = || self.ability_cam.as_ref().and_then(|c| c.1.clone());
+            let chosen = || slot_camera(&self.pov_tune, &self.chase_tunes, &self.cam_states[0], self.cam_index);
+            let shown = [self.chase.as_ref(), self.cam_blend.as_ref().map(|b| &b.0)];
+            let [idle, idle_local @ ..] = &mut self.idle_cams;
+            idle.step(shown, self.cam_index as u8, [&chosen, &reverse, &ability], car, world);
+            for o in &self.opponents {
+                let Some(i) = o.local.map(|s| s - 1) else { continue };
+                let (Some(index), Some(idle)) = (self.local_cam_index.get(i).copied(), idle_local.get_mut(i)) else { continue };
+                let chosen = || slot_camera(&self.pov_tune, &self.chase_tunes, &self.cam_states[(i + 1).min(3)], index);
+                let shown = [self.local_chase.get(i), self.local_blend.get(i).and_then(Option::as_ref).map(|b| &b.0)];
+                idle.step(shown, index as u8, [&chosen, &reverse, &|| None], &o.car, world);
+            }
             lap(3, &mut self.profile);
         }
         // The players' update (App_UpdateWorld 0x1A3900 FUN_0051A100 → FUN_00511FC0: the gauge, the warpers, the
@@ -10464,7 +10576,10 @@ impl Game {
         let one_player = self.local_controls.is_empty();
         if let (Some(g), Some(world), Some(car)) = (&mut self.ability, &self.world, &self.car) {
             // FUN_0050E578: only a press that fires no power-up (flag 0x10), in free driving, is the ability's (0x800).
-            if controls.in_zone && one_player && !fired && car.free() {
+            // The camera handler (0x512058) runs between the gauge's update and the button (0x512070), so it sees a
+            // press one frame later.
+            let before = (controls.in_zone && one_player && !fired && car.free()).then_some(g.state == 3);
+            if before.is_some() {
                 g.toggle();
                 log::info!("ability {:?}: state {}, charges {}", g.kind, g.state, g.charges);
             }
@@ -10480,6 +10595,7 @@ impl Game {
                 burnout: car.arcade.as_ref().is_some_and(|a| 0.0 < a.burnout) && car.sim.as_ref().is_some_and(|s| 0.0 < s.inputs.handbrake),
             };
             g.update(&state, dt, real_dt);
+            self.ability_cam_active = before.unwrap_or(g.state == 3);
             // FUN_00511FC0: DAT_00614434 = min(ability warper +0x134, warpers +0x298 / +0x2DC); the explosion warper
             // (+0x2C8, started when the damage object's +0x46 wreck state is set, not ported) stays at 1.
             self.time_scale = g.warper.scale.min(1.0);
@@ -10528,6 +10644,10 @@ impl Game {
             let r0 = glam::Mat3::from_quat(*body.rotation()).col(0);
             body.add_torque(r0 * (g.tune.player_accel * ix), true);
             log::info!("roar: pitch push {}", g.tune.player_accel);
+            // The button's handler (0x513C30..0x513C80): with Roar now active, FUN_005145E8(ShakeTime, ShakeScale).
+            if let Some(fx) = self.camfx.as_mut().filter(|_| self.cam_shake) {
+                fx.blocks[camfx::SHAKE].start_timed(g.tune.shake_time, g.tune.shake_scale);
+            }
             // The activation's shockwave FUN_001C2430(0.4, 3, 0, the car's matrix, 8, −1, owner): an explosion object
             // of flag 8 only (its update FUN_001C0690 is empty; its draw FUN_001C0698: the ring and the roarPtx smoke), no blast.
             self.roar_explosion = self.explosions.start_owned(0.4, 3.0, 0.0, glam::Mat3::from_quat(*body.rotation()), body.translation(), 8, Some(0));
@@ -10545,6 +10665,7 @@ impl Game {
         }
         // The wipeout camera (FUN_00515C80's first part), for the player and then the other local players.
         self.wipeout_update();
+        self.ability_camera_update();
         for slot in 1..=self.local_chase.len() {
             self.as_local(slot, Game::wipeout_update);
         }
@@ -12963,15 +13084,15 @@ impl Game {
         let Some(chase) = self.local_chase.get(i) else { return self.camera_matrices(aspect) };
         // During a transition both cameras track the car's matrix position, as the player's (`camera_matrices`), and
         // the camera effects' view replaces the blend.
-        if let (Some(_), Some(Some((p, f, up)))) = (self.local_blend.get(i).and_then(Option::as_ref), self.local_blend_view.get(i)) {
-            return chase.matrices_with_up(aspect, *p, *f, *up);
+        if let (Some((old, left, time)), Some(Some(view))) = (self.local_blend.get(i).and_then(Option::as_ref), self.local_blend_view.get(i)) {
+            return chase.matrices_blended(old, 1.0 - left / time * old.tune.blend_goal, aspect, *view);
         }
         match (self.local_blend.get(i).and_then(Option::as_ref), &self.world, self.opponents.iter().find(|o| o.local == Some(player))) {
             (Some((old, left, time)), Some(w), Some(o)) => {
                 let t = 1.0 - left / time * old.tune.blend_goal;
                 let tracked = w.physics.bodies[o.car.chassis].translation();
                 let (p, f) = camera::blend_views((old.render_position, old.forward(), tracked), (chase.render_position, chase.forward(), tracked), t, 3);
-                chase.matrices_at(aspect, p, f)
+                chase.matrices_blended(old, t, aspect, (p, f, chase.up()))
             }
             _ => chase.matrices(aspect),
         }
@@ -13177,11 +13298,11 @@ impl Game {
                     (Some(w), Some(c)) => w.physics.bodies[c.chassis].translation(),
                     _ => chase.target,
                 };
-                if let Some((p, f, up)) = self.blend_view {
-                    return chase.matrices_with_up(aspect, p, f, up);
+                if let Some(view) = self.blend_view {
+                    return chase.matrices_blended(old, t, aspect, view);
                 }
                 let (p, f) = camera::blend_views((old.render_position, old.forward(), tracked), (chase.render_position, chase.forward(), tracked), t, 3);
-                chase.matrices_at(aspect, p, f)
+                chase.matrices_blended(old, t, aspect, (p, f, chase.up()))
             }
             (Some(chase), true) => match self.prev_cam {
                 Some((p0, f0)) => {
@@ -22790,6 +22911,10 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                     let s = self.control_state();
                     reply(s);
                 }
+                control::Command::Ability => {
+                    let given = self.game.ability.as_mut().map(|g| g.charges += 1).is_some();
+                    reply(if given { "ok".into() } else { "error: ability: this car has none".into() });
+                }
                 control::Command::Speed(v) => {
                     let moved = match (&mut self.game.world, &self.game.car) {
                         (Some(w), Some(car)) => {
@@ -22889,7 +23014,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                         s.engine.omega, s.engine.torque, s.engine.throttle, s.trans.gear, s.driven.engaged, s.driven.omega
                     )
                 });
-                format!("{{\"pos\":[{:.2},{:.2},{:.2}],\"heading\":{h:.1},\"speed\":{:.2},\"sim\":{sim},\"rig\":{rig},\"eye\":{},\"look\":{},\"fovy\":{:.2}}}", p.x, p.y, p.z, c.speed(w), v(self.game.last_eye), v(look), fovy)
+                format!("{{\"pos\":[{:.2},{:.2},{:.2}],\"heading\":{h:.1},\"pitch\":{:.2},\"speed\":{:.2},\"sim\":{sim},\"rig\":{rig},\"eye\":{},\"look\":{},\"fovy\":{:.2}}}", p.x, p.y, p.z, m.z_axis.y.asin().to_degrees(), c.speed(w), v(self.game.last_eye), v(look), fovy)
             }
             _ => "null".into(),
         };
@@ -25480,6 +25605,56 @@ fn slot_camera(
         cam.resume(s);
     }
     Some(cam)
+}
+
+/// The cameras FUN_00516730 updates every frame while they are neither the view nor in a transition (0x516770..0x516848):
+/// that of slot 9 + index, the reverse camera and the special ability's. A cut (FUN_0031F088) activates nothing, so the
+/// view goes on from there; only FUN_00517490 (CAM_UP, the resets) and the wipeout's switches activate a camera.
+#[derive(Default)]
+struct IdleCameras {
+    chosen: Option<ChaseCamera>,
+    reverse: Option<ChaseCamera>,
+    ability: Option<ChaseCamera>,
+}
+
+impl IdleCameras {
+    /// The step after the view's: a camera in `shown` (the view and the one a transition leaves) is taken as it is, the
+    /// others step on, from `fresh` (slot 9 + index, reverse, ability) when they were never in use.
+    fn step(&mut self, shown: [Option<&ChaseCamera>; 2], index: u8, fresh: [&dyn Fn() -> Option<ChaseCamera>; 3], car: &Car, world: &World) {
+        let Some(view) = shown[0] else { return };
+        for (cam, slot, fresh) in [
+            (&mut self.chosen, index, fresh[0]),
+            (&mut self.reverse, camera::SLOT_REVERSE, fresh[1]),
+            (&mut self.ability, camera::SLOT_ABILITY, fresh[2]),
+        ] {
+            if let Some(c) = shown.into_iter().flatten().find(|c| c.slot == Some(slot)) {
+                *cam = Some(c.clone());
+                continue;
+            }
+            *cam = cam.take().filter(|c| c.slot == Some(slot)).or_else(fresh);
+            let Some(c) = cam else { continue };
+            (c.aspect, c.warp) = (view.aspect, view.warp);
+            if slot == camera::SLOT_ABILITY {
+                // Without its collision (vt+0x40, +0x170 = 0, for the update), and its state cleared.
+                let kind = std::mem::take(&mut c.tune.collide_type);
+                step_camera(c, car, world);
+                c.tune.collide_type = kind;
+                c.clear_collision();
+            } else {
+                step_camera(c, car, world);
+            }
+        }
+    }
+
+    /// The camera a transition's end cuts to: kept up to date out of view, or (the wipeout's, the cinematic one) activated.
+    fn take_up(&self, mut next: ChaseCamera, car: &Car, world: &World) -> ChaseCamera {
+        if let Some(c) = [&self.chosen, &self.ability].into_iter().flatten().find(|c| c.slot.is_some() && c.slot == next.slot) {
+            return c.clone();
+        }
+        next.activate();
+        step_camera(&mut next, car, world);
+        next
+    }
 }
 
 /// One camera step after a physics step: the camera's update, the POV sphere push-out (FUN_00591408) and the chase

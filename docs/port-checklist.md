@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 426 / 438 items checked (97%)**
+**Progress: 427 / 439 items checked (97%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -2644,6 +2644,13 @@ values below are interim placeholders that keep the engine runnable; each must b
         FUN_00251AA8 → FUN_002514F0, with FUN_00240E80 / FUN_002410D8 maths) and none of them touches the scratchpad
         state block (no 0x7000xxxx access in the decompiles at depth 2) or draws; the glow passes draw the records
         later, so the train's state 0x0E stays 0x80FFFFFF, as ported.)
+- [x] GU-185 The special ability's camera, warm cameras and the reverse camera's class (F-52, K-01, X-07; opened and
+      resolved 2026-12-22, from GU-160's Roar comparison; camera.md "Ability camera", "LOOKBACK"). Missing in the port:
+      the view's switch to `zone` / `agro` / `roar.camtrackcs` while the ability is active (0x515E70..0x515F40), Roar's
+      camera shake (0x513C80) and the FOV, near and far easing in a transition (0x31F794). Wrong: the reverse camera ran
+      as camTrackCS (it is a plain tracker, 0x514DAC: FOV 50, not 40..60), and a look-back's release, the cinematic
+      view's end and a pending switch snapped the camera (FUN_00516730 keeps it updating out of view). All ported and
+      compared with the running PS2 game (PCSX2) for the three abilities and look-back.
 - [x] GU-184 The unlit draws' whole-byte modulate (R-01, R-06; opened and resolved 2026-12-21, from GU-126). The GS
       multiplies whole bytes: the bilinear texel and the vertex colour each lose their fraction, then (T · C) >> 7. The
       port multiplied floats and rounded once, about two levels brighter in mid tones. scene.wgsl `gs_modulate` now

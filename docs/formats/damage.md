@@ -291,7 +291,7 @@ frame's particle sprites are built, so they first show in the next frame as the 
 explosions' (0x511CE0). Verified by `roar_smoke_paused_draws` and the unchanged goldens (their shots tick before one
 draw, which adds nothing).
 
-**The smoke's stale translation (traced 2026-12-21, open: GU-160).** FUN_0023F578 fills only the 3 × 3 at sp+0xE0, and
+**The smoke's stale translation (traced 2026-12-21, read live 2026-12-22).** FUN_0023F578 fills only the 3 × 3 at sp+0xE0, and
 the loop reads its fourth row sp+0x104..0x10C as the translation (0x1C0C58..0x1C0C68), × 30u. Nothing in FUN_001C0698
 writes those words (its callees' frames lie below it; the buffers it passes out are sp+0, +0x30, +0x70, +0xA0, +0xE0
 and +0x110.. upwards), so every spawn of one call shares the value the stack held on entry: the absolute address
@@ -311,9 +311,10 @@ each entry sp):
   or below 1e-37, so after it alone the offset is 0 to the FPU;
 - a second local view sees the first view's leftovers instead.
 So the offset is anything from 0 (the glow lists' pointers) to a world point × 30u (a live DAT_00714230 entry, which
-puts the smoke far off) or a spilled register; the port takes it as 0, the value after the glow lists alone. Fixing it
-needs a read of the running game (PINE, the words at the slot or the particles' positions) with Roar started, which
-needs pad input.
+puts the smoke far off) or a spilled register; the port takes it as 0, the value after the glow lists alone.
+Read in the running game (PCSX2, a hook at 0x1C0C70 storing the three words; 9 uses of Roar, parked and driving, in two
+races, dry, one view; 69 reads a use): always (0, 2.878e-39, 0) or 0, denormals that the FPU takes as 0. So 0 is right
+there. Rain, a flag-4 flare alive in the same frame and a second view were not sampled.
 
 **Jolt (traced 2026-12-13).** JoltThreshold (vehDamage +0x24) has one reader, the contact callback FUN_002D2CC8
 (0x2D3134..0x2D3248), after the scrape and before the response: with s = |summed impulse| (FUN_004A3B30) × 0.33333

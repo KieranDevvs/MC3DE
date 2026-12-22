@@ -544,7 +544,9 @@ the camera FOV offset / distance scale, +0x28 active blend, +0x2C state (0 idle,
   when DAT_00619B10 +0x50 ≠ 1 — and not in a network game, FUN_004B7218): active → state 0 (value back
   to shown); else, when the camera blend is 0, FUN_00510B98: with a charge, spend it, value 1, state 3 (speech
   events by ability); Roar also flags the effect (+0x214 +0x90), spawns the shockwave (FUN_001C2430(0.4, 3, …)) and
-  sets the hold-off (FUN_005110D0: +0x14 = RequiredDelayTime).
+  sets the hold-off (FUN_005110D0: +0x14 = RequiredDelayTime). Back in the button's handler (0x513C80) a Roar now
+  active shakes the camera, FUN_005145E8(`ShakeTime`, `ShakeScale`). The view goes to the ability's own camera
+  (camera.md "Ability camera"). Both ported 2026-12-22.
 - **Strikes** (FUN_00510F80 via FUN_00511F78 from the contact callback at 0x2C4BA8): outside the hold-off, below the
   cap and not active: hold-off = RequiredDelayTime, then value += increase × min(speed / ThresholdSpeed, 1) with the
   increase by the struck object's type (4 / 5 PropStrikeIncrease, 6 / 7 AmbientStrikeIncrease, 8
