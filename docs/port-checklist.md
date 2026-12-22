@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 428 / 440 items checked (97%)**
+**Progress: 429 / 440 items checked (98%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -3124,10 +3124,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       - Kept city: states 1 and 2 kept or reloaded look the same, because every entry to app state 2 runs FUN_001A3AA8,
         which puts the props, windows and made parts back (FUN_003920C8) and resets traffic, peds and cops. Garage
         props in the port's city scene only cost a reload. The difference is load time alone.
-- [ ] GU-186 A scared walker's head turn (X-11, `peds.rs`; opened 2026-12-22, found while tracing FUN_004607E8): the draw
-      FUN_00460350 runs FUN_00465458 on the walker's look object (+0xDC) at activity level 0 (0x4606B8): with a car's
-      position in +0x0C it turns the look bone (+0x04 its index) towards the car, limited per axis (FUN_00465340 /
-      FUN_004653F0) and eased by DAT_00619844. Not ported: the head keeps the clip's pose.
+- [x] GU-186 A scared walker's head turn (X-11, `peds::HeadTurn`; opened and closed 2026-12-22, found while tracing
+      FUN_004607E8): an alert walker, or one beside a stopped car, within 14 m turns its head to the player's car. Traced, ported and
+      read live (peds.md "Head turn"); test `a_scared_head_turns_to_the_car`. Not compared as images.
 - [ ] GU-122 Instant Replay interims (`replay.rs`, `Game::run_frame`, `App::start_replay` / `replay_update`, X-22;
       opened 2026-12-13): the recorder, the stream, the playback, its controls, menus and ends are ported
       (replay.md "Ported"), with these interim choices:

@@ -407,8 +407,16 @@ DAT_006194A8.
   (FUN_004608C8, the camera's distance), which the port took it for: the walkers then moved with the camera, and as they
   draw on the simulation's seed, a replay under the director's camera left the recording. Live (PCSX2, San Diego CTF):
   a replay with DAT_006D9108 / 6D910C set to 10⁶ has the same walkers and seed as one without. The ground probe
-  (+0x18D) needs level 0 and the slice +0x19A (0x460E68..0x460E84). At level 0 a walker in reaction kinds 0..2
-  (+0x174 not 5, +0x17C below 3) also gets the car's position in its look object (+0xDC) +0x0C, else 0: GU-186.
+  (+0x18D) needs level 0 and the slice +0x19A (0x460E68..0x460E84). 
+- **Head turn** (`peds::HeadTurn`, traced, ported and read live 2026-12-22, GU-186): FUN_004607E8 zeroes the look object's (+0xDC)
+  +0x0C, then at level 0 in a reaction (+0x174 not 5) of kind 3 (alert) or 4 (a stopped car; +0x17C ≥ 3) points it at
+  the car's position. The draw FUN_00460350, once the bones are posed in the world, runs FUN_00465458(look, +0x150 the
+  time since the last draw) at level 0 (0x4606B8): without a position nothing; else the direction from bone +0x04 (the
+  model's +0x3C → u16 +0x38: 4, `head`, in all 304 exported pedestrian models) to the car, normalised, or the bone's own z row
+  when the yaw between them lies in 90..270° (FUN_00465340 / FUN_004653F0); +0x10, zero after a reset, approaches it at
+  DAT_00619844 = π per second on each component (FUN_002447F8), and the bone's rotation becomes FUN_002410D8's of +0x10,
+  its place kept. Live (San Diego CTF, walkers 9 and 34 with the car passing): +0x10 moves by 0.052 a frame and the
+  head's z row is its unit vector.
 - **Obstacle table** (root +0xDC → 20 × {object, f32 distance²}, stored empty as (0, 100000.0)): FUN_00465060 refills it
   (FUN_00464E78) only when DAT_006194A8 is positive (DAT_006194AD = 1), then zeroes the count (FUN_0045FA40) before the
   instances update. The refill queries the level (DAT_00619EEC, vtable 0x6274B8 vt+0xC8 / vt+0xCC) with a sphere of

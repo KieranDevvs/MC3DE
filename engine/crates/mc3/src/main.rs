@@ -11211,7 +11211,16 @@ impl Game {
                     }
                     _ => None,
                 };
-                if let Ok(pose) = body.skin.pose_rotations(root, &rots) {
+                if let Ok(mut pose) = body.skin.pose_rotations(root, &rots) {
+                    // 0x4606B8: the head turn, on the posed bones in the world, only for a walker that is drawn.
+                    if reached && let Some(k) = body.skin.joints.iter().position(|j| j.name == peds::HeadTurn::BONE) {
+                        let world = glam::Mat4::from_cols(x.extend(0.0), y.extend(0.0), z.extend(0.0), ped.position.extend(1.0));
+                        if ped.head.target.is_some() {
+                            pose[k] = world.inverse() * ped.head.turn(world * pose[k]);
+                        } else {
+                            ped.head.time = 0.0;
+                        }
+                    }
                     for (mi, mesh) in body.scene.meshes.iter().enumerate() {
                         for (pi, prim) in mesh.primitives.iter().enumerate() {
                             if body.skin.weights.get(mi).and_then(|w| w.get(pi)).is_some_and(|w| w.len() == prim.vertices.len()) {
@@ -23053,8 +23062,12 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         });
         let rivals = serde_json::Value::Array(rivals);
         let opponents = serde_json::Value::Array(opponents);
+        let walkers: Vec<_> = self.game.peds.iter().flat_map(|p| &p.peds).filter(|p| peds::lod(self.game.last_eye, p.position) <= 2).map(|p| {
+            serde_json::json!({"pos": p.position.to_array(), "facing": p.facing.to_array(), "reaction": p.react.kind, "head": p.head.target.map(|_| p.head.direction.to_array())})
+        }).collect();
+        let walkers = serde_json::Value::Array(walkers);
         format!(
-            "{{\"app\":{},\"loading\":{},\"paused\":{},\"screen\":{},\"menu\":{menu},\"race\":{race},\"player\":{player},\"rivals\":{rivals},\"opponents\":{opponents},\"navigation\":{navigation},\"scene\":{},\"race_name\":{},\"frame\":{},\"clock\":{:.4}}}",
+            "{{\"app\":{},\"loading\":{},\"paused\":{},\"screen\":{},\"menu\":{menu},\"race\":{race},\"player\":{player},\"rivals\":{rivals},\"opponents\":{opponents},\"walkers\":{walkers},\"navigation\":{navigation},\"scene\":{},\"race_name\":{},\"frame\":{},\"clock\":{:.4}}}",
             js(app),
             self.loading.is_some(),
             self.pause.is_some() || self.navsys.is_some(),

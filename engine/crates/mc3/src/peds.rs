@@ -353,15 +353,16 @@ pub const ROOT_SCALE: f32 = 50.0 / 32767.0;
 
 /// FUN_004607E8: the walker's activity level +0xB8 from the nearest local player's car (FUN_00464608: x / z distance²,
 /// the first of equals): 2 beyond 30 m (DAT_006D9100 900) or when that car does 80 mph (DAT_00619498; its +0xB0 ·
-/// 2.2369) or more, 1 beyond 14 m (DAT_006D9104 196), else 0. No camera is read, so a replay's walkers repeat.
-pub fn activity(threats: &[Threat], position: Vec3) -> u32 {
+/// 2.2369) or more, 1 beyond 14 m (DAT_006D9104 196), else 0; with that car's position. No camera is read, so a replay's walkers repeat.
+pub fn activity(threats: &[Threat], position: Vec3) -> (u32, Option<Vec3>) {
     let d2 = |t: &Threat| (t.position.x - position.x).powi(2) + (t.position.z - position.z).powi(2);
-    let Some(t) = threats.iter().min_by(|a, b| d2(a).total_cmp(&d2(b))) else { return 2 };
-    match d2(t) {
+    let Some(t) = threats.iter().min_by(|a, b| d2(a).total_cmp(&d2(b))) else { return (2, None) };
+    let level = match d2(t) {
         d if 900.0 < d || t.fast => 2,
         d if 196.0 < d => 1,
         _ => 0,
-    }
+    };
+    (level, Some(t.position))
 }
 
 pub fn lod(camera: Vec3, position: Vec3) -> u32 {
@@ -423,6 +424,7 @@ pub struct Ped {
     /// +0x154 bit 3: set by the start FUN_0045F538 (0x45F6EC), cleared by the draw FUN_00460350 once it refreshes the
     /// rig (0x460630); nothing else sets it.
     pub relight: bool,
+    pub head: HeadTurn,
     /// The instance's light rig (+0x30..+0xB0), refreshed by FUN_0045FC40 only as `Ped::light` says.
     pub rig: Rig,
 }
@@ -438,6 +440,43 @@ pub fn rig_point(position: Vec3, rows: [Vec3; 3], offset: Vec3) -> Vec3 {
 /// flag +0x19A is set and its LOD is not 2, or when +0x154 bit 3 is set; otherwise it keeps the last one.
 pub fn rig_due(slice: bool, lod: u32, relight: bool) -> bool {
     (slice && lod != 2) || relight
+}
+
+/// The walker's look object (+0xDC, FUN_00465310 clears it) and the time since its last draw (+0x150).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct HeadTurn {
+    /// +0x0C: the car it watches, set by FUN_004607E8 each update (None: the clip's pose stays).
+    pub target: Option<Vec3>,
+    /// +0x10: the look direction, which eases towards the car's from zero.
+    pub direction: Vec3,
+    pub time: f32,
+}
+
+impl HeadTurn {
+    /// The look bone: the model's +0x3C → u16 +0x38 (`head`).
+    pub const BONE: &'static str = "head";
+
+    /// FUN_00465458 on the bone's world matrix after the pose: the direction to the target, or the bone's own z row
+    /// when its yaw from that row lies in 90..270° (FUN_00465340 / FUN_004653F0), approached at DAT_00619844 = π per
+    /// second on each component (FUN_002447F8); the bone's rotation becomes FUN_002410D8's of that direction and its
+    /// place stays. FUN_00460350 then clears the time (0x4607C4).
+    pub fn turn(&mut self, bone: glam::Mat4) -> glam::Mat4 {
+        let dt = std::mem::take(&mut self.time);
+        let Some(target) = self.target else { return bone };
+        let (at, z) = (bone.w_axis.truncate(), bone.z_axis.truncate());
+        let mut want = (target - at).normalize_or_zero();
+        let yaw = (want.x.atan2(want.z) - z.x.atan2(z.z)).abs();
+        if !(yaw < std::f32::consts::FRAC_PI_2 || 4.712_389 < yaw) {
+            want = z;
+        }
+        let step = std::f32::consts::PI * dt;
+        for k in 0..3 {
+            let (d, w) = (self.direction[k], want[k]);
+            self.direction[k] = if d < w { (d + step).min(w) } else { (d - step).max(w) };
+        }
+        let [x, y, z] = rows(self.direction);
+        glam::Mat4::from_cols(x.extend(0.0), y.extend(0.0), z.extend(0.0), at.extend(1.0))
+    }
 }
 
 impl Ped {
@@ -1135,7 +1174,7 @@ impl Peds {
                         // FUN_0045F990 / FUN_0045F708: at the point, facing nothing, home polygon both current and next.
 
                         kept.react.back = kept.react.back.map(|_| position);
-                        let mut ped = Ped { instance, position, kind: k, look: self.counters.get(k).copied().unwrap_or(0), slot, frame: 0.0, scale: 1.0, polygon: polygon as u16, next: polygon as u16, target: position, facing: Vec3::ZERO, arrive2: ARRIVE2, rate: 1.0, next_rate: 1.0, pending: kept.pending, idle: kept.idle, timer: kept.timer, velocity: Vec3::ZERO, detour: None, react: kept.react, slice: false, relight: true, rig: Rig::RESET };
+                        let mut ped = Ped { instance, position, kind: k, look: self.counters.get(k).copied().unwrap_or(0), slot, frame: 0.0, scale: 1.0, polygon: polygon as u16, next: polygon as u16, target: position, facing: Vec3::ZERO, arrive2: ARRIVE2, rate: 1.0, next_rate: 1.0, pending: kept.pending, idle: kept.idle, timer: kept.timer, velocity: Vec3::ZERO, detour: None, react: kept.react, head: HeadTurn::default(), slice: false, relight: true, rig: Rig::RESET };
                         // The instance's old rig (+0x30) and +0x19A stay with it, but bit 3 (FUN_0045F538) refreshes the
                         // rig at its first drawn frame, before the upload, and this update's slice pass writes +0x19A.
                         // FUN_0045F538 → the walker's start FUN_00467850: target = the position, the first steering,
@@ -1210,7 +1249,10 @@ impl Peds {
             let slice = self.slices.take(i);
             p.slice = slice;
             // FUN_004607E8 before the move: +0xB8, which the avoidance and the ground probe read (not the draw's LOD).
-            let level = activity(senses.threats, p.position);
+            let (level, car) = activity(senses.threats, p.position);
+            // Its end (0x460884..0x4608A8): alert (kind 3) or beside a stopped car (4) at level 0, it watches the car.
+            p.head.target = car.filter(|_| level == 0 && p.react.state != 5 && 3 <= p.react.kind);
+            p.head.time += dt;
             let group = self.pack.types.get(p.kind).map_or(0, |t| usize::from(t.group.starts_with('f')));
             // FUN_004638C8's perception: 2 → 3; 3 assesses the nearest threat (FUN_00464540 → FUN_0046A1A0; none → 4)
             // into a stimulus with a clip by its kind (DAT_00619810..3C, one seed draw each; kind 4 picks one of four,
@@ -1658,7 +1700,7 @@ mod tests {
     }
 
     fn walker(position: Vec3, target: Vec3) -> Ped {
-        Ped { instance: 0, position, kind: 0, look: 0, slot: WALK, frame: 3.0, scale: 1.2, polygon: 0, next: 1, target, facing: (target - position).normalize(), arrive2: ARRIVE2, rate: 1.2, next_rate: 1.0, pending: None, idle: false, timer: 0.0, velocity: Vec3::ZERO, detour: None, react: React::default(), slice: false, relight: false, rig: Rig::RESET }
+        Ped { instance: 0, position, kind: 0, look: 0, slot: WALK, frame: 3.0, scale: 1.2, polygon: 0, next: 1, target, facing: (target - position).normalize(), arrive2: ARRIVE2, rate: 1.2, next_rate: 1.0, pending: None, idle: false, timer: 0.0, velocity: Vec3::ZERO, detour: None, react: React::default(), head: HeadTurn::default(), slice: false, relight: false, rig: Rig::RESET }
     }
 
     #[test]
@@ -1749,11 +1791,35 @@ mod tests {
         let car = |x: f32, speed: f32| Threat::new(Vec3::new(x, 0.0, 0.0), Vec3::new(0.0, 0.0, speed), Vec3::Z, speed, 0.0, false, false, false, false);
         let at = |x: f32| Vec3::new(x, 30.0, 0.0);
         let slow = [car(0.0, 5.0)];
-        assert_eq!([13.9, 14.1, 29.9, 30.1].map(|x| activity(&slow, at(x))), [0, 1, 1, 2]);
+        assert_eq!([13.9, 14.1, 29.9, 30.1].map(|x| activity(&slow, at(x)).0), [0, 1, 1, 2]);
         // 80 mph = 35.76 m/s; only the nearest car counts.
-        assert_eq!((activity(&[car(0.0, 35.7)], at(5.0)), activity(&[car(0.0, 35.8)], at(5.0))), (0, 2));
-        assert_eq!(activity(&[car(0.0, 5.0), car(20.0, 40.0)], at(5.0)), 0);
-        assert_eq!(activity(&[], at(0.0)), 2);
+        assert_eq!((activity(&[car(0.0, 35.7)], at(5.0)).0, activity(&[car(0.0, 35.8)], at(5.0)).0), (0, 2));
+        assert_eq!(activity(&[car(0.0, 5.0), car(20.0, 40.0)], at(5.0)), (0, Some(Vec3::ZERO)));
+        assert_eq!(activity(&[], at(0.0)), (2, None));
+    }
+
+    #[test]
+    fn a_scared_head_turns_to_the_car() {
+        let bone = glam::Mat4::from_translation(Vec3::new(0.0, 1.7, 0.0));
+        // No car: the clip's pose, and the time is taken.
+        let mut h = HeadTurn { target: None, direction: Vec3::ZERO, time: 0.5 };
+        assert_eq!((h.turn(bone), h.time), (bone, 0.0));
+        // 45° to the side at the head's height: there after 0.3 s (π / s per component), its place kept.
+        let mut h = HeadTurn { target: Some(Vec3::new(5.0, 1.7, 5.0)), direction: Vec3::ZERO, time: 0.3 };
+        let m = h.turn(bone);
+        assert!((m.z_axis.truncate() - Vec3::new(1.0, 0.0, 1.0).normalize()).length() < 1e-5);
+        assert_eq!(m.w_axis, bone.w_axis);
+        // Live (PCSX2, San Diego CTF, walker 34): two 1/60 s frames from zero towards a car at −x, −y, +z.
+        let mut l = HeadTurn { target: Some(Vec3::new(-878.3, 0.0, 59.4)), direction: Vec3::ZERO, time: 1.0 / 60.0 };
+        let head = glam::Mat4::from_translation(Vec3::new(-874.3, 1.7, 46.9));
+        assert!((l.turn(head).z_axis.truncate() - Vec3::new(-0.577, -0.577, 0.577)).length() < 1e-2);
+        l.time = 1.0 / 60.0;
+        l.turn(head);
+        assert!((l.direction - Vec3::new(-0.105, -0.105, 0.105)).length() < 1e-2);
+        // Behind: the head goes back to the clip's own direction.
+        h.target = Some(Vec3::new(1.0, 1.7, -5.0));
+        h.time = 1.0;
+        assert!((h.turn(bone).z_axis.truncate() - Vec3::Z).length() < 1e-5);
     }
 
     #[test]
