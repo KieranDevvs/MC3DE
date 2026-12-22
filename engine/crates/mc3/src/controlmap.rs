@@ -78,6 +78,8 @@ pub fn dik(code: i32) -> Option<KeyCode> {
         66 => F8,
         67 => F9,
         68 => F10,
+        55 => NumpadMultiply,
+        58 => CapsLock,
         71 => Numpad7,
         72 => Numpad8,
         73 => Numpad9,
@@ -87,13 +89,26 @@ pub fn dik(code: i32) -> Option<KeyCode> {
         79 => Numpad1,
         80 => Numpad2,
         81 => Numpad3,
+        74 => NumpadSubtract,
+        78 => NumpadAdd,
         82 => Numpad0,
+        83 => NumpadDecimal,
+        87 => F11,
+        88 => F12,
+        156 => NumpadEnter,
         157 => ControlRight,
+        181 => NumpadDivide,
         184 => AltRight,
+        199 => Home,
         200 => ArrowUp,
+        201 => PageUp,
         203 => ArrowLeft,
         205 => ArrowRight,
+        207 => End,
         208 => ArrowDown,
+        209 => PageDown,
+        210 => Insert,
+        211 => Delete,
         _ => return None,
     })
 }
@@ -129,6 +144,54 @@ impl KeyboardMap {
         self.actions.get(action).map(Vec::as_slice).unwrap_or(&[])
     }
 
+    /// The map with the port's own keys (`PORT_KEYS`) after the file's (U-11).
+    pub fn with_port_keys(mut self) -> KeyboardMap {
+        for (action, keys) in PORT_KEYS {
+            let have = self.actions.entry(action.to_string()).or_default();
+            // The menus' keys are the file's when it has any.
+            if needed(action) && !have.is_empty() {
+                continue;
+            }
+            have.extend(keys.iter().filter(|k| !have.contains(k)).copied().collect::<Vec<_>>());
+        }
+        self
+    }
+
+    /// Whether `key` is bound to an action the engine reads.
+    pub fn uses(&self, key: KeyCode) -> bool {
+        KEY_ROWS.iter().any(|r| self.keys(r.action).contains(&key))
+    }
+
+    /// `key` made row `row`'s only key (U-11). An action with that key in the same place (`KeyRow::place`) loses it;
+    /// one left without any takes the key this row had. Returns the actions that changed.
+    pub fn assign(&mut self, row: usize, key: KeyCode) -> Vec<&'static str> {
+        let KeyRow { action, place, .. } = KEY_ROWS[row];
+        let old = self.keys(action).to_vec();
+        let mut changed = vec![action];
+        self.actions.insert(action.to_string(), vec![key]);
+        for r in KEY_ROWS.iter().filter(|r| r.action != action && r.place & place != 0) {
+            let keys = self.actions.entry(r.action.to_string()).or_default();
+            if keys.contains(&key) {
+                keys.retain(|&k| k != key);
+                if keys.is_empty() {
+                    keys.extend(old.iter().copied().find(|&k| k != key));
+                }
+                changed.push(r.action);
+            }
+        }
+        changed
+    }
+
+    /// Row `row` without a key; false for an action the menus need.
+    pub fn clear(&mut self, row: usize) -> bool {
+        let action = KEY_ROWS[row].action;
+        if needed(action) {
+            return false;
+        }
+        self.actions.insert(action.to_string(), Vec::new());
+        true
+    }
+
     /// Applies the settings' `key_bindings`: each listed action's keys replace the map's. Returns the problems
     /// (unknown actions or key names) for logging; a binding with no valid key leaves the action unbound.
     pub fn rebind(&mut self, bindings: &std::collections::BTreeMap<String, Vec<String>>) -> Vec<String> {
@@ -147,6 +210,11 @@ impl KeyboardMap {
                 .collect();
             self.actions.insert(action.clone(), keys);
         }
+        for (action, keys) in PORT_KEYS.iter().filter(|(a, _)| needed(a)) {
+            if self.keys(action).is_empty() {
+                self.actions.insert(action.to_string(), keys.to_vec());
+            }
+        }
         problems
     }
 }
@@ -161,7 +229,97 @@ pub const ACTIONS: &[&str] = &[
     "STEER_LEFT", "STEER_RIGHT", "GAS", "BRAKE", "SHIFT_UP", "SHIFT_DOWN", "HANDBRAKE", "WEIGHT_XFER", "NITRO", "LOOKBACK",
     "CAM_UP", "CAM_DOWN", "MAP", "MAP_ZOOM_IN", "MAP_ZOOM_OUT", "HEADLIGHTS", "HORN", "PAUSE", "TALK", "MUSIC_UP", "MUSIC_DOWN",
     "POPUP_LEFT", "POPUP_RIGHT", "POPUP_UP", "POPUP_DOWN", "POPUP_SELECT", "POPUP_BACK", "IN_ZONE",
+    // Read by the engine but not in the PC map (the PS2 maps' names), then the port's own (U-11).
+    "HYDRAULICS", "WHEEL_FRONT_LEFT", "WHEEL_FRONT_RIGHT", "WHEEL_BACK_LEFT", "WHEEL_BACK_RIGHT", "CAM_PAN_LEFT",
+    "CAM_PAN_RIGHT", "PC_RESET", "PC_SELECT", "PC_SQUARE", "PC_CIRCLE", "PC_L1", "PC_R1", "PC_L2", "PC_R2", "PC_L3", "PC_R3",
 ];
+
+/// The pad's buttons on the keyboard in the menus: action and the button's bit. The PC map has keys for the first
+/// seven; the other nine buttons, which screens also read, are the port's (U-11).
+pub const MENU_KEYS: [(&str, u32); 16] = [
+    ("POPUP_UP", 0x1000), ("POPUP_DOWN", 0x4000), ("POPUP_LEFT", 0x8000), ("POPUP_RIGHT", 0x2000), ("POPUP_SELECT", 0x40),
+    ("POPUP_BACK", 0x10), ("PAUSE", 0x800), ("PC_SELECT", 0x100), ("PC_SQUARE", 0x80), ("PC_CIRCLE", 0x20), ("PC_L1", 0x4),
+    ("PC_R1", 0x8), ("PC_L2", 0x1), ("PC_R2", 0x2), ("PC_L3", 0x200), ("PC_R3", 0x400),
+];
+
+/// Keys the port adds to the PC map's (U-11): W A S D beside its arrows, and keys for the actions it does not have.
+/// The menus' own are repeated so they work without the file.
+const PORT_KEYS: [(&str, &[KeyCode]); 29] = {
+    use KeyCode::*;
+    [
+        ("GAS", &[ArrowUp, KeyW]), ("BRAKE", &[ArrowDown, KeyS]), ("STEER_LEFT", &[ArrowLeft, KeyA]), ("STEER_RIGHT", &[ArrowRight, KeyD]),
+        ("HANDBRAKE", &[Space]), ("HYDRAULICS", &[KeyG]), ("WHEEL_FRONT_LEFT", &[Numpad7]), ("WHEEL_FRONT_RIGHT", &[Numpad9]),
+        ("WHEEL_BACK_LEFT", &[Numpad1]), ("WHEEL_BACK_RIGHT", &[Numpad3]), ("CAM_PAN_LEFT", &[Comma]), ("CAM_PAN_RIGHT", &[Period]),
+        ("PC_RESET", &[KeyR]), ("PC_SELECT", &[KeyM]), ("PC_SQUARE", &[Delete]), ("PC_CIRCLE", &[KeyF]), ("PC_L1", &[PageUp]),
+        ("PC_R1", &[PageDown]), ("PC_L2", &[Home]), ("PC_R2", &[End]), ("PC_L3", &[KeyC]), ("PC_R3", &[KeyH]),
+        ("POPUP_UP", &[ArrowUp]), ("POPUP_DOWN", &[ArrowDown]), ("POPUP_LEFT", &[ArrowLeft]), ("POPUP_RIGHT", &[ArrowRight]),
+        ("POPUP_SELECT", &[Enter]), ("POPUP_BACK", &[KeyB]), ("PAUSE", &[KeyP]),
+    ]
+};
+
+/// Where an action's key counts, as bits: 1 driving, 2 the menus. A key does one thing in each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KeyRow {
+    pub action: &'static str,
+    /// The row's text: a string id of the game's, or the port's English.
+    pub label: &'static str,
+    pub place: u8,
+}
+
+/// The keyboard screen's rows (U-11): every action a key does something for. The PC map's others (MAP, MAP_ZOOM_IN,
+/// MAP_ZOOM_OUT, CAM_DOWN, TALK) have no reader in the single-player game.
+pub const KEY_ROWS: [KeyRow; 40] = {
+    const fn r(action: &'static str, label: &'static str, place: u8) -> KeyRow {
+        KeyRow { action, label, place }
+    }
+    [
+        r("GAS", "GAS", 1),
+        r("BRAKE", "BRAKE", 1),
+        r("STEER_LEFT", "Steer Left", 1),
+        r("STEER_RIGHT", "Steer Right", 1),
+        r("HANDBRAKE", "HANDBRAKE", 1),
+        r("NITRO", "NITRO", 1),
+        r("WEIGHT_XFER", "WEIGHT_XFER", 1),
+        r("IN_ZONE", "IN_ZONE", 1),
+        r("LOOKBACK", "LOOKBACK", 1),
+        r("CAM_UP", "CAM_UP", 1),
+        r("CAM_PAN_LEFT", "Look Left", 1),
+        r("CAM_PAN_RIGHT", "Look Right", 1),
+        r("SHIFT_UP", "SHIFT_UP", 1),
+        r("SHIFT_DOWN", "SHIFT_DOWN", 1),
+        r("HEADLIGHTS", "HEADLIGHTS", 1),
+        r("HORN", "HORN", 1),
+        r("HYDRAULICS", "HYDRAULICS", 1),
+        r("WHEEL_FRONT_LEFT", "Front Left Wheel", 1),
+        r("WHEEL_FRONT_RIGHT", "Front Right Wheel", 1),
+        r("WHEEL_BACK_LEFT", "Back Left Wheel", 1),
+        r("WHEEL_BACK_RIGHT", "Back Right Wheel", 1),
+        r("MUSIC_UP", "MUSIC_UP", 1),
+        r("MUSIC_DOWN", "MUSIC_DOWN", 1),
+        r("PC_RESET", "Reset Vehicle", 1),
+        r("PAUSE", "Pause / Start", 3),
+        r("PC_SELECT", "Map / Help", 3),
+        r("POPUP_UP", "Menu Up", 2),
+        r("POPUP_DOWN", "Menu Down", 2),
+        r("POPUP_LEFT", "Menu Left", 2),
+        r("POPUP_RIGHT", "Menu Right", 2),
+        r("POPUP_SELECT", "Menu Accept", 2),
+        r("POPUP_BACK", "Menu Back", 2),
+        r("PC_SQUARE", "Clear / Toggle", 2),
+        r("PC_CIRCLE", "Remove / Step", 2),
+        r("PC_L1", "Previous / Zoom Out", 2),
+        r("PC_R1", "Next / Zoom In", 2),
+        r("PC_L2", "Previous Option", 2),
+        r("PC_R2", "Next Option", 2),
+        r("PC_L3", "Free Camera / Grab", 2),
+        r("PC_R3", "Hide Menus", 2),
+    ]
+};
+
+/// Without these the menus could not be worked: their keys can be changed, not cleared.
+fn needed(action: &str) -> bool {
+    action.starts_with("POPUP_") || action == "PAUSE"
+}
 
 /// One pad's state in the game's terms: the button word DAT_006BB57C (`Input::pad_buttons` layout) and the
 /// stick bytes read by DVC 9 KEY 0..3 (0x6BB546, 547, 544, 545; LX, LY, RX, RY by inference, controls.md 4.2),
@@ -543,6 +701,38 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_new_key_is_taken_from_the_action_that_had_it() {
+        let row = |a: &str| KEY_ROWS.iter().position(|r| r.action == a).unwrap();
+        let mut m = KeyboardMap::default().with_port_keys();
+        // Space was the handbrake's only key: it takes the horn's old one, none here.
+        assert_eq!(m.assign(row("HORN"), KeyCode::Space), ["HORN", "HANDBRAKE"]);
+        assert_eq!((m.keys("HORN"), m.keys("HANDBRAKE")), (&[KeyCode::Space][..], &[][..]));
+        // GAS keeps its other key; the menus' up arrow is another place.
+        m.assign(row("NITRO"), KeyCode::ArrowUp);
+        assert_eq!((m.keys("GAS"), m.keys("POPUP_UP")), (&[KeyCode::KeyW][..], &[KeyCode::ArrowUp][..]));
+        // Accept and back swap, so neither is lost. The map key counts in both places.
+        m.assign(row("POPUP_BACK"), KeyCode::Enter);
+        assert_eq!((m.keys("POPUP_BACK"), m.keys("POPUP_SELECT")), (&[KeyCode::Enter][..], &[KeyCode::KeyB][..]));
+        assert_eq!(m.assign(row("PC_SELECT"), KeyCode::KeyR), ["PC_SELECT", "PC_RESET"]);
+        assert_eq!(m.keys("PC_RESET"), &[KeyCode::KeyM]);
+        assert!(!m.clear(row("PAUSE")) && m.clear(row("PC_RESET")));
+        assert!(!m.uses(KeyCode::KeyM) && m.uses(KeyCode::KeyR));
+    }
+
+    #[test]
+    fn the_default_keys_do_one_thing_in_each_place() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/engine/audio/tune/controller/pc_controls_keyboard_only.map");
+        for m in [Some(KeyboardMap::default()), KeyboardMap::load(&path).ok()].into_iter().flatten().map(KeyboardMap::with_port_keys) {
+            for (i, a) in KEY_ROWS.iter().enumerate() {
+                assert!(ACTIONS.contains(&a.action));
+                for b in &KEY_ROWS[..i] {
+                    assert!(a.place & b.place == 0 || !m.keys(a.action).iter().any(|k| m.keys(b.action).contains(k)), "{} and {}", a.action, b.action);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn rebind_replaces_listed_actions_only() {
         let mut m = KeyboardMap::default();
         m.actions.insert("GAS".into(), vec![KeyCode::ArrowUp]);
@@ -553,6 +743,8 @@ mod tests {
         let problems = m.rebind(&b);
         assert_eq!(m.keys("GAS"), &[KeyCode::KeyW]);
         assert_eq!(m.keys("BRAKE"), &[KeyCode::ArrowDown]);
+        // The menus keep a key whatever the file says.
+        assert_eq!(m.keys("POPUP_SELECT"), &[KeyCode::Enter]);
         assert_eq!(problems.len(), 2);
         assert_eq!(key_by_name("space"), Some(KeyCode::Space));
     }

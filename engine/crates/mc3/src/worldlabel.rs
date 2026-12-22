@@ -280,7 +280,12 @@ pub fn tournament_label(l: &crate::taskmgr::TourLabel, strings: &crate::strings:
 
 // The exported mcstrings02 keys contain spaces (FUN_0050B218 chooses the binding).
 fn start_prompt(strings: &crate::strings::Strings, circle: bool) -> String {
-    strings.get(if circle { "circle to begin" } else { "flash to begin" }).to_owned()
+    // PC-only: the keyboard's headlights key, in the circle button's place.
+    let on_keyboard = strings.get("circle to begin");
+    match crate::prompts::in_context(on_keyboard, crate::prompts::Context::Drive) {
+        std::borrow::Cow::Owned(t) => t,
+        _ => strings.get(if circle { "circle to begin" } else { "flash to begin" }).to_owned(),
+    }
 }
 
 #[cfg(test)]

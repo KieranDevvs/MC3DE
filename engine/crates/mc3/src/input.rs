@@ -75,6 +75,8 @@ fn stick_buttons([x, y, ..]: [u8; 4]) -> u32 {
 }
 
 pub struct Input {
+    /// Pad 0's buttons and stick directions last read: a new one makes the prompts the pad's.
+    last_pad: u32,
     menu_repeat: MenuRepeat,
     menu_clock: std::time::Instant,
     gilrs: Option<gilrs::Gilrs>,
@@ -147,6 +149,7 @@ impl Input {
     }
 
     pub fn set_keyboard_map(&mut self, m: KeyboardMap) {
+        crate::prompts::set_map(&m);
         self.map = m;
     }
 
@@ -199,7 +202,10 @@ impl Input {
                 None
             }
         });
-        Input { menu_repeat: MenuRepeat::default(), menu_clock: std::time::Instant::now(), gilrs, keyboard_steer: 0.0, map: map.unwrap_or_default(), pad_map, pad2_map: None, mouse_map, mouse: MouseState { x: 0.5, y: 0.5, buttons: 0 }, manual, sensitivity, shift_held: (false, false), cam_held: false, skip_held: 0, pan_held: false, pad_cam_held: [false; 4], pad_pan_held: [false; 4], pad_edges_held: [[false; 4]; 4], zone_held: false, music_held: (false, false), ff: None, motors: [0, 0], hydraulics_on: [false; 4], hydraulics_map: PadMap::from_bindings(&crate::controlmap::hydraulics_bindings()), script_pad: None, agent_sticks: None, agent_drive: None }
+        let map = map.unwrap_or_else(|| KeyboardMap::default().with_port_keys());
+        crate::prompts::set_map(&map);
+        crate::prompts::set_keyboard(true);
+        Input { last_pad: 0, menu_repeat: MenuRepeat::default(), menu_clock: std::time::Instant::now(), gilrs, keyboard_steer: 0.0, map, pad_map, pad2_map: None, mouse_map, mouse: MouseState { x: 0.5, y: 0.5, buttons: 0 }, manual, sensitivity, shift_held: (false, false), cam_held: false, skip_held: 0, pan_held: false, pad_cam_held: [false; 4], pad_pan_held: [false; 4], pad_edges_held: [[false; 4]; 4], zone_held: false, music_held: (false, false), ff: None, motors: [0, 0], hydraulics_on: [false; 4], hydraulics_map: PadMap::from_bindings(&crate::controlmap::hydraulics_bindings()), script_pad: None, agent_sticks: None, agent_drive: None }
     }
 
     /// Drives the first gamepad's motors with the game's act-direct bytes (rumble.rs): motor 0 (the small motor,
@@ -294,6 +300,14 @@ impl Input {
             let p = out.get_or_insert(PadState { buttons: 0, sticks: [128; 4], mouse: MouseState::default() });
             p.sticks = merge_sticks(p.sticks, a);
         }
+        if n == 0 {
+            let [lx, ly, rx, ry] = out.map_or([128; 4], |p| p.sticks);
+            let word = out.map_or(0, |p| p.buttons) | stick_buttons([lx, ly, 0, 0]) << 16 | stick_buttons([rx, ry, 0, 0]) << 12;
+            if word & !self.last_pad != 0 {
+                crate::prompts::set_keyboard(false);
+            }
+            self.last_pad = word;
+        }
         out
     }
 
@@ -333,18 +347,37 @@ impl Input {
 
     /// The held keys as menu pad bits through the game's PC keyboard map (pc_controls_keyboard_only.map): POPUP_UP
     /// (up arrow) up 0x1000, POPUP_DOWN down 0x4000, POPUP_LEFT left 0x8000, POPUP_RIGHT right 0x2000, POPUP_SELECT
-    /// (Enter) cross 0x40, POPUP_BACK (B) triangle 0x10, PAUSE (P) start 0x800. Escape also stands for triangle on
+    /// (Enter) cross 0x40, POPUP_BACK (B) triangle 0x10, PAUSE (P) start 0x800, and the port's keys for the other
+    /// buttons (`controlmap::MENU_KEYS`). Escape also stands for triangle on
     /// the front end (a port choice: no map binds it).
     pub fn menu_keys(&self, held: &HashSet<KeyCode>) -> u32 {
-        const BITS: [(&str, u32); 7] = [
-            ("POPUP_UP", 0x1000), ("POPUP_DOWN", 0x4000), ("POPUP_LEFT", 0x8000), ("POPUP_RIGHT", 0x2000),
-            ("POPUP_SELECT", 0x40), ("POPUP_BACK", 0x10), ("PAUSE", 0x800),
-        ];
-        let mut w = BITS.iter().filter(|(a, _)| self.map.keys(a).iter().any(|k| held.contains(k))).fold(0, |w, (_, b)| w | b);
+        let mut w = held.iter().fold(0, |w, &k| w | self.menu_key(k));
         if held.contains(&KeyCode::Escape) {
             w |= 0x10;
         }
         w
+    }
+
+    /// One key's menu pad bits.
+    pub fn menu_key(&self, code: KeyCode) -> u32 {
+        crate::controlmap::MENU_KEYS.iter().filter(|(a, _)| self.map.keys(a).contains(&code)).fold(0, |w, (_, b)| w | b)
+    }
+
+    /// The driving keys that are not also menu keys as a stick (PC-only), for the screens that read one: steering and
+    /// gas / brake are its axes. W A S D by default.
+    pub fn key_stick(&self, held: &HashSet<KeyCode>) -> [u8; 2] {
+        let down = |a: &str| self.map.keys(a).iter().any(|k| held.contains(k) && self.menu_key(*k) == 0);
+        let axis = |low: &str, high: &str| match (down(low), down(high)) {
+            (true, false) => 0,
+            (false, true) => 255,
+            _ => 128,
+        };
+        [axis("STEER_LEFT", "STEER_RIGHT"), axis("GAS", "BRAKE")]
+    }
+
+    /// Whether any action the engine reads has `code`.
+    pub fn uses(&self, code: KeyCode) -> bool {
+        self.map.uses(code)
     }
 
     /// Whether the keyboard map binds `code` to `action` (pc_controls_keyboard_only.map: PAUSE, POPUP_UP, ...).
@@ -393,15 +426,15 @@ impl Input {
     pub fn controls(&mut self, keys: &HashSet<KeyCode>, dt: f32) -> Controls {
         let down = |k: &[KeyCode]| k.iter().any(|k| keys.contains(k));
         let map = &self.map;
-        let action = |name: &str, extra: &[KeyCode]| down(map.keys(name)) || down(extra);
+        let action = |name: &str| down(map.keys(name));
         let mut c = Controls {
-            throttle: action("GAS", &[KeyCode::KeyW, KeyCode::ArrowUp]) as u8 as f32,
-            brake: action("BRAKE", &[KeyCode::KeyS, KeyCode::ArrowDown]) as u8 as f32,
+            throttle: action("GAS") as u8 as f32,
+            brake: action("BRAKE") as u8 as f32,
             steer: 0.0,
-            handbrake: action("HANDBRAKE", &[KeyCode::Space]),
-            stunt: action("WEIGHT_XFER", &[]),
+            handbrake: action("HANDBRAKE"),
+            stunt: action("WEIGHT_XFER"),
             stick_y: 0.0,
-            reset: down(&[KeyCode::KeyR]),
+            reset: action("PC_RESET"),
             manual: self.manual,
             sensitivity: self.sensitivity,
             shift_up: false,
@@ -411,32 +444,32 @@ impl Input {
             cam_pan: false,
             cam_pans: [false; 4],
             skip: false,
-            lookback: action("LOOKBACK", &[]),
-            horn: action("HORN", &[]),
-            headlights: action("HEADLIGHTS", &[]),
+            lookback: action("LOOKBACK"),
+            horn: action("HORN"),
+            headlights: action("HEADLIGHTS"),
             in_zone: false,
-            nitro: action("NITRO", &[]),
-            hydraulics: action("HYDRAULICS", &[]),
-            wheels: WHEEL_ACTIONS.map(|n| action(n, &[])),
+            nitro: action("NITRO"),
+            hydraulics: action("HYDRAULICS"),
+            wheels: WHEEL_ACTIONS.map(|n| action(n)),
             music_up: false,
             music_down: false,
             ai: None,
         };
         // SHIFT_UP / SHIFT_DOWN press edges (FUN_0050B3A8) from the keyboard map (E / Q); the pad maps bind none.
-        let (up, dn) = (action("SHIFT_UP", &[]), action("SHIFT_DOWN", &[]));
+        let (up, dn) = (action("SHIFT_UP"), action("SHIFT_DOWN"));
         c.shift_up = up && !self.shift_held.0;
         c.shift_down = dn && !self.shift_held.1;
         self.shift_held = (up, dn);
         // CAM_UP press edge (FUN_0050B3A8(…, 11)): the PC map's CAM_UP key or the pad map's (psx2 maps: button 16,
         // triangle), edge taken below.
-        let mut cam = action("CAM_UP", &[]);
+        let mut cam = action("CAM_UP");
         // CAM_PAN_LEFT / RIGHT (the PC keyboard map binds neither; the pad maps' D-pad left / right).
-        let mut pans = PAN_ACTIONS.map(|n| action(n, &[]));
+        let mut pans = PAN_ACTIONS.map(|n| action(n));
         // IN_ZONE press edge (keyboard map key 44 = Z; pad map below).
-        let mut zone = action("IN_ZONE", &[]);
-        let (mut mu, mut md) = (action("MUSIC_UP", &[]), action("MUSIC_DOWN", &[]));
+        let mut zone = action("IN_ZONE");
+        let (mut mu, mut md) = (action("MUSIC_UP"), action("MUSIC_DOWN"));
         // Digital steering target; the car's controller smooths it with the driver tune (vehicle.rs).
-        let target = (action("STEER_LEFT", &[KeyCode::KeyA, KeyCode::ArrowLeft]) as i32 - action("STEER_RIGHT", &[KeyCode::KeyD, KeyCode::ArrowRight]) as i32) as f32;
+        let target = (action("STEER_LEFT") as i32 - action("STEER_RIGHT") as i32) as f32;
         let _ = dt;
         self.keyboard_steer = target;
         c.steer = target;

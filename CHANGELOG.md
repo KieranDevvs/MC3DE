@@ -6,6 +6,9 @@ it. A release needs its section here. Progress is tracked item by item in `docs/
 
 ## [Unreleased]
 
+- `Keyboard Mappings`, under Options beside `Controller Mappings`, sets the key of every driving and menu action.
+- With the keyboard in use, button prompts show the bound key as a picture of a keyboard key; with a pad, the pad's
+  buttons as before.
 - Leaving a race for the menus, starting a race and playing a movie wipe the last picture to black as on the PS2,
   instead of cutting to black.
 - The career's Rewards page shows the view the PS2 code leaves behind it after a race with a starter: the city's origin.

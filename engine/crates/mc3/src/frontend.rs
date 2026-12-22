@@ -200,6 +200,8 @@ pub fn options_items(pal: bool) -> Vec<Item> {
     let mut v = Vec::new();
     let mut push = |label: &'static str, screen| v.push(Item { label: label.into(), action: Action::Screen(screen), value: false });
     push("CM_Controller_Config", 0x0C);
+    // A port addition beside the pad's (U-11).
+    push(KEY_CONFIG_LABEL, KEY_CONFIG_SCREEN);
     push("CM_GameOptions", 0x41);
     push("CM_Hud_Options", 8);
     push("CM_AudioOptions", 9);
@@ -211,35 +213,38 @@ pub fn options_items(pal: bool) -> Vec<Item> {
     push("CM_Credits", 0x42);
     // A port addition after the game's lines (U-09 / PC-03): the PC options screen (`PC_OPTIONS_SCREEN`).
     push("PC Options", PC_OPTIONS_SCREEN);
-    push("Keyboard Config", KEY_CONFIG_SCREEN);
     v
 }
 
 /// The keyboard screen's number (a port addition; unused by the game).
 pub const KEY_CONFIG_SCREEN: u8 = 0xF1;
+/// Its line in the options lists and its heading, beside the game's `Controller Mappings`.
+pub const KEY_CONFIG_LABEL: &str = "Keyboard Mappings";
+/// Its heading in the front end, where the longer one takes two lines (the game heads the pad's `Controller`).
+pub const KEY_CONFIG_HEADING: &str = "Keyboard";
 
-/// A key's name on the keyboard screen: winit's `KeyCode` name without the `Key` / `Digit` / `Arrow` prefixes.
-pub fn key_label(k: winit::keyboard::KeyCode) -> String {
-    let n = format!("{k:?}");
-    for p in ["Key", "Digit", "Arrow"] {
-        if let Some(r) = n.strip_prefix(p) {
-            return r.to_string();
-        }
-    }
-    n
-}
-
-/// The keyboard screen (a port addition, U-09): `Load: PC Default` (the game's `pc_controls_keyboard_only.map`
-/// without the settings' `key_bindings`), then each action of the PC map with its keys, laid out as the
-/// controller screen's two columns. Cross on an action takes the next key.
-pub fn key_config_items(map: &crate::controlmap::KeyboardMap) -> Vec<Item> {
-    let mut v = vec![
-        Item { label: "Load: PC Default".into(), value: false, action: Action::KeyReset },
-        Item { label: "Controls".into(), value: false, action: Action::Header },
-    ];
-    for (i, a) in crate::controlmap::ACTIONS.iter().enumerate() {
-        let keys: Vec<String> = map.keys(a).iter().map(|&k| key_label(k)).collect();
-        v.push(Item { label: format!("{a}{}{}", crate::pause::TAB, keys.join(" / ")).into(), value: false, action: Action::KeyAction(i as u8) });
+/// The keyboard screen (a port addition, U-09 / U-11): `Load: PC Default` (the game's `pc_controls_keyboard_only.map`
+/// with the port's own keys, without the settings' `key_bindings`), then `controlmap::KEY_ROWS` with their keys as
+/// pictures, laid out as the controller screen's two columns. Cross on an action takes the next key; `waiting` is the
+/// row that does.
+pub fn key_config_items(map: &crate::controlmap::KeyboardMap, waiting: Option<usize>) -> Vec<Item> {
+    let mut v = vec![Item { label: "Load: PC Default".into(), value: false, action: Action::KeyReset }];
+    for (i, r) in crate::controlmap::KEY_ROWS.iter().enumerate() {
+        let heading = match r.action {
+            "GAS" => Some("Driving"),
+            "PAUSE" => Some("Menus"),
+            _ => None,
+        };
+        v.extend(heading.map(|h| Item { label: h.into(), value: false, action: Action::Header }));
+        let keys = map.keys(r.action);
+        let shown = if waiting == Some(i) {
+            "Press a Key".to_string()
+        } else if keys.is_empty() {
+            crate::keycaps::UNBOUND.to_string()
+        } else {
+            keys.iter().map(|&k| crate::keycaps::char_of(k).to_string()).collect::<Vec<_>>().join(" ")
+        };
+        v.push(Item { label: format!("{}{}{shown}", r.label, crate::pause::TAB).into(), value: false, action: Action::KeyAction(i as u8) });
     }
     v
 }
@@ -401,6 +406,8 @@ pub fn race_options_items(tuning: bool, controller: bool) -> Vec<Item> {
     if controller {
         push("CM_Controller_Config", 0x0C);
     }
+    // A port addition (U-11). The keyboard has its own keys for the hydraulics, so it stays while they are on.
+    push(KEY_CONFIG_LABEL, KEY_CONFIG_SCREEN);
     push("CM_GameOptions", 0x41);
     push("CM_Hud_Options", 8);
     push("CM_AudioOptions", 9);
@@ -1611,7 +1618,7 @@ mod tests {
     #[test]
     fn options_links() {
         let v = options_items(true);
-        assert_eq!(v.iter().map(|i| i.action).collect::<Vec<_>>(), [0x0C, 0x41, 8, 9, 0x3C, 0x32, 0x3B, 0x42, PC_OPTIONS_SCREEN, KEY_CONFIG_SCREEN].map(Action::Screen));
+        assert_eq!(v.iter().map(|i| i.action).collect::<Vec<_>>(), [0x0C, KEY_CONFIG_SCREEN, 0x41, 8, 9, 0x3C, 0x32, 0x3B, 0x42, PC_OPTIONS_SCREEN].map(Action::Screen));
         assert_eq!(options_items(false).len(), 9);
     }
 
@@ -1838,14 +1845,20 @@ mod tests {
             pc_option_step(&mut s, 0, 1);
         }
         assert_eq!(s.width, 3840);
-        assert_eq!(key_label(winit::keyboard::KeyCode::KeyW), "W");
-        assert_eq!(key_label(winit::keyboard::KeyCode::ArrowUp), "Up");
-        assert_eq!(key_label(winit::keyboard::KeyCode::Space), "Space");
+    }
+
+    #[test]
+    fn the_keyboard_screen_shows_keys() {
+        use crate::keycaps::{char_of, UNBOUND};
+        use winit::keyboard::KeyCode;
         let mut m = crate::controlmap::KeyboardMap::default();
-        m.actions.insert("GAS".into(), vec![winit::keyboard::KeyCode::KeyW, winit::keyboard::KeyCode::ArrowUp]);
-        let items = key_config_items(&m);
-        assert_eq!(items.len(), 2 + crate::controlmap::ACTIONS.len());
-        assert_eq!(items[4].label, format!("GAS{}W / Up", crate::pause::TAB));
+        m.actions.insert("GAS".into(), vec![KeyCode::KeyW, KeyCode::ArrowUp]);
+        let items = key_config_items(&m, Some(1));
+        assert_eq!(items.len(), 3 + crate::controlmap::KEY_ROWS.len());
+        let tab = crate::pause::TAB;
+        assert_eq!(items[2].label, format!("GAS{tab}{} {}", char_of(KeyCode::KeyW), char_of(KeyCode::ArrowUp)));
+        assert_eq!(items[3].label, format!("BRAKE{tab}Press a Key"));
+        assert_eq!(items[4].label, format!("Steer Left{tab}{UNBOUND}"));
     }
 
     #[test]
@@ -1877,8 +1890,8 @@ mod tests {
     #[test]
     fn race_options_follow_the_race() {
         let l = |t, c| race_options_items(t, c).iter().map(|i| i.label.to_string()).collect::<Vec<_>>();
-        assert_eq!(l(true, true), ["CM_TuningOptions", "CM_Controller_Config", "CM_GameOptions", "CM_Hud_Options", "CM_AudioOptions", "CM_Camera_Options"]);
-        assert_eq!(l(false, false), ["CM_GameOptions", "CM_Hud_Options", "CM_AudioOptions", "CM_Camera_Options"]);
+        assert_eq!(l(true, true), ["CM_TuningOptions", "CM_Controller_Config", KEY_CONFIG_LABEL, "CM_GameOptions", "CM_Hud_Options", "CM_AudioOptions", "CM_Camera_Options"]);
+        assert_eq!(l(false, false), [KEY_CONFIG_LABEL, "CM_GameOptions", "CM_Hud_Options", "CM_AudioOptions", "CM_Camera_Options"]);
     }
 
     #[test]

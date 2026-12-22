@@ -1335,9 +1335,21 @@ The PS2 front end reads only the pad word. The port adds the keyboard and mouse:
     selection in its middle, which would move another row under a still cursor. The keys and the wheel unpin it.
   - The wheel steps the selection: a line away from the user is up (0x1000), towards is down (0x4000), one a frame
     (`App::take_wheel`; a touchpad's pixels count 40 to the line).
-- **Prompts.** The prompts stay the PS2 pad glyphs for every device: the game has no PC prompt set (its PC maps
-  are on the disc, but no keyboard glyphs, strings or front-end images for them), so the keyboard's keys for each
-  action are listed on the Keyboard Config screen instead.
+- **Prompts (PC-only, U-11).** The game has no PC prompt set: its PC maps are on the disc, but no keyboard glyphs,
+  strings or front-end images for them. While the keyboard was used last the port draws a keyboard key with the bound
+  key's label in place of each pad button; a pad's first input brings the game's own pictures back, and a key press the
+  keys again. The keys follow the bindings at once. The parts:
+  - `keycaps` draws the key pictures itself (no game or third-party art): one atlas with every key a control map can
+    name, and a private-use character (U+E000 + the DirectInput code) for each, so a key can stand in text.
+  - `prompts` knows the bindings and turns a button into its key. In text (`font`, the movies' edit texts) it replaces
+    the fonts' button symbols (strings.md) and the buttons named in words, in the five languages. Subtitles and race
+    markers speak of driving (`Context`): R1 is the handbrake's key there, and the next item's key in a menu.
+  - `flash::Buttons` finds the pictures in the movies: nine button bitmaps, by a hash of their pixels; the nav system's
+    buttons, a blank disc (navsys 31, navsys_t 27) under a symbol of lines (three a triangle, a mirrored pair a cross)
+    or rings (a circle); and the plates with a name on them (L1 / R1, L2 / R2, SELECT; the arcade's prints its name
+    twice).
+  - The HUD's map prompt (`hud_messageon_<lang>`) has SELECT painted in: the port covers it and draws the key there.
+  - The Controller Mappings list keeps the pad's names. The tutorials' films show a filmed pad, which stays.
 - **Exit.** Triangle on the title screen (Escape there too) exits the application, a port addition: the PS2
   title ignores triangle and its Quit Game (yes) only returns to the title, so a controller-only PC had no exit.
 - **Scripted input.** `--input-script "secs:action[:arg];…"` replays key (`key:KeyJ`), text, click
@@ -1354,12 +1366,17 @@ The PS2 front end reads only the pad word. The port adds the keyboard and mouse:
   steering and manual gearbox (`frontend::pc_options_items` / `pc_option_step`, scales in 0.25 steps), then a note
   line. It shows eight rows at a time and scrolls. The values are saved on back and apply at the next start. The
   labels are English: the game's string tables have none for them, and its font has no `%`.
-- **Keyboard config.** A second port line, `Keyboard Config` (screen 0xF1), opens the keyboard's bindings on the
-  controller screen's layout (`menuctrlconfig.ui`, `ControllerConfigList`, heading `KEYBOARD`):
-  - `Load: PC Default` drops the settings' `key_bindings` and takes `pc_controls_keyboard_only.map` again.
-  - Each action of the PC map (`controlmap::ACTIONS`) shows its keys (`frontend::key_label`).
+- **Keyboard mappings (PC-only, U-09 / U-11).** A port line under the game's `Controller Mappings`, `Keyboard Mappings`
+  (screen 0xF1), in the front end's options and in the pause menu's. It opens the keyboard's bindings on the
+  controller screen's layout (`menuctrlconfig.ui`, `ControllerConfigList`, heading `Keyboard`; the front end's list is
+  two rows shorter, so that no row lies under the prompts as the controller screen's last does):
+  - `Load: PC Default` drops the settings' `key_bindings` and takes `pc_controls_keyboard_only.map` again, with the
+    port's own keys for what that map leaves out (`controlmap::PORT_KEYS`: W A S D, the wheels' hydraulics, and the
+    pad buttons the menus, garage, map and editor read).
+  - `Driving` and `Menus` head the actions (`controlmap::KEY_ROWS`), each with its keys as pictures.
   - Cross on an action waits for the next key press. A key the DirectInput maps can name becomes the action's only
-    key; Escape or an unnamed key cancels. Square or Delete clears the action.
+    key; if another action in the same part had it, that action takes the old key. Escape or an unnamed key cancels.
+    Square or Delete clears the action; the keys the menus cannot do without cannot be left empty.
   - Triangle saves `key_bindings` to `settings.json`. The changes apply at once.
 
 ## Rewards screen (MenuRewards, screen 4; traced and ported 2026-12-08)

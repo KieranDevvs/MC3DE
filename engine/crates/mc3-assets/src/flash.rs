@@ -182,6 +182,11 @@ impl FlashPack {
         Ok(Place { depth: self.u16(record + 0x0C)?, character: (id != 0xFFFF).then_some(id), matrix, color })
     }
 
+    /// The bitmaps of at most `size` pixels a side that decode, by address.
+    pub fn bitmaps(&self, size: u32) -> impl Iterator<Item = (u32, Texture)> + '_ {
+        self.characters.iter().filter(|c| c.kind == 4).filter_map(|c| Some((c.address, self.bitmap(*c).ok()?))).filter(move |(_, t)| t.width <= size && t.height <= size)
+    }
+
     /// A bitmap character (kind 4): +0x08 the texture object, +0x28 its texels (the inline image record +0x20's +8).
     pub fn bitmap(&self, c: Character) -> Result<Texture> {
         if c.kind != 4 {

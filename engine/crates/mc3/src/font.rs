@@ -36,6 +36,10 @@ pub struct Font {
     #[allow(dead_code)]
     /// Monospace cell: the loader FUN_002BC048 replaces header [3] (+0x34) with the largest w + b of all glyphs.
     cell: f32,
+    /// The pictures of keyboard keys (`keycaps`, PC-only), the game font's largest symbols in size: their height and the
+    /// top edge's offset `a`, about the capitals' middle.
+    caps: UiTexture,
+    cap: (f32, f32),
     /// FUN_002BDB20's flag +0x60 as a pixel offset: 0.5 with bilinear pages, 0 with nearest ones ([`smooth`]).
     half: f32,
 }
@@ -46,6 +50,12 @@ pub struct Font {
 fn smooth(name: &str) -> bool {
     matches!(name, "smallspace" | "spaceout-bold")
 }
+
+/// `Glyph::page` of a key's picture.
+const CAPS: usize = usize::MAX;
+
+/// A key's height over a capital's.
+const CAP_HEIGHT: f32 = 1.3;
 
 const BACKSPACE: char = '\u{8}';
 
@@ -108,8 +118,12 @@ impl Font {
                 outline.push(ui.add_texture_sampled(device, queue, w, h, &img, sampling));
             }
         }
+        let capital = glyphs.iter().find(|g| g.ch == u32::from('H')).map_or((header[0] * 0.8, -header[0] * 0.6), |g| (g.h, g.a));
+        let cap = (capital.0 * CAP_HEIGHT, capital.1 + capital.0 * (1.0 - CAP_HEIGHT) * 0.5);
         Ok(Font {
             arrows: None,
+            caps: crate::keycaps::texture(ui, device, queue),
+            cap,
             cell: glyphs.iter().map(|g| g.w + g.b).fold(0.0, f32::max),
             glyphs,
             pages,
@@ -131,8 +145,12 @@ impl Font {
         self
     }
 
-    fn glyph(&self, ch: u32) -> Option<&Glyph> {
-        self.glyphs.binary_search_by_key(&ch, |g| g.ch).ok().map(|i| &self.glyphs[i])
+    fn glyph(&self, ch: u32) -> Option<Glyph> {
+        if let Some(c) = char::from_u32(ch).filter(|&c| crate::keycaps::is_key(c)) {
+            let (h, a) = self.cap;
+            return Some(Glyph { ch, page: CAPS, x: 0.0, y: 0.0, w: crate::keycaps::atlas().aspect(c) * h, h, a, b: 0.0 });
+        }
+        self.glyphs.binary_search_by_key(&ch, |g| g.ch).ok().map(|i| self.glyphs[i])
     }
 
     /// Sprites for `text` with its top-left line origin at (x, y), scaled by `scale`, tinted `color`.
@@ -144,6 +162,7 @@ impl Font {
     /// The width FUN_002BC8A0 gives a line in a text box: the last glyph's pen position (stored in 1/16 pixels, read
     /// back whole) + scale · (w + b), the pen starting at 0.499; 0 for a line without glyphs.
     pub fn line_width(&self, line: &str, scale: f32) -> f32 {
+        let line = &*crate::prompts::menu(line);
         let mut px = 0.499f32;
         let mut width = 0.0;
         for c in line.chars() {
@@ -170,7 +189,7 @@ impl Font {
     /// [`Self::wrap`] with the box's left edge +0x14 at `left`: the first line's pen starts at the box origin (+4, 0)
     /// and each new line's at `left` + 0.499.
     pub fn wrap_from(&self, text: &str, scale: f32, left: f32, right: f32) -> String {
-        let chars: Vec<char> = text.chars().collect();
+        let chars: Vec<char> = crate::prompts::menu(text).chars().collect();
         let mut out: Vec<char> = Vec::with_capacity(chars.len());
         let mut px = 0.499f32;
         let mut space: Option<usize> = None;
@@ -228,6 +247,7 @@ impl Font {
     /// the game's x − 0.5 is x here and its unshifted x is x + 0.5.
     #[allow(clippy::too_many_arguments)]
     pub fn layout_box(&self, text: &str, x: f32, y: f32, scale: f32, color: [f32; 4], align: Align, mut out: Option<&mut Vec<Sprite>>) -> (f32, f32) {
+        let text = &*crate::prompts::menu(text);
         let mut right = 0.0f32;
         let mut line_y = 0.0;
         for (k, line) in text.split('\n').enumerate() {
@@ -295,6 +315,7 @@ impl Font {
 
     #[allow(clippy::too_many_arguments)]
     fn layout_with(&self, text: &str, x: f32, y: f32, scale: f32, color: [f32; 4], mono: Option<f32>, out: &mut Vec<Sprite>) {
+        let text = &*crate::prompts::menu(text);
         if !self.outline.is_empty() {
             self.pass(text, x, y, scale, color, mono, &self.outline, out);
         }
@@ -318,6 +339,16 @@ impl Font {
                 // Monospace backspace reads a text-box field not traced yet; the proportional rule is used.
                 (BACKSPACE, _) => px -= (((self.space as i32) / 4) as f32) * scale,
                 (_, None) => px += blank * scale,
+                (_, Some(g)) if g.page == CAPS => {
+                    // Once, with the glyphs' own pass. A key keeps its colours: the text's gives the alpha, and black
+                    // text (a shadow) a black key.
+                    if std::ptr::eq(pages, self.pages.as_slice()) {
+                        let shade = if color[..3].iter().all(|v| *v < 0.05) { 0.0 } else { 1.0 };
+                        let dst = [px, py + (g.a + self.baseline) * scale, g.w * scale, g.h * scale];
+                        out.push(Sprite::new(self.caps, dst, crate::keycaps::atlas().uv(c), [shade, shade, shade, color[3].min(1.0)]));
+                    }
+                    px += mono.unwrap_or(g.w + g.b + self.spacing) * scale;
+                }
                 (_, Some(g)) => {
                     let (pw, ph) = self.page_size[g.page];
                     let centre = mono.map_or(0.0, |cell| ((cell - (g.w + g.b)) as i32) as f32 * 0.5);

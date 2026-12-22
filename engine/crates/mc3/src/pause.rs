@@ -414,6 +414,8 @@ pub struct PauseMenu {
     /// A second text column (MenuCtrlConfig's list, `ControllerConfigList` column 3): its x from the list's x; a label
     /// label with a tab (`TAB`) draws its second part there. 0 for the one-column lists.
     pub value_x: f32,
+    /// The pad's own screen: its buttons keep their names while the keyboard is in use (PC-only, `prompts`).
+    pub pad_names: bool,
     /// More text columns (the stats lists' columns 2 and 4): each (x from the list's x, width, `AlignmentH`); a
     /// label's tab-separated parts after the first go to them in order. Empty for the other lists.
     pub columns: Vec<(f32, f32, i32)>,
@@ -456,7 +458,7 @@ const FLASH_COLOR: [f32; 4] = [0.8, 0.3, 0.3, 0.9];
 impl PauseMenu {
     pub fn new(style: Style, items: Vec<Item>) -> PauseMenu {
         let zoom = vec![style.zoom; items.len()];
-        PauseMenu { style, items, selected: 0, previous: 0, zoom, time: 0.0, move_start: None, frames: 0.0, value_x: 0.0, columns: Vec::new(), message_box: false, pinned: None, dim: None, flash: 0, down_move: false, row_colors: Vec::new(), spans: Vec::new() }
+        PauseMenu { style, items, selected: 0, previous: 0, zoom, time: 0.0, move_start: None, frames: 0.0, value_x: 0.0, pad_names: false, columns: Vec::new(), message_box: false, pinned: None, dim: None, flash: 0, down_move: false, row_colors: Vec::new(), spans: Vec::new() }
     }
 
     /// The rows replaced in place (the list rebuilt, as FUN_00383140), the selection kept within them.

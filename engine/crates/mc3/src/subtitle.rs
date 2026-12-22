@@ -31,6 +31,8 @@ pub enum Kind {
 #[derive(Clone, Debug)]
 pub struct Subtitles {
     pub kind: Kind,
+    /// What the buttons its lines name do on the keyboard (PC-only).
+    pub context: crate::prompts::Context,
     pub lines: Vec<Line>,
     /// +0x358 / +0x35C (constructor (0.15, 0.6); the file's `position` row: time and end columns).
     pub position: (f32, f32),
@@ -116,7 +118,7 @@ impl Subtitles {
             Kind::Main => ([1.0; 4], [0.75, 0.9, 0.95, 1.0]),
             Kind::Heading => ([0.95, 0.68, 0.0, 1.0], [0.95, 0.68, 0.0, 1.0]),
         };
-        Subtitles { kind, lines: Vec::new(), position: (0.15, 0.6), size: (0.7, 0.2), talk, thought, index: -1, clock: 0.0 }
+        Subtitles { kind, context: Default::default(), lines: Vec::new(), position: (0.15, 0.6), size: (0.7, 0.2), talk, thought, index: -1, clock: 0.0 }
     }
 
     /// FUN_005A0070 over a file's bytes: a header line, then per line the eight columns. `time correction` adds its
@@ -155,7 +157,16 @@ impl Subtitles {
     pub fn load(tune: &Path, name: &str, kind: Kind) -> Option<Subtitles> {
         let path = tune.join("subtitle").join(format!("{}.csv", name.to_ascii_lowercase()));
         let data = mc3_assets::overlay::read(&path).ok()?;
-        Some(Subtitles::parse(kind, &data))
+        // The map's two tutorials are about its own screen, the hydraulics' about the wheels.
+        use crate::prompts::Context;
+        let context = if path.to_string_lossy().contains("tnav") {
+            Context::Menu
+        } else if path.to_string_lossy().contains("thydrol") {
+            Context::Hydraulics
+        } else {
+            Context::Drive
+        };
+        Some(Subtitles { context, ..Subtitles::parse(kind, &data) })
     }
 
     /// FUN_005A0628: the clock advances by dt; when the next line's start has come the index steps to it (one step

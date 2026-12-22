@@ -181,6 +181,8 @@ pub struct Player {
     /// the held keys with `set_key` (`held`) and rolls them the same way.
     keys: [[bool; 2]; 128],
     held: [bool; 128],
+    /// What in the movie shows a pad button (PC-only).
+    buttons: Buttons,
 }
 
 /// `a` then `b` (row vectors, FUN_0020E180's operand order): x' = a·x + c·y + tx, y' = b·x + d·y + ty.
@@ -239,7 +241,7 @@ impl Player {
         let root = Character { id: 0, kind: 0, address: pack.base };
         // Plain object 0 is `_global`, 1 `Math` (its `sin`).
         let math = HashMap::from([("sin".to_string(), Value::Native(Native::Sin))]);
-        let mut p = Player { pack, clips: vec![Clip::new(root, None)], objects: vec![HashMap::new(), math], global: Obj::Plain(0), rand: 0, sounds: Vec::new(), time: 0.0, keys: [[false; 2]; 128], held: [false; 128] };
+        let mut p = Player { buttons: Buttons::find(&pack), pack, clips: vec![Clip::new(root, None)], objects: vec![HashMap::new(), math], global: Obj::Plain(0), rand: 0, sounds: Vec::new(), time: 0.0, keys: [[false; 2]; 128], held: [false; 128] };
         p.step()?;
         Ok(p)
     }
@@ -918,6 +920,8 @@ pub enum TextureKey {
     White,
     Bitmap(u32),
     Object(u32),
+    /// The pictures of keyboard keys (`keycaps`, PC-only).
+    Keys,
 }
 
 /// A vertex in stage pixels.
@@ -953,8 +957,100 @@ pub fn stroke_fan(x0: i32, y0: i32, x1: i32, y1: i32, width: i32) -> [(i32, i32)
     }
 }
 
+/// Where a movie draws the pad's buttons (PC-only, for the keyboard's prompts).
+#[derive(Clone, Debug, Default)]
+struct Buttons {
+    /// Bitmaps of a whole button (`prompts::icon`): address and button bit.
+    icons: Vec<(u32, u32)>,
+    /// Sprites that show only the blank button, on which the map's movies draw a symbol with lines and rings.
+    blanks: Vec<u16>,
+    /// Texts that are a button's name (`L1`, `SELECT`), beside the shape of the button in a sprite.
+    names: Vec<(u16, u32)>,
+}
+
+impl Buttons {
+    fn find(pack: &FlashPack) -> Buttons {
+        let mut out = Buttons::default();
+        let mut blank = Vec::new();
+        for (a, t) in pack.bitmaps(32) {
+            match crate::prompts::icon(t.width, t.height, &t.rgba) {
+                Some(crate::prompts::BLANK) => blank.push(a),
+                Some(bit) => out.icons.push((a, bit)),
+                None => {}
+            }
+        }
+        for c in &pack.characters {
+            match c.kind {
+                2 if !blank.is_empty() => {
+                    let places: Vec<mc3_assets::flash::Place> = pack.frame(c.address, 0).unwrap_or_default().iter().filter(|r| r.kind < 2).filter_map(|r| pack.place(r.address).ok()).collect();
+                    if let [one] = places.as_slice()
+                        && let Some(shape) = one.character.and_then(|i| pack.character(i)).filter(|c| c.kind == 1)
+                    {
+                        let mut d = Draw { pack, buttons: &out, batches: Vec::new(), alpha: 1.0 };
+                        if d.shape(shape.address, &IDENTITY, &NO_CX).is_ok() && matches!(d.batches.as_slice(), [Batch { texture: TextureKey::Bitmap(a), .. }] if blank.contains(a)) {
+                            out.blanks.push(c.id);
+                        }
+                    }
+                }
+                6 | 7 => {
+                    let bit = if c.kind == 6 {
+                        static_button(pack, c.address)
+                    } else {
+                        pack.u32(c.address + 8).and_then(|a| if a == 0 { Ok(None) } else { Ok(crate::prompts::button_name(&pack.cstr(a)?)) })
+                    };
+                    out.names.extend(bit.ok().flatten().map(|bit| (c.id, bit)));
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+}
+
+/// The button a static text (FUN_00210820's glyph runs) names. Its font has only the letters the movie uses and maps
+/// the others to glyph 0, so the names are looked up in the font, not the glyphs.
+fn static_button(p: &FlashPack, text: u32) -> Result<Option<u32>> {
+    let (mut glyphs, mut font) = (Vec::new(), 0);
+    let mut r = p.u32(text + 0x20)?;
+    while r != 0 && glyphs.len() < 16 {
+        let op = p.u16(r)?;
+        r += 2;
+        r += match op {
+            1 => {
+                font = p.character(p.s16(r)? as u16).filter(|c| c.kind == 5).map_or(0, |c| c.address);
+                4
+            }
+            2 => 4,
+            3 | 4 => 2,
+            5 => {
+                let n = p.s16(r)?.max(0) as u32;
+                for i in 0..n.min(16) {
+                    glyphs.push(p.s16(r + 2 + 4 * i)?);
+                }
+                2 + 4 * n
+            }
+            _ => break,
+        };
+    }
+    if font == 0 {
+        return Ok(None);
+    }
+    let named = |name: &str| name.len() == glyphs.len() && name.bytes().zip(&glyphs).all(|(c, &g)| p.u8(font + 0x18 + u32::from(c)).is_ok_and(|i| i16::from(i) == g));
+    Ok(crate::prompts::plates().find(|&(name, _)| named(name)).map(|(_, bit)| bit))
+}
+
+/// The corners (x0, y0, x1, y1) around `vertices`, and the first one's alpha.
+fn bounds<'v>(vertices: impl Iterator<Item = &'v Vertex>) -> Option<([f32; 4], f32)> {
+    vertices.fold(None, |b, v| {
+        let [x, y] = v.pos;
+        let ([x0, y0, x1, y1], alpha) = b.unwrap_or(([x, y, x, y], v.color[3]));
+        Some(([x0.min(x), y0.min(y), x1.max(x), y1.max(y)], alpha))
+    })
+}
+
 struct Draw<'a> {
     pack: &'a FlashPack,
+    buttons: &'a Buttons,
     batches: Vec<Batch>,
     alpha: f32,
 }
@@ -969,6 +1065,31 @@ impl Draw<'_> {
 
     fn at(w: &[f32; 6], x: f32, y: f32) -> [f32; 2] {
         [w[0] * x + w[2] * y + w[4], w[1] * x + w[3] * y + w[5]]
+    }
+
+    /// A key's picture for a button at `rect` (stage corners): as high as the button, at most `widest` of its height
+    /// wide (else smaller), about the point `anchor` (0 left, 1 right) of its width.
+    fn key_at(&mut self, c: char, [x0, y0, x1, y1]: [f32; 4], widest: f32, anchor: f32, alpha: f32) {
+        let aspect = crate::keycaps::atlas().aspect(c);
+        let h = (y1 - y0) * (widest / aspect).min(1.0);
+        let (x, y) = (x0 + (x1 - x0) * anchor - aspect * h * anchor, (y0 + y1 - h) * 0.5);
+        self.key(c, [x, y, x + aspect * h, y + h], &IDENTITY, alpha);
+    }
+
+    /// The corners and the alpha of a shape's or a static text's (`text`) vertices, drawn aside.
+    fn bounds_of(&self, a: u32, text: bool, w: &[f32; 6], cx: &[i8; 8], alpha: f32) -> Option<([f32; 4], f32)> {
+        let mut d = Draw { pack: self.pack, buttons: self.buttons, batches: Vec::new(), alpha };
+        if text { d.static_text(a, w, cx) } else { d.shape(a, w, cx) }.ok()?;
+        bounds(d.batches.iter().flat_map(|b| &b.vertices))
+    }
+
+    /// A key's picture between two corners (x0, y0, x1, y1) under `w`.
+    fn key(&mut self, c: char, [x0, y0, x1, y1]: [f32; 4], w: &[f32; 6], alpha: f32) {
+        let [u0, v0, u1, v1] = crate::keycaps::atlas().uv(c);
+        let v = |x: f32, y: f32, uu: f32, vv: f32| Vertex { pos: Self::at(w, x, y), uv: [uu, vv], color: [1.0, 1.0, 1.0, alpha] };
+        let (a, b, c, d) = (v(x0, y0, u0, v0), v(x1, y0, u1, v0), v(x1, y1, u1, v1), v(x0, y1, u0, v1));
+        self.push(TextureKey::Keys, [a, b, c]);
+        self.push(TextureKey::Keys, [a, c, d]);
     }
 
     /// FUN_0020F1B8.
@@ -1009,6 +1130,14 @@ impl Draw<'_> {
                     cmd += 4 * n;
                     let bitmap = if fill != 0 { p.u32(fill + 0x20)? } else { 0 };
                     let tex = if bitmap != 0 && p.character_at(bitmap).is_some_and(|c| c.kind == 4) { TextureKey::Bitmap(bitmap) } else { TextureKey::White };
+                    // PC-only: a pad button's picture is the bound key's while the keyboard is in use, inside its
+                    // slot: the front end's movies cut off what goes past it.
+                    if let Some(key) = self.buttons.icons.iter().find(|(a, _)| *a == bitmap).and_then(|&(_, bit)| crate::prompts::key_for(bit)) {
+                        if let Some((rect, alpha)) = bounds(vs.iter()) {
+                            self.key_at(key, rect, 1.2, 0.5, alpha);
+                        }
+                        continue;
+                    }
                     for i in 1..vs.len().saturating_sub(1) {
                         self.push(tex, [vs[0], vs[i], vs[i + 1]]);
                     }
@@ -1147,8 +1276,8 @@ impl Draw<'_> {
     fn edit_text(&mut self, edit: u32, runtime: Option<&str>, w: &[f32; 6], cx: &[i8; 8]) -> Result<()> {
         let p = self.pack;
         let text = match runtime {
-            Some(t) => t.as_bytes().to_vec(),
-            None if p.u16(edit + 0x10)? != 0 && p.u32(edit + 8)? != 0 => p.cstr(p.u32(edit + 8)?)?.into_bytes(),
+            Some(t) => crate::prompts::menu(t).as_bytes().to_vec(),
+            None if p.u16(edit + 0x10)? != 0 && p.u32(edit + 8)? != 0 => crate::prompts::menu(&p.cstr(p.u32(edit + 8)?)?).as_bytes().to_vec(),
             None => return Ok(()),
         };
         let Some(font) = p.character(p.u16(edit + 0x18)?).filter(|c| c.kind == 5) else { return Ok(()) };
@@ -1157,10 +1286,16 @@ impl Draw<'_> {
         let scale = height as f32 / 20480.0;
         let page = p.font_page(font, height as i16)?;
         let advances = p.u32(font + 0x14)?;
-        let advance = |g: i32| -> Result<i32> { Ok(if advances == 0 { 800 } else { p.u16(advances + 2 * g as u32)? as i32 }) };
+        // A key's picture (PC-only) is glyph −(its character): as high as a line's ascent and a little.
+        let cap_h = p.s16(font + 0x9A)? as f32 * 1.1;
+        let key_of = |g: i32| char::from_u32(g.unsigned_abs()).filter(|_| g < 0);
+        let advance = |g: i32| -> Result<i32> { Ok(if let Some(c) = key_of(g) { (cap_h * (crate::keycaps::atlas().aspect(c) + 0.1)) as i32 } else if advances == 0 { 800 } else { p.u16(advances + 2 * g as u32)? as i32 }) };
         let glyph_index = |code: u32| -> Result<i32> {
             if code < 0x80 {
                 return Ok(p.u8(font + 0x18 + code)? as i32);
+            }
+            if char::from_u32(code).is_some_and(crate::keycaps::is_key) {
+                return Ok(-(code as i32));
             }
             let list = p.u32(font + 0x10)?;
             for i in 0..p.s16(font + 8)?.max(0) as u32 {
@@ -1243,7 +1378,12 @@ impl Draw<'_> {
                     break;
                 }
                 let g = glyph_index(next_code(&text, &mut pos))?;
-                if let Some(page) = page {
+                if let Some(c) = key_of(g) {
+                    // Centred on the capitals, which stand about 0.72 of the ascent above the baseline `y`.
+                    let (l, mid) = ((x + off) as f32, y as f32 - ascent as f32 * 0.36);
+                    let r = [l, mid - cap_h * 0.5, l + cap_h * crate::keycaps::atlas().aspect(c), mid + cap_h * 0.5];
+                    self.key(c, r.map(|v| v * scale), w, color[3]);
+                } else if let Some(page) = page {
                     self.glyph(page, g, x + off, y, scale, w, color)?;
                 }
                 x += advance(g)? + extra;
@@ -1283,9 +1423,64 @@ impl Player {
     /// The display as triangle batches in stage pixels (FUN_0020D3D0's world and colour composition, the leaf
     /// draws).
     pub fn draw(&self) -> Result<Vec<Batch>> {
-        let mut d = Draw { pack: &self.pack, batches: Vec::new(), alpha: 1.0 };
+        let mut d = Draw { pack: &self.pack, buttons: &self.buttons, batches: Vec::new(), alpha: 1.0 };
         self.draw_clip(&mut d, 0, &IDENTITY, &NO_CX, 255, 0xFFFFFF, 0)?;
         Ok(d.batches)
+    }
+
+    /// PC-only: the keys for the buttons that `children` of a sprite make up together, while the keyboard is in use;
+    /// returns the children they stand for.
+    fn draw_keys(&self, d: &mut Draw, children: &[usize], world: &[f32; 6], cx: &[i8; 8]) -> Vec<usize> {
+        let mut hidden = Vec::new();
+        let character = |ch: usize| self.clips[ch].character;
+        let place = |ch: usize| {
+            let c = &self.clips[ch];
+            mul(&mul(&[c.xscale / 100.0, 0.0, 0.0, c.yscale / 100.0, c.x, c.y], &c.place), world)
+        };
+        // The map's: a blank button, then its symbol: three lines a triangle, a line and its mirror a cross, two
+        // rings a circle.
+        for (i, &ch) in children.iter().enumerate().filter(|(_, ch)| self.buttons.blanks.contains(&character(**ch).id)) {
+            let Some(&first) = children.get(i + 1) else { continue };
+            let parts = children[i + 1..].iter().take_while(|&&c| character(c).id == character(first).id).count();
+            let bit = match parts {
+                3 => 0x10,
+                2 if self.clips[children[i + 2]].place[0] < 0.0 => 0x40,
+                2 => 0x20,
+                _ => continue,
+            };
+            let Some(key) = crate::prompts::key_for(bit) else { continue };
+            let shape = self.pack.frame(character(ch).address, 0).ok().and_then(|f| self.pack.place(f.iter().find(|r| r.kind < 2)?.address).ok());
+            let Some(at) = shape.and_then(|p| {
+                let w = p.matrix.map_or(place(ch), |m| mul(&m, &place(ch)));
+                d.bounds_of(self.pack.character(p.character?)?.address, false, &w, cx, 1.0)
+            }) else { continue };
+            d.key_at(key, at.0, 1.5, 1.0, at.1);
+            hidden.extend(&children[i..=i + parts]);
+        }
+        // The shoulder buttons and SELECT: names on one shape.
+        let mut names: Vec<(usize, u32)> = children.iter().filter_map(|&ch| {
+            let bit = self.buttons.names.iter().find(|(id, _)| *id == character(ch).id)?.1;
+            self.clips[ch].text.as_deref().is_none_or(|t| crate::prompts::button_name(t) == Some(bit)).then_some((ch, bit))
+        }).collect();
+        names.sort_by(|a, b| place(a.0)[4].total_cmp(&place(b.0)[4]));
+        let shapes: Vec<usize> = children.iter().copied().filter(|&ch| character(ch).kind == 1).collect();
+        // The garage's SELECT stands under a small plate, so the names count too.
+        let texts = names.iter().map(|n| n.0).filter(|&ch| character(ch).kind == 6);
+        let all = shapes.iter().copied().chain(texts).filter_map(|ch| d.bounds_of(character(ch).address, character(ch).kind == 6, &place(ch), cx, self.clips[ch].alpha as f32 / 255.0)).reduce(|(a, t), (b, _)| ([a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])], t));
+        // The arcade's movie prints SELECT twice, a little apart, to make it bold: one button, one key.
+        let mut bits: Vec<u32> = names.iter().map(|n| n.1).collect();
+        bits.dedup();
+        let keys: Vec<char> = bits.into_iter().filter_map(crate::prompts::key_for).collect();
+        if let Some(([x0, y0, x1, y1], alpha)) = all.filter(|_| !keys.is_empty()) {
+            let part = (x1 - x0) / keys.len() as f32;
+            for (i, &key) in keys.iter().enumerate() {
+                let left = x0 + part * i as f32;
+                d.key_at(key, [left, y0, left + part, y1], part * 0.94 / (y1 - y0).max(0.01), 0.5, alpha);
+            }
+            hidden.extend(shapes);
+            hidden.extend(names.iter().map(|n| n.0));
+        }
+        hidden
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1305,10 +1500,10 @@ impl Player {
         cx[1] = (cx[1] as i32 * ((parent_color >> 8) & 0xFF) as i32 / 0xFF) as i8;
         cx[2] = (cx[2] as i32 * ((parent_color >> 16) & 0xFF) as i32 / 0xFF) as i8;
         if !clip.children.is_empty() {
-            for &ch in clip.children.values() {
-                if self.clips[ch].placed {
-                    self.draw_clip(d, ch, &world, &cx, clip.alpha, clip.text_color, depth + 1)?;
-                }
+            let children: Vec<usize> = clip.children.values().copied().filter(|&ch| self.clips[ch].placed).collect();
+            let hidden = self.draw_keys(d, &children, &world, &cx);
+            for &ch in children.iter().filter(|ch| !hidden.contains(ch)) {
+                self.draw_clip(d, ch, &world, &cx, clip.alpha, clip.text_color, depth + 1)?;
             }
             return Ok(());
         }
@@ -1370,6 +1565,19 @@ mod tests {
         let half: [i8; 8] = [32, 32, 32, 32, 0, 0, 0, 0];
         assert_eq!(concat(&half, &NO_CX), half);
         assert_eq!(transform(0xFFFF_FFFF, &half) >> 24, 0x7C);
+    }
+
+    /// PC-only: the button pictures the shipped movies build from parts, when the extracted data is present.
+    #[test]
+    fn composed_buttons_are_found() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/flash");
+        let find = |name: &str| Some(Buttons::find(&FlashPack::parse(std::fs::read(dir.join(name)).ok()?).unwrap()));
+        let Some(map) = find("navsys.pck") else { return };
+        assert_eq!(map.blanks, [31]);
+        assert_eq!(map.names, [(18, 4), (19, 8)]);
+        assert_eq!(find("navsys_t.pck").unwrap().blanks, [27]);
+        assert_eq!(find("garage.pck").unwrap().names, [(32, 0x100)]);
+        assert_eq!(find("legal_en.pck").unwrap().names, []);
     }
 
     /// Against the extracted data when present: legal_en's "legal" clip moves itself onto the stage.

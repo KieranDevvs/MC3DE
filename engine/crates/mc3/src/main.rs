@@ -38,6 +38,7 @@ mod rewards_screen;
 mod career;
 mod cheats;
 mod keyboard;
+mod keycaps;
 mod ai_driver;
 mod avoid;
 mod ai_route;
@@ -151,6 +152,7 @@ mod powerups;
 mod propglow;
 mod propfx;
 mod propanim;
+mod prompts;
 mod props;
 mod reflectors;
 mod traffic;
@@ -455,6 +457,8 @@ struct Args {
     vehicle_select: bool,
     /// `--pc-options` (with --main-menu --options and --shot): the PC options screen (a port addition).
     pc_options: bool,
+    /// A still picture shows the keyboard's button prompts, not the pad's (U-11).
+    key_prompts: bool,
     /// `--key-config` (with --main-menu --options and --shot): the keyboard screen (a port addition).
     key_config: bool,
     /// The front end's lap override DAT_00619D84 (MenuCustomRaceType's choice; 0 or none keeps `NumOfLaps`).
@@ -753,6 +757,7 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
         tuner: false,
         vehicle_select: false,
         pc_options: false,
+        key_prompts: false,
         key_config: false,
         last_man_out: false,
         point_limit: None,
@@ -870,6 +875,7 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
             "--tuner" => out.tuner = true,
             "--vehicle-select" => out.vehicle_select = true,
             "--pc-options" => out.pc_options = true,
+            "--key-prompts" => out.key_prompts = true,
             "--key-config" => out.key_config = true,
             "--audio-options" => out.audio_options = true,
             "--credits" => out.credits = true,
@@ -1657,6 +1663,68 @@ fn race_option_screen(screen: u8) -> (&'static str, pause::Action, &'static str)
         0x3C => ("menucamera.ui", pause::Action::CameraOption(1), "CameraScreen"),
         _ => ("menugameoptions.ui", pause::Action::GameOption(1), "OptionsScreen"),
     }
+}
+
+/// The keyboard screen's state (a port addition): the row of `controlmap::KEY_ROWS` waiting for a key, and the time
+/// before the list takes input again.
+type KeyConfig = (Option<usize>, f32);
+
+/// The keys of `changed` in the settings' `key_bindings`.
+fn store_keys(settings: &mut settings::Settings, map: &controlmap::KeyboardMap, changed: &[&'static str]) {
+    for a in changed {
+        settings.key_bindings.insert(a.to_string(), map.keys(a).iter().map(|k| format!("{k:?}")).collect());
+    }
+}
+
+/// One keyboard screen update (a port addition, frontend.md "PC keyboard and mouse"): up / down move, cross on
+/// `Load: PC Default` drops the settings' `key_bindings` and takes the default keys again, cross on an action waits
+/// for a key (`App::key_config_capture`), square (the screen's `..Clear Control` prompt) leaves it without one. True
+/// when triangle leaves.
+fn key_config_step((capture, wait): &mut KeyConfig, menu: &mut pause::PauseMenu, pressed: u32, dt: f32, args: &mut Args, input: &mut input::Input) -> bool {
+    if capture.is_some() {
+        return false;
+    }
+    if *wait > 0.0 {
+        *wait -= dt;
+        return false;
+    }
+    if pressed & 0x1000 != 0 {
+        menu.up();
+    }
+    if pressed & 0x4000 != 0 {
+        menu.down();
+    }
+    if pressed & 0x10 != 0 {
+        return true;
+    }
+    match menu.action() {
+        Some(pause::Action::KeyAction(i)) if pressed & 0x40 != 0 => {
+            log::info!("keyboard config: waiting for a key for {}", controlmap::KEY_ROWS[i as usize].action);
+            *capture = Some(i as usize);
+            menu.set_items(frontend::key_config_items(input.keyboard_map(), *capture));
+        }
+        Some(pause::Action::KeyAction(i)) if pressed & 0x80 != 0 => {
+            let mut map = input.keyboard_map().clone();
+            if map.clear(i as usize) {
+                let action = controlmap::KEY_ROWS[i as usize].action;
+                log::info!("keyboard config: {action} cleared");
+                store_keys(&mut args.settings, &map, &[action]);
+                menu.set_items(frontend::key_config_items(&map, None));
+                input.set_keyboard_map(map);
+            } else {
+                menu.flash();
+            }
+        }
+        Some(pause::Action::KeyReset) if pressed & 0x40 != 0 => {
+            log::info!("keyboard config: the default keys");
+            args.settings.key_bindings.clear();
+            let map = keyboard_map_file(args);
+            menu.set_items(frontend::key_config_items(&map, None));
+            input.set_keyboard_map(map);
+        }
+        _ => {}
+    }
+    false
 }
 
 /// One MenuCtrlConfig update on its screen `a` (the front end's or the pause's); Some(map) when triangle leaves
@@ -14298,11 +14366,11 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
             }
             if args.key_config {
                 let tune = std::path::Path::new(&tune);
-                menu = Paused::front_end_screen(tune, args.settings.lang(), "menuctrlconfig.ui", "bg_options", Vec::new(), frontend::CTRL_CONFIG_OPTION_SCREEN, Some("KEYBOARD"));
-                menu.menu = Paused::ctrl_config_menu(tune, false, args.settings.lang());
-                let mut map = keyboard_map_file(args).unwrap_or_default();
+                menu = Paused::front_end_screen(tune, args.settings.lang(), "menuctrlconfig.ui", "bg_options", Vec::new(), frontend::CTRL_CONFIG_OPTION_SCREEN, Some(frontend::KEY_CONFIG_HEADING));
+                menu.menu = Paused::key_config_menu(tune, args.settings.lang());
+                let mut map = keyboard_map_file(args);
                 map.rebind(&args.settings.key_bindings);
-                menu.menu.set_items(frontend::key_config_items(&map));
+                menu.menu.set_items(frontend::key_config_items(&map, None));
                 menu.menu.select_first();
             }
             if args.pc_options {
@@ -15014,6 +15082,7 @@ fn flash_texture(
         }
         flash::TextureKey::Object(a) => (pack.texture(a, None)?, a),
         flash::TextureKey::White => return Ok(ui.white()),
+        flash::TextureKey::Keys => return Ok(keycaps::texture(ui, device, queue)),
     };
     let s = pack.sampling(object)?;
     let sampling = mc3_render::ui::UiSampling { repeat_u: s.repeat_u, repeat_v: s.repeat_v, bilinear: s.bilinear, gs: s.bilinear };
@@ -15159,7 +15228,7 @@ struct Title {
     ctrl: Option<CtrlConfig>,
     /// The keyboard screen's state while it is the options link (a port addition): the action waiting for a key,
     /// and the time before the list takes input again.
-    keys_cfg: Option<(Option<usize>, f32)>,
+    keys_cfg: Option<KeyConfig>,
     /// The main menu once a save (or none) was chosen.
     menu: Option<Paused>,
     /// The arcade set-up screen over the main menu (MenuArcade, screen 0x19).
@@ -16971,6 +17040,7 @@ impl App {
     fn open_pause_screen(&mut self, paused: Paused) {
         self.pause_closing = None;
         self.race_ctrl = None;
+        self.race_keys = None;
         // A new screen replaces the front end's state 0x25.
         if let Some(l) = &mut self.game.pause_look {
             l.hidden = false;
@@ -16992,8 +17062,11 @@ impl App {
     /// App state 6's frame (FUN_001A3530): the editor's pad update FUN_00318360 (`Editor::update`, with the cursor
     /// move and road snap on the player's camera) on pad 0, before the players and the world.
     fn race_editor_frame(&mut self, dt: f32) {
-        let pad = self.input.pad_buttons();
+        let pad = self.input.pad_buttons() | self.input.menu_keys(&self.keys);
         let sticks = self.input.pad_state().map_or([128; 4], |p| p.sticks);
+        // PC-only: the driving keys move the cursor as the left stick does.
+        let [x, y] = self.input.key_stick(&self.keys);
+        let sticks = input::merge_sticks(sticks, [x, y, 128, 128]);
         let Some(e) = self.game.editor.as_deref_mut() else { return };
         let pressed = (pad ^ e.prev_pad) & pad;
         e.prev_pad = pad;
@@ -17431,7 +17504,13 @@ impl App {
     /// move's step FUN_00332B58 when one is on, the view taken by the free camera (the stick and L1 / R1 are the
     /// garage's; Start leaves it, `toggle_pause`).
     fn garage_camera(&mut self) {
-        let pad = self.input.pad_state().unwrap_or_default();
+        let mut pad = self.input.pad_state().unwrap_or(controlmap::PadState { sticks: [128; 4], ..Default::default() });
+        // PC-only: the menu keys, and the driving keys as the camera's stick.
+        if !self.garage_movie.as_ref().is_some_and(|s| s.naming()) {
+            let [x, y] = self.input.key_stick(&self.keys);
+            pad.buttons |= self.input.menu_keys(&self.keys);
+            pad.sticks = input::merge_sticks(pad.sticks, [128, 128, x, y]);
+        }
         let mut gp = garage::GaragePad { rx: pad.sticks[2], ry: pad.sticks[3], l1: if pad.buttons & 4 != 0 { 255 } else { 0 }, r1: if pad.buttons & 8 != 0 { 255 } else { 0 }, buttons: pad.buttons };
         if self.garage_movie.as_ref().is_some_and(|s| s.blocking()) {
             gp.l1 = 0;
@@ -17544,6 +17623,10 @@ impl App {
         // list's selected action record (blank by then, FUN_0035CF20: nothing, GU-104) and the rest go to MenuSimple's. The movie takes the pad through the
         // key table.
         if self.pause.as_ref().is_some_and(|p| p.rewards.is_some()) {
+            return;
+        }
+        if self.race_keys.is_some() {
+            self.race_key_press(pressed, 0.0);
             return;
         }
         if self.race_ctrl.is_some() {
@@ -19327,6 +19410,7 @@ impl App {
             Some(pause::Action::RestartNewCar) => self.editor_test_race(),
             Some(pause::Action::Screen(n @ (8 | 9 | 0x3C | 0x41))) => self.open_race_option_screen(n),
             Some(pause::Action::Screen(0x0C)) => self.open_race_ctrl_config(),
+            Some(pause::Action::Screen(frontend::KEY_CONFIG_SCREEN)) => self.open_race_key_config(),
             Some(pause::Action::IgTune(3)) => {
                 log::info!("tuner: reset");
                 if let Some(p) = &mut self.pause {
@@ -19603,7 +19687,7 @@ impl App {
         // The pause camera: the right stick turns it, the menu hidden.
         {
             let running = self.race_runs_behind();
-            let list = self.race_ctrl.is_none()
+            let list = self.race_ctrl.is_none() && self.race_keys.is_none()
                 && self.pause.as_ref().is_some_and(|p| p.confirm.is_none() && p.back.is_empty() && p.rewards.is_none())
                 && self.game.race.as_ref().is_none_or(|(_, c)| if running { matches!(c.state, 7 | 8 | 11) } else { matches!(c.state, 3 | 4) });
             let sticks = self.input.pad_state().map_or([128; 4], |p| p.sticks);
@@ -19628,7 +19712,7 @@ impl App {
         });
         pressed |= mouse_menu(list, cursor, moved, clicked) & if boxed { 0xA050 } else { 0x40 };
         // The `EndReplay` menu (FUN_0035A8F8): an ended replay restarts after 20 s on the menu without input.
-        let on_list = self.pause.as_ref().is_some_and(|p| p.confirm.is_none() && p.back.is_empty() && p.rewards.is_none()) && self.race_ctrl.is_none();
+        let on_list = self.pause.as_ref().is_some_and(|p| p.confirm.is_none() && p.back.is_empty() && p.rewards.is_none()) && self.race_ctrl.is_none() && self.race_keys.is_none();
         if self.game.replaying && self.game.replay_ended && on_list && pressed == 0 && !moved {
             self.replay_idle += dt;
             if replay::IDLE_RESTART < self.replay_idle {
@@ -19640,7 +19724,9 @@ impl App {
         } else {
             self.replay_idle = 0.0;
         }
-        if self.race_ctrl.is_some() {
+        if self.race_keys.is_some() {
+            self.race_key_press(pressed, dt);
+        } else if self.race_ctrl.is_some() {
             self.race_ctrl_press(pressed, dt);
         } else if self.editor_keyboard_up() {
             self.editor_keyboard(pressed, dt);
@@ -19649,7 +19735,7 @@ impl App {
         }
         let race_state = self.game.race.as_ref().map_or(0, |(_, c)| c.state as i32);
         if self.pause.as_ref().is_some_and(|p| p.rewards.is_some()) {
-            self.rewards_step(dt, pad);
+            self.rewards_step(dt, pad | self.input.menu_keys(&self.keys));
             return;
         }
         if let Some(p) = &mut self.pause {
@@ -19844,6 +19930,15 @@ impl Paused {
         style.align = list.f32("Column_1.AlignmentH", 1.0) as i32;
         let mut menu = pause::PauseMenu::new(style, Vec::new());
         menu.value_x = col(1) + col(2);
+        menu.pad_names = true;
+        menu
+    }
+
+    /// The front end's keyboard screen (PC-only, U-11): the controller screen's list, two rows shorter. The controller
+    /// screen's last row lies under the movie's prompts, as its tune places it.
+    fn key_config_menu(tune: &std::path::Path, lang: &'static str) -> pause::PauseMenu {
+        let mut menu = Paused::ctrl_config_menu(tune, false, lang);
+        menu.style.bbox -= 2.0 * menu.style.row;
         menu
     }
 
@@ -20331,7 +20426,12 @@ fn confirm_sprites(font: &font::Font, c: &mut Confirm, strings: &strings::String
     sprites
 }
 
-fn pause_text(font: &font::Font, menu: &pause::PauseMenu, strings: &strings::Strings, (x0, y0, w, h): (f32, f32, f32, f32)) -> Vec<mc3_render::ui::Sprite> {
+fn pause_text(font: &font::Font, menu: &pause::PauseMenu, strings: &strings::Strings, rect: (f32, f32, f32, f32)) -> Vec<mc3_render::ui::Sprite> {
+    let text = || list_text(font, menu, strings, rect);
+    if menu.pad_names { prompts::with_pad_names(text) } else { text() }
+}
+
+fn list_text(font: &font::Font, menu: &pause::PauseMenu, strings: &strings::Strings, (x0, y0, w, h): (f32, f32, f32, f32)) -> Vec<mc3_render::ui::Sprite> {
     let (fx, fy) = (w / hud::FRAME_W, h / hud::FRAME_H);
     let style = menu.style;
     let mut sprites = Vec::new();
@@ -20538,6 +20638,8 @@ struct App {
     mouse_moved: bool,
     /// MenuCtrlConfig over the pause (the in-race Options' `CM_Controller_Config`).
     race_ctrl: Option<CtrlConfig>,
+    /// The keyboard screen over the pause (U-11).
+    race_keys: Option<KeyConfig>,
     /// The career root DAT_00619E00 (G-04), kept across the reloads its races and cruises make.
     career: Option<career_root::Career>,
     /// A movie the career root asked for is queued or playing (its end goes to `Career::movie_done`).
@@ -20638,6 +20740,7 @@ fn subtitle_sprites(subs: &[subtitle::Subtitles], fonts: &[font::Font; 2], movie
     let mut out = Vec::new();
     for s in subs {
         let Some((text, color)) = s.current(col) else { continue };
+        let text = &*prompts::in_context(text, s.context);
         let (left, top, right, _) = s.bounds(movie);
         let color = subtitle::gs_color(color);
         match s.kind {
@@ -20891,10 +20994,11 @@ impl App {
         let now = Instant::now();
         let dt = (now - self.last).as_secs_f32().min(0.1);
         self.last = now;
+        prompts::set_typing(self.title.as_ref().is_some_and(|t| t.kb.is_some()) || self.editor_keyboard_up() || self.garage_movie.as_ref().is_some_and(|s| s.naming()));
         // The pad's last word DAT_006BB588 is kept while paused too, so the press that closes the editor's pause is not
         // a new press to the editor.
         if self.pause.is_some() && self.game.editor.is_some() {
-            let pad = self.input.pad_buttons();
+            let pad = self.input.pad_buttons() | self.input.menu_keys(&self.keys);
             if let Some(e) = self.game.editor.as_deref_mut() {
                 e.prev_pad = pad;
             }
@@ -22128,9 +22232,9 @@ impl App {
         let Some(tune) = self.game.tune_dir.clone().map(std::path::PathBuf::from) else { return };
         log::info!("options: keyboard config");
         let lang = self.args.settings.lang();
-        let mut screen = Paused::front_end_screen(&tune, lang, "menuctrlconfig.ui", "bg_options", Vec::new(), frontend::CTRL_CONFIG_OPTION_SCREEN, Some("KEYBOARD"));
-        screen.menu = Paused::ctrl_config_menu(&tune, false, lang);
-        screen.menu.set_items(frontend::key_config_items(self.input.keyboard_map()));
+        let mut screen = Paused::front_end_screen(&tune, lang, "menuctrlconfig.ui", "bg_options", Vec::new(), frontend::CTRL_CONFIG_OPTION_SCREEN, Some(frontend::KEY_CONFIG_HEADING));
+        screen.menu = Paused::key_config_menu(&tune, lang);
+        screen.menu.set_items(frontend::key_config_items(self.input.keyboard_map(), None));
         screen.menu.select_first();
         if let Some(player) = &mut screen.player {
             player.set_global("Showcredits", flash::Value::Int(0));
@@ -22141,83 +22245,69 @@ impl App {
         }
     }
 
-    /// One keyboard screen update (a port addition, frontend.md "PC keyboard and mouse"): up / down move, cross on
-    /// `Load: PC Default` drops the settings' `key_bindings` and takes the game's map again, cross on an action waits
-    /// for a key (`key_config_capture`), triangle saves the settings and goes back.
+    /// One keyboard screen update in the front end (`key_config_step`).
     fn update_key_config(&mut self, pressed: u32, dt: f32) {
         let Some(t) = &mut self.title else { return };
-        let (Some((capture, wait)), Some(a)) = (&mut t.keys_cfg, &mut t.options_link) else { return };
+        let (Some(k), Some(a)) = (&mut t.keys_cfg, &mut t.options_link) else { return };
         a.step(dt, 0);
-        if capture.is_some() {
-            return;
-        }
-        if *wait > 0.0 {
-            *wait -= dt;
-            return;
-        }
-        if pressed & 0x1000 != 0 {
-            a.menu.up();
-        }
-        if pressed & 0x4000 != 0 {
-            a.menu.down();
-        }
-        if pressed & 0x10 != 0 {
+        if key_config_step(k, &mut a.menu, pressed, dt, &mut self.args, &mut self.input) {
             t.keys_cfg = None;
             t.options_link = None;
             profile_options::store(&self.args.settings, &mut self.game.save);
-            return;
-        }
-        // Square (the screen's `..Clear Control` prompt; Delete on the keyboard) leaves the action without keys.
-        if pressed & 0x80 != 0
-            && let Some(pause::Action::KeyAction(i)) = a.menu.action()
-        {
-            let action = controlmap::ACTIONS[i as usize];
-            log::info!("keyboard config: {action} cleared");
-            self.args.settings.key_bindings.insert(action.to_string(), Vec::new());
-            let mut map = self.input.keyboard_map().clone();
-            map.actions.insert(action.to_string(), Vec::new());
-            a.menu.set_items(frontend::key_config_items(&map));
-            self.input.set_keyboard_map(map);
-            return;
-        }
-        if pressed & 0x40 == 0 {
-            return;
-        }
-        match a.menu.action() {
-            Some(pause::Action::KeyAction(i)) => {
-                log::info!("keyboard config: waiting for a key for {}", controlmap::ACTIONS[i as usize]);
-                *capture = Some(i as usize);
-            }
-            Some(pause::Action::KeyReset) => {
-                log::info!("keyboard config: the PC map's keys");
-                self.args.settings.key_bindings.clear();
-                let map = keyboard_map_file(&self.args).unwrap_or_default();
-                a.menu.set_items(frontend::key_config_items(&map));
-                self.input.set_keyboard_map(map);
-            }
-            _ => {}
         }
     }
 
+    /// The keyboard screen over the pause's Options (U-11), laid out as MenuCtrlConfig is there.
+    fn open_race_key_config(&mut self) {
+        let Some(tune) = self.game.tune_dir.clone().map(std::path::PathBuf::from) else { return };
+        let lang = self.args.settings.lang();
+        let Some(p) = &mut self.pause else { return };
+        let mut menu = Paused::ctrl_config_menu(&tune, true, lang);
+        menu.set_items(frontend::key_config_items(self.input.keyboard_map(), None));
+        menu.select_first();
+        p.push_menu(menu, frontend::KEY_CONFIG_LABEL.to_string());
+        self.race_keys = Some((None, 0.3));
+    }
+
+    /// The keyboard screen's update over the pause; back returns to the Options list.
+    fn race_key_press(&mut self, pressed: u32, dt: f32) {
+        let (Some(k), Some(p)) = (&mut self.race_keys, &mut self.pause) else { return };
+        if key_config_step(k, &mut p.menu, pressed, dt, &mut self.args, &mut self.input) {
+            self.race_keys = None;
+            if let Some((menu, heading)) = p.back.pop() {
+                p.menu = menu;
+                p.heading = heading;
+            }
+            profile_options::store(&self.args.settings, &mut self.game.save);
+        }
+    }
+
+    /// The open keyboard screen's state.
+    fn key_config(&mut self) -> Option<&mut KeyConfig> {
+        self.title.as_mut().and_then(|t| t.keys_cfg.as_mut()).or(self.race_keys.as_mut())
+    }
+
     /// The key pressed while the keyboard screen waits: Escape cancels, a key the PC maps can name
-    /// (`controlmap::key_by_name`) becomes the action's only key, in the map and the settings' `key_bindings`.
+    /// (`controlmap::key_by_name`) becomes the action's only key, taken from the action that had it
+    /// (`KeyboardMap::assign`), in the map and the settings' `key_bindings`.
     fn key_config_capture(&mut self, code: KeyCode) {
-        let Some(t) = &mut self.title else { return };
-        let (Some((capture, wait)), Some(a)) = (&mut t.keys_cfg, &mut t.options_link) else { return };
+        let Some((capture, wait)) = self.key_config() else { return };
         let Some(i) = capture.take() else { return };
         *wait = 0.3;
-        let name = format!("{code:?}");
-        if code == KeyCode::Escape || controlmap::key_by_name(&name).is_none() {
-            log::info!("keyboard config: {name} not taken");
-            return;
-        }
-        let action = controlmap::ACTIONS[i];
-        log::info!("keyboard config: {action} = {name}");
-        self.args.settings.key_bindings.insert(action.to_string(), vec![name]);
         let mut map = self.input.keyboard_map().clone();
-        map.actions.insert(action.to_string(), vec![code]);
-        a.menu.set_items(frontend::key_config_items(&map));
+        if code == KeyCode::Escape || controlmap::key_by_name(&format!("{code:?}")).is_none() {
+            log::info!("keyboard config: {code:?} not taken");
+        } else {
+            let changed = map.assign(i, code);
+            log::info!("keyboard config: {code:?} taken, changed {changed:?}");
+            store_keys(&mut self.args.settings, &map, &changed);
+        }
+        let items = frontend::key_config_items(&map, None);
         self.input.set_keyboard_map(map);
+        let front_end = self.title.as_mut().filter(|t| t.keys_cfg.is_some()).and_then(|t| t.options_link.as_mut());
+        if let Some(a) = front_end.or(self.pause.as_mut()) {
+            a.menu.set_items(items);
+        }
     }
 
     fn open_ctrl_config(&mut self) {
@@ -23174,18 +23264,13 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
     /// One key event (the window's, or `--input-script`'s): `key` the physical key, `text` what it types. True when
     /// the app should exit (Escape outside the front end).
     fn key_input(&mut self, key: Option<KeyCode>, pressed: bool, repeat: bool, text: Option<&str>) -> bool {
-            // On the keyboard screen Delete is square (clear the action's keys).
-            if pressed
-                && key == Some(KeyCode::Delete)
-                && self.title.as_ref().is_some_and(|t| t.keys_cfg.is_some_and(|(c, _)| c.is_none()))
-            {
-                self.update_key_config(0x80, 0.0);
-                return false;
+            if pressed {
+                prompts::set_keyboard(true);
             }
             // The keyboard screen waiting for a key takes the next press.
             if pressed
                 && !repeat
-                && self.title.as_ref().is_some_and(|t| t.keys_cfg.is_some_and(|(c, _)| c.is_some()))
+                && self.key_config().is_some_and(|(c, _)| c.is_some())
             {
                 if let Some(code) = key {
                     self.key_config_capture(code);
@@ -23197,12 +23282,14 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             // PC keys DIK 0xC8 / 0xD0 / 0xCB / 0xCD, slots 4..7).
             let garage_name = self.garage_movie.as_ref().is_some_and(|s| s.naming());
             if pressed && (self.title.as_ref().is_some_and(|t| t.kb.is_some()) || self.editor_keyboard_up() || garage_name) {
+                // L2 and R2 (the shift and the side column) keep their keys where those type nothing.
+                let shoulder = key.filter(|_| text.is_none_or(|t| t.chars().all(char::is_control))).map_or(0, |k| self.input.menu_key(k) & 3);
                 let arrow = match key {
                     Some(KeyCode::ArrowUp) => 0x1000,
                     Some(KeyCode::ArrowDown) => 0x4000,
                     Some(KeyCode::ArrowLeft) => 0x8000,
                     Some(KeyCode::ArrowRight) => 0x2000,
-                    _ => 0,
+                    _ => shoulder,
                 };
                 if let Some(nk) = self.title.as_mut().and_then(|t| t.kb.as_mut()) {
                     if arrow != 0 {
@@ -23251,42 +23338,43 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                                 self.toggle_pause();
                             } else if self.game.replaying && self.pause.is_none() {
                                 // The replay's pad controls from the keyboard's menu keys (GU-122): POPUP_SELECT as
-                                // cross (start / stop), POPUP_BACK as triangle (camera).
-                                let bits = [("POPUP_SELECT", 0x40), ("POPUP_BACK", 0x10)];
-                                self.replay_keys |= bits.iter().filter(|(a, _)| self.input.bound(a, code)).fold(0, |w, (_, b)| w | b);
+                                // cross (start / stop), POPUP_BACK as triangle (camera), and the port's square and circle.
+                                self.replay_keys |= self.input.menu_key(code);
                             } else if self.pause.is_some() {
-                                let bits = [("POPUP_UP", 0x1000), ("POPUP_DOWN", 0x4000), ("POPUP_SELECT", 0x40), ("POPUP_BACK", 0x10), ("POPUP_LEFT", 0x8000), ("POPUP_RIGHT", 0x2000)];
-                                let bit = bits.iter().filter(|(a, _)| self.input.bound(a, code)).fold(0, |w, (_, b)| w | b);
-                                self.pause_press(bit);
+                                self.pause_press(self.input.menu_key(code));
+                            } else if self.navsys.is_none() && self.input.bound("PC_SELECT", code) {
+                                self.navsys_open();
                             }
                         }
+                        // The debug keys below give way to a binding.
+                        let free = !self.input.uses(code);
                         match code {
                             // On the front end Escape is a back key (Input::menu_keys).
                             KeyCode::Escape if self.title.is_none() => return true,
-                            KeyCode::F3 if !repeat => self.overlay = !self.overlay,
+                            KeyCode::F3 if !repeat && free => self.overlay = !self.overlay,
                             // Debug teleports (E-09): F5 cycles the car through the city's `.reset` points, F6 drops
                             // it below the fly camera.
-                            KeyCode::F5 | KeyCode::F6 if !repeat => self.game.teleport(code == KeyCode::F6),
+                            KeyCode::F5 | KeyCode::F6 if !repeat && free => self.game.teleport(code == KeyCode::F6),
                             KeyCode::KeyP => {
                                 let c = self.game.fly;
                                 println!("--cam {:.1},{:.1},{:.1},{:.3},{:.3}", c.position.x, c.position.y, c.position.z, c.yaw, c.pitch);
                             }
-                            KeyCode::Digit1 | KeyCode::Digit2 | KeyCode::Digit3 | KeyCode::Digit4 | KeyCode::KeyT | KeyCode::KeyY if !repeat && self.loading.is_none() && self.pending_switch.is_none() => {
+                            KeyCode::Digit1 | KeyCode::Digit2 | KeyCode::Digit3 | KeyCode::Digit4 | KeyCode::KeyT | KeyCode::KeyY if !repeat && free && self.loading.is_none() && self.pending_switch.is_none() => {
                                 if let Some(v) = self.game.next_variant(code) {
                                     self.start_switch(v);
                                 }
                             }
-                            KeyCode::KeyM if !repeat => {
+                            KeyCode::KeyM if !repeat && free => {
                                 if let Some(s) = &mut self.sound {
                                     s.next_track();
                                 }
                             }
-                            KeyCode::KeyN if !repeat => {
+                            KeyCode::KeyN if !repeat && free => {
                                 if let Some(s) = &mut self.sound {
                                     s.toggle_music();
                                 }
                             }
-                            KeyCode::F2 if self.game.chase.is_some() && !repeat => {
+                            KeyCode::F2 if self.game.chase.is_some() && !repeat && free => {
                                 self.game.use_chase = !self.game.use_chase;
                                 if !self.game.use_chase {
                                     if let Some(chase) = &self.game.chase {
@@ -25896,11 +25984,11 @@ fn player_carcfg_result(args: &Args) -> Option<Result<Tune>> {
 
 /// The game's PC keyboard map (`<audio>/tune/controller/pc_controls_keyboard_only.map`), without the settings'
 /// `key_bindings`.
-fn keyboard_map_file(args: &Args) -> Option<controlmap::KeyboardMap> {
+fn keyboard_map_file(args: &Args) -> controlmap::KeyboardMap {
     let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
     let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
     let path = root.join("tune").join("controller").join("pc_controls_keyboard_only.map");
-    controlmap::KeyboardMap::load(&path).map_err(|e| log::warn!("keyboard map: {e:#}")).ok()
+    controlmap::KeyboardMap::load(&path).map_err(|e| log::warn!("keyboard map: {e:#}")).unwrap_or_default().with_port_keys()
 }
 
 fn current_slot_mut<'a>(save: &'a mut save::Save, args: &Args) -> Option<&'a mut save::SavedSlot> {
@@ -26065,6 +26153,12 @@ fn main() -> Result<()> {
         let mut game = Game::load(&args)?;
         // The headless runs keep the plain frame (no replay recorder).
         game.replay = None;
+        if args.key_prompts || args.key_config {
+            let mut map = keyboard_map_file(&args);
+            map.rebind(&args.settings.key_bindings);
+            prompts::set_map(&map);
+            prompts::set_keyboard(true);
+        }
         return screenshot(&args, game);
     }
     anyhow::ensure!(!args.hidden || args.control.is_some(),
@@ -26086,13 +26180,10 @@ fn main() -> Result<()> {
     let game = Game::base(&args, Scene::default());
     let keymap = {
         let mut map = keyboard_map_file(&args);
-        if !args.settings.key_bindings.is_empty() {
-            let m = map.get_or_insert_with(Default::default);
-            for problem in m.rebind(&args.settings.key_bindings) {
-                log::warn!("settings key_bindings: {problem}");
-            }
+        for problem in map.rebind(&args.settings.key_bindings) {
+            log::warn!("settings key_bindings: {problem}");
         }
-        map
+        Some(map)
     };
     let pad_map = {
         let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
@@ -26119,7 +26210,7 @@ fn main() -> Result<()> {
         let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
         controlmap::PadMap::load(&root.join("tune").join("controller").join("pc_controls_mouse.map")).map_err(|e| log::warn!("mouse map: {e:#}")).ok()
     }).flatten();
-    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, !args.hidden, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_wipe: None, movie_wiped: false, boot_over: false, movie_prev_pad: 0, fe_music: false, garage_music: false, quit: false, wheel: 0.0, script_start: Instant::now(), movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, open_garage_movie: false, garage_movie: None, navsys: None, pause_font: None, sub_fonts: None, typed: Vec::new(), menu_prev_pad: 0, paused_by: 0, local_prev_pad: Vec::new(), menu_prev_mouse: 0, mouse_at: (0.5, 0.5), mouse_moved: false, race_ctrl: None, career: None, career_movie: false, career_session: false, garage_return: None, test_drive: None, career_tokyo: false, session_city: None, replay_paused: false, replay_advance: false, replay_pending: None, replay_idle: 0.0, replay_keys: 0, car_choices: None, control: None, control_waits: Vec::new(), frames: 0, loading: Some(loading), background_load: None, pending_switch: None, args };
+    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, !args.hidden, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_wipe: None, movie_wiped: false, boot_over: false, movie_prev_pad: 0, fe_music: false, garage_music: false, quit: false, wheel: 0.0, script_start: Instant::now(), movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, open_garage_movie: false, garage_movie: None, navsys: None, pause_font: None, sub_fonts: None, typed: Vec::new(), menu_prev_pad: 0, paused_by: 0, local_prev_pad: Vec::new(), menu_prev_mouse: 0, mouse_at: (0.5, 0.5), mouse_moved: false, race_ctrl: None, race_keys: None, career: None, career_movie: false, career_session: false, garage_return: None, test_drive: None, career_tokyo: false, session_city: None, replay_paused: false, replay_advance: false, replay_pending: None, replay_idle: 0.0, replay_keys: 0, car_choices: None, control: None, control_waits: Vec::new(), frames: 0, loading: Some(loading), background_load: None, pending_switch: None, args };
     if let Some(m) = pad2_map {
         app.input.set_pad2_map(m);
     }

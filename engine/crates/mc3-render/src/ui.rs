@@ -122,6 +122,8 @@ pub struct UiLayer {
     dynamic: Vec<(usize, wgpu::Texture)>,
     /// 1x1 opaque white: the mask of unmasked sprites.
     white: UiTexture,
+    /// Textures several owners ask for, by name.
+    shared: Vec<(&'static str, UiTexture)>,
 }
 
 impl UiLayer {
@@ -213,7 +215,7 @@ impl UiLayer {
         // Glyphs are drawn at their pixel size: nearest filtering keeps them crisp.
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor { ..Default::default() });
         UiLayer { pipeline, additive, screen_buffer, screen_group, texture_layout, sampler, samplers: Vec::new(), textures: Vec::new(), gs: Vec::new(), stretch: false,
-            dynamic: Vec::new(), white: UiTexture(0) }
+            dynamic: Vec::new(), white: UiTexture(0), shared: Vec::new() }
     }
 
     /// Creates the layer and its built-in white texture (call once, before adding textures).
@@ -231,6 +233,67 @@ impl UiLayer {
     /// Uploads an RGBA8 texture for sprites.
     pub fn add_texture(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u32, rgba: &[u8]) -> UiTexture {
         self.add_texture_sampled(device, queue, width, height, rgba, UiSampling::default())
+    }
+
+    /// The texture `name`, uploaded on the first call: RGBA8 of `width` x `height`, sampled trilinearly with two
+    /// smaller levels (for pictures drawn below their size). Neighbouring pictures need four clear pixels between them.
+    pub fn shared_texture(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, name: &'static str, (width, height, rgba): (u32, u32, &[u8])) -> UiTexture {
+        if let Some((_, t)) = self.shared.iter().find(|(n, _)| *n == name) {
+            return *t;
+        }
+        let mut data = rgba.to_vec();
+        let (mut level, mut w, mut h) = (rgba.to_vec(), width as usize, height as usize);
+        let mut levels = 1;
+        while levels < 3 && w % 2 == 0 && h % 2 == 0 {
+            let mut next = Vec::with_capacity(level.len() / 4);
+            for y in 0..h / 2 {
+                for x in 0..w / 2 {
+                    for c in 0..4 {
+                        let at = |dx: usize, dy: usize| u32::from(level[((2 * y + dy) * w + 2 * x + dx) * 4 + c]);
+                        next.push(((at(0, 0) + at(1, 0) + at(0, 1) + at(1, 1) + 2) / 4) as u8);
+                    }
+                }
+            }
+            data.extend_from_slice(&next);
+            (level, w, h, levels) = (next, w / 2, h / 2, levels + 1);
+        }
+        let view = device
+            .create_texture_with_data(
+                queue,
+                &wgpu::TextureDescriptor {
+                    label: Some(name),
+                    size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+                    mip_level_count: levels,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                },
+                wgpu::util::TextureDataOrder::LayerMajor,
+                &data,
+            )
+            .create_view(&Default::default());
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some(name),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
+        });
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some(name),
+            layout: &self.texture_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
+            ],
+        });
+        self.textures.push((group, width, height));
+        self.gs.push(false);
+        let t = UiTexture(self.textures.len() - 1);
+        self.shared.push((name, t));
+        t
     }
 
     fn make_sampler(&mut self, device: &wgpu::Device, sampling: UiSampling) {

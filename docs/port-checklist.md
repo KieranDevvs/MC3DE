@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 447 / 454 items checked (98%)**
+**Progress: 448 / 455 items checked (98%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -7470,6 +7470,18 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
         Options, PC Options (MSAA stepped by both halves), the wheel to Keyboard Config, a key captured and cleared,
         and the race pause by hover and click. It found the centred list scrolling a hovered row away from the
         cursor (fixed by the pin). OS-level input (a real mouse) is the same winit events.
+- [x] U-11 PC-only: keyboard mappings in the options, and keyboard keys in place of the pad's buttons (2026-12-22, asked
+      for by Kieran; frontend.md "PC keyboard and mouse")
+      - `Keyboard Mappings` stands under `Controller Mappings` in the front end's options and the pause menu's: 40
+        actions for driving and the menus, saved in `key_bindings`. The keys the port had fixed in code are bindings.
+      - While the keyboard is in use every button prompt shows the bound key as a picture of a key: text in the five
+        languages, the movies' button pictures and plates, the HUD's map prompt, the race markers and the subtitles.
+      - Checked in the running game (driven over `--control`): both options screens, a key captured, kept after a
+        restart; main menu, arcade, cheat codes, garage, colour shop, nav system, race editor and its help, race
+        marker and map prompt (English and German; the prompt forced by a throwaway build, as no save at hand
+        announces a race); pad to keyboard and back. By unit test only: the subtitles' button names, the other
+        languages, the vinyl editor's pictures.
+      - The tutorials' films show a pad on film, which stays.
 
 ## 14. Cameras, cutscenes and video (`K`)
 

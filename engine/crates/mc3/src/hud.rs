@@ -1852,12 +1852,19 @@ struct SplashImage {
 /// announcement (`SplashEvent` queued by FUN_003E6BF8) reaches the head of its channel, whose draw calls FUN_0027AAF0.
 struct MapPrompt {
     texture: UiTexture,
+    /// PC-only: the picture without its SELECT button, and the key drawn in its place while the keyboard is in use.
+    blank: UiTexture,
+    keys: UiTexture,
     /// PosX / PosY and ActivePosX / ActivePosY (FUN_0027B0B8, both at the same anchor), sizeX / sizeY and ActiveSizeX / Y.
     rest: [f32; 4],
     active: [f32; 4],
     uv: [f32; 4],
     times: PromptTimes,
 }
+
+/// The SELECT button and its name in the map prompt's 128 x 64 pictures, the same place in every language: left, top,
+/// right, bottom.
+const PROMPT_BUTTON: [u32; 4] = [60, 31, 104, 53];
 
 /// The prompt's times: `delayLimit`, `transTimeLimit`, `timeLimit` (s).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1912,12 +1919,27 @@ impl MapPrompt {
         let t = Tune::load(dir.join(slot.inst("indicator", "hudindicator")))?;
         let img = image::open(mc3_assets::overlay::resolve(hud_dir.join(format!("hud_messageon_{lang}.png"))))?.to_rgba8();
         let (w, h) = img.dimensions();
+        let mut blank = img.clone();
+        let [x0, y0, x1, y1] = PROMPT_BUTTON;
+        for y in y0.min(h)..y1.min(h) {
+            // The picture is stored upside down.
+            let row = h - 1 - y;
+            if x1 < w {
+                let (a, b) = (*img.get_pixel(x0 - 1, row), *img.get_pixel(x1, row));
+                for x in x0..x1 {
+                    let t = (x - x0) as f32 / (x1 - x0) as f32;
+                    blank.put_pixel(x, row, image::Rgba(std::array::from_fn(|c| (f32::from(a[c]) + (f32::from(b[c]) - f32::from(a[c])) * t) as u8)));
+                }
+            }
+        }
         let (ax, ay) = anchor(&hud, "origin", slot);
         let v = |k: &str| t.f32(k, 0.0);
         let uv = |k: &str, d: f32| -> [f32; 2] { std::array::from_fn(|i| t.get(k).and_then(|v| v.get(i)?.parse().ok()).unwrap_or(d)) };
         let (a, b) = (uv("selectOn.uvDataMin", 0.0), uv("selectOn.uvDataMax", 1.0));
         Ok(MapPrompt {
             texture: ui.add_texture_sampled(device, queue, w, h, &img, UiSampling::TEX),
+            blank: ui.add_texture_sampled(device, queue, w, h, &blank, UiSampling::TEX),
+            keys: crate::keycaps::texture(ui, device, queue),
             rest: [ax + v("PosX"), ay + v("PosY"), v("sizeX"), v("sizeY")],
             active: [ax + v("ActivePosX"), ay + v("ActivePosY"), v("ActiveSizeX"), v("ActiveSizeY")],
             // FUN_00276810: the top edge takes the larger v (the HUD textures are stored upside down).
@@ -1929,7 +1951,19 @@ impl MapPrompt {
     /// FUN_0027AE98: the box centred at its position (FUN_00276810), from rest to in place; off the frame at rest.
     fn draw(&self, sx: f32, sy: f32, out_by: f32, out: &mut Vec<Sprite>) {
         let [x, y, w, h]: [f32; 4] = std::array::from_fn(|i| self.rest[i] + (self.active[i] - self.rest[i]) * out_by);
-        out.push(Sprite { texture: self.texture, dst: [(x - w * 0.5) * sx, (y - h * 0.5) * sy, w * sx, h * sy], uv: self.uv, color: [1.0; 4], corners: None, mask: None });
+        let key = crate::prompts::key_for(0x100);
+        let texture = if key.is_some() { self.blank } else { self.texture };
+        out.push(Sprite { texture, dst: [(x - w * 0.5) * sx, (y - h * 0.5) * sy, w * sx, h * sy], uv: self.uv, color: [1.0; 4], corners: None, mask: None });
+        if let Some(c) = key {
+            let [x0, y0, x1, y1] = PROMPT_BUTTON.map(|v| v as f32);
+            let [u0, v0, u1, v1] = self.uv;
+            // The button's middle in the 128 x 64 picture, in the box; the key as high as the button and its name.
+            let (cu, cv) = ((x0 + x1) * 0.5 / 128.0, 1.0 - (y0 + y1) * 0.5 / 64.0);
+            let (cx, cy) = (x - w * 0.5 + (cu - u0) / (u1 - u0) * w, y - h * 0.5 + (cv - v0) / (v1 - v0) * h);
+            let kh = (y1 - y0) / 64.0 / (v1 - v0).abs() * h;
+            let kw = kh * crate::keycaps::atlas().aspect(c);
+            out.push(Sprite::new(self.keys, [(cx - kw * 0.5) * sx, (cy - kh * 0.5) * sy, kw * sx, kh * sy], crate::keycaps::atlas().uv(c), [1.0; 4]));
+        }
     }
 }
 
