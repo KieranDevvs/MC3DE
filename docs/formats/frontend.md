@@ -1882,4 +1882,11 @@ Ported as `PauseMenu::arrows`, without the 0.1 s wait; seen on the controller se
 **Held buttons** (GU-188). FUN_004209E0 sets a first repeat after 0.5 s, further ones every 0.15 s and a stick threshold of
 0.7; FUN_00421408 decides a button's repeat and FUN_00421798 turns the left stick into the four directions. The repeat flag
 (DAT_007142E0) is 1 for all twelve buttons and nothing found clears it. Ported as `input::MenuRepeat` for the front end,
-the career map and the pause menu. **Port's choice:** a button already held when a menu opens does nothing until released.
+the career map and the pause menu.
+
+Measured on PCSX2 (2026-12-22, a San Diego race paused, the readers read over PINE): repeats 0.52 s after the press and
+then every 0.16 s, the settings rounded up to frames; the stick byte 255 repeats like the button and 214 does nothing.
+A button held while the pause menu opens: the list has its own reader, which takes up / down as pressed at once and
+repeats after 0.5 s; the menu's reader was reset (FUN_004210F0 stamps every button as down since then), so cross picks
+Continue Race 0.52 s after opening. Ported; the career map takes the same rule by inference (its reader is reset by the
+same function). PC only: a keyboard key held while a menu opens waits for its release, as the accelerator key is also up.

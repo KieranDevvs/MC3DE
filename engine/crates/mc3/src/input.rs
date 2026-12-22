@@ -17,7 +17,7 @@ use winit::keyboard::KeyCode;
 #[derive(Default)]
 pub struct MenuRepeat {
     held: u32,
-    /// Down since before the menu opened: these wait for a release (the port's choice, GU-188).
+    /// Keyboard keys down since before the menu opened: these wait for a release (PC only: the accelerator is also up).
     blocked: u32,
     /// The buttons whose last count was the press itself.
     first: u32,
@@ -29,18 +29,25 @@ pub struct MenuRepeat {
 const MENU_BUTTONS: u32 = 0xFFFF & !0x600;
 
 impl MenuRepeat {
-    /// The buttons that count at `now` (seconds) with `word` held: new presses, and repeats. A quarter second without
-    /// an update means that no menu was open.
-    pub fn update(&mut self, word: u32, now: f64) -> (u32, u32) {
+    /// The buttons that count at `now` (seconds) with `pad` and `keys` held: new presses, and repeats. A quarter second
+    /// without an update means that no menu was open. What the pads hold while one opens (measured on PCSX2, GU-188):
+    /// the list's own reader takes up / down as pressed at once; the menu's was reset (FUN_004210F0), so the other
+    /// buttons first count 0.5 s later.
+    pub fn update(&mut self, pad: u32, keys: u32, now: f64) -> (u32, u32) {
+        let word = pad | keys;
+        let mut repeats = 0;
         if 0.25 < now - self.updated {
-            (self.held, self.blocked) = (word, word);
+            (self.held, self.blocked, self.first, self.at) = (word, word, !0, [now; 16]);
+            if self.updated != f64::NEG_INFINITY {
+                self.blocked = keys & !pad;
+                repeats = pad & 0x5000;
+            }
         }
         self.updated = now;
         self.blocked &= word;
         let new = word & !self.held;
         self.held = word;
         self.first |= new;
-        let mut repeats = 0;
         for i in 0..16 {
             let bit = 1 << i;
             if new & bit != 0 {
@@ -251,9 +258,9 @@ impl Input {
 
     /// The menu buttons that count this update, new presses and repeats, over every pad and the menu keys.
     pub fn menu_presses(&mut self, keys: &HashSet<KeyCode>) -> (u32, u32) {
-        let word = self.menu_pad_buttons() | self.menu_keys(keys);
+        let (pad, keys) = (self.menu_pad_buttons(), self.menu_keys(keys));
         let now = self.menu_clock.elapsed().as_secs_f64();
-        self.menu_repeat.update(word, now)
+        self.menu_repeat.update(pad, keys, now)
     }
 
     pub fn block_menu_presses(&mut self) {
@@ -552,16 +559,21 @@ mod agent_merge_tests {
 #[test]
 fn held_menu_buttons_repeat() {
     let mut r = MenuRepeat::default();
-    r.update(0x40, 10.0);
-    assert_eq!(r.update(0x40, 10.2), (0, 0), "held since before the menu");
-    r.update(0, 10.3);
-    assert_eq!(r.update(0x4000, 10.4), (0x4000, 0));
+    // Held while the menu opens: down counts at once, cross after 0.5 s, a key only once released.
+    let held: Vec<u32> = (0..36).map(|i| r.update(0x4040, 0x1000, 10.0 + f64::from(i) / 64.0).1).collect();
+    assert_eq!((held[0], held[33]), (0x4000, 0x4040));
+    assert_eq!(held.iter().filter(|&&w| w != 0).count(), 2);
+    r.update(0, 0, 10.7);
+    assert_eq!(r.update(0, 0x1000, 10.75), (0x1000, 0));
+    // From the movies nothing held counts.
+    r.block();
+    assert!((0..60).all(|i| r.update(0x4040, 0, 11.0 + f64::from(i) / 64.0) == (0, 0)));
     let mut fired = Vec::new();
-    r.update(0, 10.45);
-    r.update(0x4000, 10.5);
+    r.update(0, 0, 12.45);
+    r.update(0x4000, 0, 12.5);
     for i in 1..=64 {
-        let t = 10.5 + f64::from(i) / 64.0;
-        if r.update(0x4400, t).1 != 0 {
+        let t = 12.5 + f64::from(i) / 64.0;
+        if r.update(0x4400, 0, t).1 != 0 {
             fired.push(i);
         }
     }

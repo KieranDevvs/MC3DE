@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 437 / 453 items checked (96%)**
+**Progress: 438 / 453 items checked (97%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -3121,10 +3121,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       tips also move by about a pixel: the engine vibration draws from the seed all cars share (DAT_006D5550), so other
       traffic shifts it (inferred from the code, not isolated). Open: store the new
       references on merging; the rest was not compared with the running PS2 game.
-- [ ] GU-188 Menu input: a held button repeats after 0.5 s, then every 0.15 s (FUN_004209E0, FUN_00421408), and the left
-      stick past 0.7 moves the cursor (FUN_00421798). Ported 2026-12-22 (`input::MenuRepeat`, frontend.md "Menu lists"; test
-      `held_menu_buttons_repeat`). Open: the timing in the running PS2 game, and what a button held while a menu opens
-      does (the port ignores it until released).
+- [x] GU-188 Menu input (opened and closed 2026-12-22): a held button repeats after 0.5 s, then every 0.15 s (FUN_004209E0,
+      FUN_00421408), the left stick past 0.7 moves the cursor (FUN_00421798), and what is held while a menu opens counts
+      (FUN_004210F0). `input::MenuRepeat`, frontend.md "Menu lists"; test `held_menu_buttons_repeat`; timing, stick and held
+      buttons measured on PCSX2 in the pause menu.
 - [ ] GU-189 City cards and signs: `city_flarebg` / `city_flarelightmap` cards turn about their Y axis to the camera, scroll out
       of step and are mirrored by position (FUN_005971C0); `city_texanimation` signs change frame (FUN_00597958). Drawn
       fixed and still. Corrects GU-31 / F-34, which gave these classes the car's shaders.
