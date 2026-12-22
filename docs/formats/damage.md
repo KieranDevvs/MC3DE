@@ -320,11 +320,15 @@ each entry sp):
   / + 0x44 at its sp+0x284..0x28C unless the manager's byte +0x120 is clear (0x252584): as floats those are denormal
   or below 1e-37, so after it alone the offset is 0 to the FPU;
 - a second local view sees the first view's leftovers instead.
-So the offset is anything from 0 (the glow lists' pointers) to a world point × 30u (a live DAT_00714230 entry, which
-puts the smoke far off) or a spilled register; the port takes it as 0, the value after the glow lists alone.
-Read in the running game (PCSX2, a hook at 0x1C0C70 storing the three words; 9 uses of Roar, parked and driving, in two
-races, dry, one view; 69 reads a use): always (0, 2.878e-39, 0) or 0, denormals that the FPU takes as 0. So 0 is right
-there. Rain, a flag-4 flare alive in the same frame and a second view were not sampled.
+Read in the running game (2026-12-22, PCSX2, a hook at 0x1C0C70 storing the three words, about 69 reads a use of
+Roar): dry, 9 uses in two races, parked and driving: 0 or denormals, which the FPU takes as 0; in the rain (a San Diego
+race loaded with the session weather +8 held at 2, the rain object DAT_00623088 built and drawn), 5 uses, parked and
+driving: 0. After the gas pump of "Compared with the PS2" exploded (its flags 7 object alive), 2 uses: (0.95, 0.30, 0)
+and moving with the camera, equal to the chase camera's up axis as (up.y, up.z, 0): FUN_001C1190's sp+0x1D4 / +0x1D8 /
++0x1DC are its billboard matrix's second row's y, z and w (0x70000610 +0x14..+0x1C). So the smoke moves by up.y · 30u
+along the world's x and up.z · 30u along y while a flare is drawn before it. Ported (`explosion::stale_translation`):
+that after an object with flag 4 of the same view, else 0. A second view runs the same draws before its own, so it is
+taken to do the same (inferred, not sampled).
 
 **Jolt (traced 2026-12-13).** JoltThreshold (vehDamage +0x24) has one reader, the contact callback FUN_002D2CC8
 (0x2D3134..0x2D3248), after the scrape and before the response: with s = |summed impulse| (FUN_004A3B30) × 0.33333

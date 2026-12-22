@@ -324,7 +324,12 @@ flag, detonate, paint and tag races.
     blast (harmful 0, so it pushes and never damages; no `weapons.mcpowerupmgr` block, so the constructor's values)
     and the flag-8 explosion with the car as its owner, both moved to the car each frame of the effect by vt+0x28
     (FUN_002BFC98: an identity matrix at the raised position; the object's matrix +0x00..+0x2C); the blast's u16 +0xA
-    takes the car instance's +0xA (not traced, GU-160);
+    takes the car instance's +0xA (reset flags only). Its own car is spared: the car's contact callback FUN_002C4418
+    (vt+0x4C) zeroes the pair's contact count when the holder's active type FUN_002DB4A0 is 11 and the other object is
+    the holder's blast (+0x20) (0x2C4460..0x2C4480; the centre is below the hull, so its underside would be lit).
+    Ported 2026-12-22 (`Car::blast_forces`' `own`). Live (PCSX2, San Diego CTF): the car keeps its motion, parked and
+    at 12 m/s, and a parked Hummer H3T (3100 kg) 6 m to the side leaves at 23.7 m/s, as S · A · cos on its hull's
+    4.33 m² side for 0.125 s gives;
     Decoy nothing. Bouncy's fields: owner +0x50 is the car tune (FUN_002DFE50), +0x54 / +0x58 its WheelFront /
     WheelRear data, +0x5C SuspensionDampCoef, read only when the springs are rebuilt (FUN_00267D60's damper
     c = 2·D·√(k·p)). The Disruptor's player flag +0x80 is read by the player draw FUN_00511DC0.. (0x511E84): set, it

@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 427 / 439 items checked (97%)**
+**Progress: 428 / 439 items checked (97%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1362,8 +1362,16 @@ values below are interim placeholders that keep the engine runnable; each must b
       720 widening. The gate was misread: app state 3 is the Instant Replay, not the pause, so the overlay is drawn in
       the pause, still scrolling, and in the replay during on-board shots only (`Game::screen_effects`,
       `replay::Director::on_board`, with a test). The overlay's colours were not compared with a running game.
-- [ ] GU-160 Blast interims (F-17, `explosion.rs`, `Car::blast_forces` / `blast_hit`; opened 2026-12-14; damage.md
-      "Blasts"). The blasts reach the racers' hulls (player and opponents), the props (`Props::blast`) and the
+- [x] GU-160 Blast interims (F-17, `explosion.rs`, `Car::blast_forces` / `blast_hit`; opened 2026-12-14; damage.md
+      "Blasts"). Closed 2026-12-22 against the running PS2 game (PCSX2 over PINE; San Diego CTF, the Jetta). (1) The
+      force law: every blast runs in mode 1 (+0x8C = 1, 0x2BFB90, read live), where the port had mode 0: the gas pump
+      throws the car at 11.0 m/s, 3.7 m up (port now 10.8 m/s, 3.6 m; it stayed on the ground before). (2) Pulse no
+      longer throws its own car (FUN_002C4418 drops that pair's contacts, 0x2C4460; live: unmoved). (3) Roar's smoke
+      offset read live: 0 dry and in the rain, the camera's (up.y, up.z, 0) after a flare drawn before it, ported
+      (`explosion::stale_translation`; a second view's is inferred). (4) Roar's ring and smoke compared by eye at five
+      times: alike. Tests `a_blast_pushes_the_face_away_along_its_normal`, `a_pulse_spares_its_own_car`,
+      `roar_shockwave_ring_and_smoke`, `the_sphere_and_capsule_forces_take_the_spheres_meeting_circle`. Not compared
+      live: the forces on props and traffic (the same code and mode). History: The blasts reach the racers' hulls (player and opponents), the props (`Props::blast`) and the
       traffic (`TrafficBodies::blast`) and the thrown loose parts (`PartBodies::blast`, 2026-12-14; a frozen record takes no
       force, as a frozen prop); the peds are no physics objects (damage.md "The peds and the loose parts"). The traffic (2026-12-14): as the props,
       taken before the step (after the bodies' pre-step, so an 18-wheeler's hitch step does not see the force); a
@@ -1398,9 +1406,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       writer depends on the running game: an earlier flag-4 pool object's flare (FUN_001C1190), the rain and splashes,
       the particle library's emitter draws (GS helpers' register spills), callbacks, a live DAT_00714230 entry's point
       (FUN_00400330) or the glow lists' pointers (FUN_00252520: denormal, 0 to the FPU), and a second view the first's
-      leftovers. Not static; it needs a read of the running game with Roar started (pad input). Pulse (G-10, 2026-12-14): the blast's u16 +0xA copy of the car instance's +0xA (FUN_002F5DF8) is the instance flags, whose bit 0 only marks what the level's reset removes (FUN_004E1448), so the blast meets its own car too (its centre 0.1 m below the car's origin lies inside the hull, where no face is lit); the two `Fx::Tick` moves run where the port handles the holders' requests (FUN_002DAEC8 in the owners' update, 0x1A3900, after the blast pool's: the moves touch only the centre and the update only time and radius, so the order does not matter, and a new blast meets the next step at its first radius in both). Live check pending (PCSX2): Roar's ring and smoke beside the car. Live check pending
-      (PCSX2): a gas pump knocked over beside the car (a small push: 30000 with the blast 5 m down gives about A · S /
-      d² ≈ 2.4 kN on a 2 m² face).
+      leftovers. Not static; it needs a read of the running game with Roar started (pad input). Pulse (G-10, 2026-12-14): the blast's u16 +0xA copy of the car instance's +0xA (FUN_002F5DF8) is the instance flags, whose bit 0 only marks what the level's reset removes (FUN_004E1448), so the blast meets its own car too (its centre 0.1 m below the car's origin lies inside the hull, where no face is lit; wrong, see (2)); the two `Fx::Tick` moves run where the port handles the holders' requests (FUN_002DAEC8 in the owners' update, 0x1A3900, after the blast pool's: the moves touch only the centre and the update only time and radius, so the order does not matter, and a new blast meets the next step at its first radius in both). 
 - [x] GU-159 A user race's opponents (G-07, `userraces::to_race` / `RacerAi`, `Arcade::race_setup`; opened 2026-12-14;
       race.md "Racing a user race"). Closed 2026-12-20, its three interims traced: FUN_004CD108 gives the mediator the
       race index −1 for a user race itself (as ported); the personality bytes +0x5C / +0x5D / +0x61 never reach a

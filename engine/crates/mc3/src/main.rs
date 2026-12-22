@@ -8932,8 +8932,13 @@ impl Game {
                 .unzip();
             // The blasts' force contacts on the racers' hulls (FUN_004A07C0 → FUN_004DDE20), taken by this step's
             // integration; their impulses go to the contact callbacks after the step.
-            let player_blasts = car.blast_forces(world, &self.explosions, PHYSICS_DT);
-            let opponent_blasts: Vec<Vec<explosion::BlastHit>> = self.opponents.iter().map(|o| o.car.blast_forces(world, &self.explosions, PHYSICS_DT)).collect();
+            // Holder +0x20 while the active powerup is Pulse (FUN_002DB4A0 = 11): the blast that spares its own car.
+            let own_blast = |i: usize| {
+                let pulse = self.holders.get(i).and_then(|h| h.active).is_some_and(|a| a.kind == powerups::PULSE);
+                self.pulse_blasts.get(i).copied().flatten().filter(|_| pulse)
+            };
+            let player_blasts = car.blast_forces(world, &self.explosions, own_blast(0), PHYSICS_DT);
+            let opponent_blasts: Vec<Vec<explosion::BlastHit>> = self.opponents.iter().enumerate().map(|(i, o)| o.car.blast_forces(world, &self.explosions, own_blast(i + 1), PHYSICS_DT)).collect();
             car.hydraulics_step(PHYSICS_DT);
             let drafted = car.nitro_step(world, step_controls.nitro, PHYSICS_DT, &leaders);
             // The best leader's trail takes the factor (its slipstream +0x3C → +0x828); the player keeps the leader
@@ -11061,11 +11066,16 @@ impl Game {
     /// object's spawns on the ring's front quarter, carried by the owner's body velocity (the system velocity +0x28:
     /// owner +4 → +0x68 → +0xC → +0x40, the chain the holder FUN_002DAEC8 integrates as the car's velocity). Each spawn
     /// draws its angle's `rand()` and then the emitter's own spawn draws, interleaved on the shared seed as the loop
-    /// at 0x1C0B70 does.
+    /// at 0x1C0B70 does. An object with flag 4 drawn before it in the same view shifts them
+    /// ([`explosion::stale_translation`]).
     fn roar_smoke_spawn(&mut self) {
+        if self.roar_smoke.is_none() || !self.explosions.objects.iter().flatten().any(|o| o.flags & 8 != 0) {
+            return;
+        }
+        // Each view's up axis (the view matrix's second row; the aspect only sets the projection).
+        let ups: Vec<Vec3> = (0..=self.local_chase.len()).map(|p| self.player_matrices(p, 1.0).1.row(1).truncate()).collect();
         let Some(e) = &mut self.roar_smoke else { return };
-        let views = 1 + self.local_chase.len();
-        for o in (0..views).flat_map(|_| self.explosions.objects.iter().flatten()) {
+        for (o, stale) in ups.iter().flat_map(|&up| explosion::stale_translation(&self.explosions.objects, up)) {
             let owner = match (&self.world, o.owner) {
                 (Some(world), Some(i)) => {
                     let chassis = if i == 0 { self.car.as_ref().map(|c| c.chassis) } else { self.opponents.get(i - 1).map(|o| o.car.chassis) };
@@ -11074,7 +11084,7 @@ impl Game {
                 _ => Vec3::ZERO,
             };
             for _ in 0..o.shockwave_smoke_count() {
-                e.position = o.shockwave_smoke_at(sound::GameRand::shared().next());
+                e.position = o.shockwave_smoke_at(sound::GameRand::shared().next(), stale);
                 e.velocity = owner;
                 e.spawn(1, &mut sound::GameRand::shared());
             }
@@ -23018,12 +23028,13 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             }
             _ => "null".into(),
         };
-        let mut rivals = Vec::new();
+        let (mut rivals, mut opponents) = (Vec::new(), Vec::new());
         if let Some(w) = &self.game.world {
             for o in &self.game.opponents {
-                let Some(h) = &o.hook else { continue };
                 let p = o.car.pose(w).w_axis.truncate();
                 let xyz = |p: Vec3| [p.x, p.y, p.z];
+                opponents.push(serde_json::json!({"pos": xyz(p), "velocity": xyz(w.physics.bodies[o.car.chassis].linvel())}));
+                let Some(h) = &o.hook else { continue };
                 rivals.push(serde_json::json!({
                     "uid": h.uid, "mode": h.mode, "state": h.state, "pos": xyz(p),
                     "start": h.point.map(xyz), "countdown": h.countdown,
@@ -23037,8 +23048,9 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             "target": self.game.nav_target.as_ref().map(|e| &e.name),
         });
         let rivals = serde_json::Value::Array(rivals);
+        let opponents = serde_json::Value::Array(opponents);
         format!(
-            "{{\"app\":{},\"loading\":{},\"paused\":{},\"screen\":{},\"menu\":{menu},\"race\":{race},\"player\":{player},\"rivals\":{rivals},\"navigation\":{navigation},\"scene\":{},\"race_name\":{},\"frame\":{},\"clock\":{:.4}}}",
+            "{{\"app\":{},\"loading\":{},\"paused\":{},\"screen\":{},\"menu\":{menu},\"race\":{race},\"player\":{player},\"rivals\":{rivals},\"opponents\":{opponents},\"navigation\":{navigation},\"scene\":{},\"race_name\":{},\"frame\":{},\"clock\":{:.4}}}",
             js(app),
             self.loading.is_some(),
             self.pause.is_some() || self.navsys.is_some(),

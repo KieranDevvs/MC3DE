@@ -2976,7 +2976,8 @@ impl Car {
     /// solver's FUN_004DDE20 does: −F at each contact's world point on the chassis, a force for this step (the car
     /// sim's integration takes the body's user force). Returns, per blast that touched the hull, what the contact
     /// callback sees (FUN_004A2D60 counts a force contact as F · DAT_00618E20) for [`Self::blast_hit`].
-    pub fn blast_forces(&self, world: &mut World, blasts: &crate::explosion::Explosions, dt: f32) -> Vec<crate::explosion::BlastHit> {
+    /// `own` is the slot of the car's active Pulse, whose contacts its callback FUN_002C4418 drops (0x2C4460..0x2C4480).
+    pub fn blast_forces(&self, world: &mut World, blasts: &crate::explosion::Explosions, own: Option<usize>, dt: f32) -> Vec<crate::explosion::BlastHit> {
         let Some(bound) = self.sim.as_ref().and_then(|s| s.tune.bound.as_ref()) else { return Vec::new() };
         if bound.normals.len() != bound.polygons.len() || bound.areas.len() != bound.polygons.len() {
             return Vec::new();
@@ -2991,7 +2992,7 @@ impl Car {
         let Some(body) = world.physics.bodies.get_mut(self.chassis) else { return Vec::new() };
         let (position, rotation) = (body.translation(), glam::Mat3::from_quat(*body.rotation()));
         let mut hits = Vec::new();
-        for b in blasts.live_blasts() {
+        for b in blasts.live_blasts_but(own) {
             let contacts = crate::explosion::hull_forces(b, position, rotation, &polygons);
             if contacts.is_empty() {
                 continue;

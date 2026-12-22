@@ -169,6 +169,20 @@ fn hull_contacts(blast: &Blast, position: Vec3, rotation: Mat3, polygons: &[Poly
     out
 }
 
+/// One view's live objects in draw order (FUN_001C2D10), each with the words flag 8's smoke finds at its unwritten
+/// sp+0x104..0x10C (damage.md "The smoke's stale translation"): after an object with flag 4 the flare's up axis
+/// (FUN_001C1190 sp+0x1D4..0x1DC = its billboard's up.y, up.z and w = 0), else 0. Read live in both cases.
+pub fn stale_translation(objects: &[Option<Explosion>], up: Vec3) -> impl Iterator<Item = (&Explosion, Vec3)> {
+    let mut stale = Vec3::ZERO;
+    objects.iter().flatten().map(move |o| {
+        // The object's own flare (flag 4) is drawn before its smoke (flag 8), FUN_001C2700.
+        if o.flags & 4 != 0 {
+            stale = Vec3::new(up.y, up.z, 0.0);
+        }
+        (o, stale)
+    })
+}
+
 /// A blast pair as the contact callbacks see it.
 #[derive(Clone, Copy, Debug)]
 pub struct BlastHit {
@@ -488,15 +502,14 @@ impl Explosion {
     /// row (FUN_0023F578), × 30u, + the origin: the front quarter of a ring of radius 30u. `rand` is this spawn's
     /// `rand()` on the shared seed DAT_006D5558, drawn before the emitter's own spawn (vt+0x18) draws, so the caller
     /// interleaves them per spawn as the loop does. The turn's translation words sp+0x104..0x10C are never written
-    /// (FUN_0023F578 fills the 3 × 3 only): they hold whatever an earlier draw of the frame left at that stack
-    /// address (GU-160, damage.md "Explosion draws"), taken as 0.
-    pub fn shockwave_smoke_at(&self, rand: u32) -> Vec3 {
+    /// (FUN_0023F578 fills the 3 × 3 only) but added, × 30u: `stale`, [`stale_translation`].
+    pub fn shockwave_smoke_at(&self, rand: u32, stale: Vec3) -> Vec3 {
         let r = (rand & 0x7FFF) as f32 * (1.0 / 32768.0);
         let a = (r + r - 1.0) * std::f32::consts::FRAC_PI_4;
         let (y, z) = (self.rotation.col(1), self.rotation.col(2));
         let axis = y.normalize_or_zero();
         let turned = if axis == Vec3::ZERO { -z } else { Mat3::from_axis_angle(axis, a) * -z };
-        turned * (self.t * 30.0) + self.origin
+        (turned + stale) * (self.t * 30.0) + self.origin
     }
 }
 
@@ -675,6 +688,11 @@ impl Explosions {
         self.objects = [None; 8];
     }
 
+    /// The live blasts but the one in slot `own`.
+    pub fn live_blasts_but(&self, own: Option<usize>) -> impl Iterator<Item = &Blast> {
+        self.blasts.iter().enumerate().filter(move |&(k, _)| Some(k) != own).filter_map(|(_, b)| b.as_ref())
+    }
+
     pub fn live_blasts(&self) -> impl Iterator<Item = &Blast> {
         self.blasts.iter().flatten()
     }
@@ -761,6 +779,15 @@ mod tests {
         let b = Blast::new(150000.0, 0.0, 40.0, 50.0, 80.0, Vec3::ZERO, true);
         assert_eq!((b.floor, b.radius, b.max_radius), (1.0, 40.0, 50.0));
         assert!((b.left - 0.125).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_pulse_spares_its_own_car() {
+        let mut e = Explosions::default();
+        let slot = e.start_blast_slot(Blast::new(150000.0, 0.0, 40.0, 50.0, 80.0, Vec3::ZERO, false));
+        e.start_blast(Blast::new(1.0, 0.0, 0.0, 0.0, 0.0, Vec3::ONE, true));
+        assert_eq!(e.live_blasts_but(slot).map(|b| b.strength).collect::<Vec<_>>(), [1.0]);
+        assert_eq!(e.live_blasts_but(None).count(), 2);
     }
 
     #[test]
@@ -876,15 +903,23 @@ mod tests {
         assert!(Explosion { flags: 7, ..o }.shockwave_ring().is_none());
         assert_eq!(o.shockwave_smoke_count(), 4);
         for k in 1..=4u32 {
-            let d = o.shockwave_smoke_at(k * 8000) - o.origin;
+            let d = o.shockwave_smoke_at(k * 8000, Vec3::ZERO) - o.origin;
             assert!((d.length() - 30.0).abs() < 1e-3 && d.y.abs() < 1e-4 && -d.z >= d.x.abs() - 1e-3, "{d:?}");
         }
         // r = 0 and r → 1 are the quarter's edges, ±45° off −z; r = 0.5 is straight ahead.
-        let edge = o.shockwave_smoke_at(0) - o.origin;
+        let edge = o.shockwave_smoke_at(0, Vec3::ZERO) - o.origin;
         assert!((edge - Vec3::new(30.0, 0.0, -30.0) * std::f32::consts::FRAC_1_SQRT_2).length() < 1e-3, "{edge:?}");
-        assert!((o.shockwave_smoke_at(0x4000) - o.origin - Vec3::new(0.0, 0.0, -30.0)).length() < 1e-3);
+        assert!((o.shockwave_smoke_at(0x4000, Vec3::ZERO) - o.origin - Vec3::new(0.0, 0.0, -30.0)).length() < 1e-3);
         // Only the low 15 bits are the draw (the exe's & 0x7FFF).
-        assert_eq!(o.shockwave_smoke_at(0x4000), o.shockwave_smoke_at(0x1_C000));
+        assert_eq!(o.shockwave_smoke_at(0x4000, Vec3::ZERO), o.shockwave_smoke_at(0x1_C000, Vec3::ZERO));
+        // A flare drawn before it (a gas pump's, flags 7) leaves its up axis: up.y on x, up.z on y, × 30u. One after not.
+        let up = Vec3::new(-0.01, 0.95, 0.3);
+        let flare = Explosion { flags: 7, ..o };
+        let stale = |list: &[Option<Explosion>]| stale_translation(list, up).find(|(e, _)| e.flags == 8).unwrap().1;
+        assert_eq!(stale(&[Some(flare), None, Some(o)]), Vec3::new(0.95, 0.3, 0.0));
+        assert_eq!(stale(&[Some(o), Some(flare)]), Vec3::ZERO);
+        let d = o.shockwave_smoke_at(0x4000, Vec3::new(0.95, 0.3, 0.0)) - o.origin;
+        assert!((d - Vec3::new(28.5, 9.0, -30.0)).length() < 1e-3, "{d:?}");
         assert_eq!(Explosion { t: 2.0, ..o }.shockwave_smoke_count(), 0);
         assert_eq!(Explosion { flags: 7, ..o }.shockwave_smoke_count(), 0);
         assert_eq!(Explosion { t: 1.99, ..o }.shockwave_smoke_count(), 9);
