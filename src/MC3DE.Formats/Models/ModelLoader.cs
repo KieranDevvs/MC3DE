@@ -740,9 +740,9 @@ public sealed class ModelLoader
                 string? TextureFor(int id)
                 {
                     if (materials.Shader(id) is not { } sh || RawTexture(sh.BaseTexture) is not { } key) return null;
-                    if (sh.Kind == CityShaderKind.GarageLightmap && RawTexture(sh.LayerTexture) is { } light)
+                    if ((sh.Kind is CityShaderKind.GarageLightmap or CityShaderKind.GarageCar) && RawTexture(sh.LayerTexture) is { } light)
                     {
-                        string pair = $"{key}@light{sh.LayerTexture:x}_{id}";
+                        string pair = $"{key}@{(sh.Kind == CityShaderKind.GarageCar ? "car" : "light")}{sh.LayerTexture:x}_{id}";
                         _slotTextures[pair] = _slotTextures[key];
                         layers[pair] = new LayeredMaterial(sh.Kind, light, sh.Tint, Vector2.One);
                         return pair;
@@ -771,6 +771,14 @@ public sealed class ModelLoader
                     if (sh.Tint != Vector4.One) tints[keyed] = sh.Tint;
                     return keyed;
                 }
+                // GU-182: the parked car's light factor per vertex, in the second UV set its templates do not read.
+                var parked = m.Materials.Where((_, k) => k < ids.Count && materials.Shader(ids[k])?.Kind == CityShaderKind.GarageCar).SelectMany(x => x.Triangles).ToHashSet();
+                if (parked.Count > 0)
+                    m = new Mesh
+                    {
+                        Vertices = m.Vertices.Select((v, i) => parked.Contains(i) ? v with { Uv2 = new Vector2(CityMaterials.ParkedCarLight(v.Normal), 0) } : v).ToList(),
+                        Materials = m.Materials,
+                    };
                 result = (m, m.Materials.Select((_, k) => k < ids.Count ? TextureFor(ids[k]) : null).ToList());
                 // Flare cards (shader class 0x13, city_flarebg / city_flarelightmap: blend normal, alphafunc less 0 with
                 // failalpha rgbaonly, so colour without depth) draw in their own pass.
@@ -2214,6 +2222,7 @@ public sealed class ModelLoader
             uvScroll = props.UvScroll;
             propStates = props.MaterialStates;
             foreach (var (k, v) in props.Tints) tints[k] = v;
+            foreach (var (k, v) in props.Layers) layers[k] = v;
             warnings.AddRange(props.Warnings.Where(w => w.Contains("UV")));
             warnings.Add($"props: {props.Parts.Count} from {library}");
         }

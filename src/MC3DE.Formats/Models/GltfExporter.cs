@@ -143,7 +143,7 @@ public static class GltfExporter
                 {
                     ["mc3"] = new JsonObject
                     {
-                        ["kind"] = layer.Kind switch { CityShaderKind.Window => "window", CityShaderKind.Specular => "specular", CityShaderKind.GarageLightmap => "garageLightmap", _ => "detail" },
+                        ["kind"] = layer.Kind switch { CityShaderKind.Window => "window", CityShaderKind.Specular => "specular", CityShaderKind.GarageLightmap => "garageLightmap", CityShaderKind.GarageCar => "garageCar", _ => "detail" },
                         ["layerTexture"] = lt,
                         ["tint"] = new JsonArray(layer.Tint.X, layer.Tint.Y, layer.Tint.Z, layer.Tint.W),
                         ["layerScale"] = new JsonArray(layer.LayerScale.X, layer.LayerScale.Y),

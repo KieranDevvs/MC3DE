@@ -115,7 +115,8 @@ struct FrameUniform {
     fog: [f32; 4],
     color_filter: [f32; 4],
     time: [f32; 4],
-    /// x: the rider reflection scale's field-of-view factor (`rider::fov_factor`).
+    /// x: the rider reflection scale's field-of-view factor (`rider::fov_factor`), y: 1 when the HUD arrow's rig, with
+    /// its full ambient, is the one the props' lit passes find (GU-182).
     view: [f32; 4],
     /// 0..2 directions, 3..5 colours, 6 ambient, 7.x = 1 when set.
     car_rig: [[f32; 4]; 8],
@@ -331,6 +332,8 @@ fn triangle_runs(slots: std::ops::Range<u32>, count: u32, aa1: bool)
 
 struct GpuPrimitive {
     garage_lightmap: bool,
+    /// GU-182: `Layer::GarageCar`'s mode, which picks the pipelines.
+    garage_car: Option<u8>,
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
     index_count: u32,
@@ -462,6 +465,10 @@ fn frame_alpha(material: &mc3_assets::Material, pass: Pass, rgb_only: bool) -> b
     use mc3_assets::RigPasses as R;
     if let Layer::CarPaint { paint, vinyl, .. } = &material.layer {
         return (paint.is_some() || vinyl.is_some()) && !rgb_only;
+    }
+    // GU-182: every `garage_car_*` list decides its own mask and last As.
+    if let Layer::GarageCar { .. } = &material.layer {
+        return true;
     }
     if let Some(r) = &material.rider {
         // FUN_003C0350, rider_visor_normal.shadert: both layers overwrite A under ALWAYS.
@@ -734,6 +741,7 @@ impl ModelBuilder {
                     Layer::None => (0, None, [1.0; 4], [1.0; 2]),
                     Layer::Window { texture, tint } => (1, Some(texture), tint, [1.0; 2]),
                     Layer::GarageLightmap { texture, floor } => (6, Some(texture), [1.0, 1.0, 1.0, if floor { 1.0 } else { 0.0 }], [1.0; 2]),
+                    Layer::GarageCar { texture, mode, lit } => (7, Some(texture), [mode as f32, lit as u32 as f32, 0.0, 1.0], [1.0; 2]),
                     Layer::Detail { texture, scale } => (2, Some(texture), [1.0; 4], scale),
                     Layer::Water => (3, None, [1.0; 4], [1.0; 2]),
                     Layer::Specular { texture, tint } => (4, Some(texture), tint, [1.0; 2]),
@@ -956,6 +964,10 @@ impl ModelBuilder {
                 });
                 primitives.push(GpuPrimitive {
                     garage_lightmap: matches!(scene.materials.get(p.material).map(|m| &m.layer), Some(Layer::GarageLightmap { .. })),
+                    garage_car: scene.materials.get(p.material).and_then(|m| match m.layer {
+                        Layer::GarageCar { mode, .. } => Some(mode),
+                        _ => None,
+                    }),
                     edges,
                     vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                         label: Some("mesh vertices"),
@@ -3414,7 +3426,9 @@ impl Renderer {
             // zw: the view's size in pixels (the AA1 edge draw's screen distances, `vs_aa1_edge`).
             view: {
                 let [w, h] = viewport.map_or([targets.size.0 as f32, targets.size.1 as f32], |v| [v[2], v[3]]);
-                [rider::fov_factor(frame.fov), 0.0, w, h]
+                // y: the last HUD draw left the arrow's rig with a full ambient (GU-182).
+                let full = frame.overlay_rig.is_some_and(|(_, _, a)| a.iter().all(|&c| c >= 1.0));
+                [rider::fov_factor(frame.fov), full as u32 as f32, w, h]
             },
             car_rig: rig_rows(frame.car_rig),
             object_rigs: self.object_rigs,
@@ -3755,6 +3769,14 @@ impl Renderer {
                         // GU-125: the window car's slots of a pre-body material draw with its alpha-0 groups.
                         let pre_body = model.pre_body_groups.get(prim.material).and_then(|g| g.as_ref()).zip(model.pre_body_slots.as_deref())
                             .filter(|(_, k)| slots.clone().any(|s| k[s as usize]));
+                        // GU-182: the parked car's templates set their own tests: GEQUAL 16 with `failalpha rgbaonly`, or
+                        // ALWAYS, both with the normal blend.
+                        let (tested, always) = ([&p.type_gequal_pass, &p.type_gequal_fail], [&p.type_blend_always]);
+                        let pipelines: &[&wgpu::RenderPipeline] = match prim.garage_car {
+                            Some(0) => &tested,
+                            Some(_) => &always,
+                            None => pipelines,
+                        };
                         let resolved = pipelines.iter().map(|&pipeline| {
                             // The garage templates override the prop begin with ALWAYS and Cs.
                             if prim.garage_lightmap { return &p.opaque; }

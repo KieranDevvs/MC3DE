@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 423 / 438 items checked (97%)**
+**Progress: 424 / 438 items checked (97%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -2651,11 +2651,16 @@ values below are interim placeholders that keep the engine runnable; each must b
       `Template_props_carry_their_states_and_tint` (local data), `template_props_leave_the_prop_begins_states` and the
       garage map comparison, where the tubes read alpha 0x80 on the same pixels as the PS2. The street scenes were not
       compared with a running PS2 game.
-- [ ] GU-182 The garage libraries' parked car (`garage_car_*` templates; opened 2026-12-21, from GU-167). The garage prop
+- [x] GU-182 The garage libraries' parked car (`garage_car_*` templates; opened 2026-12-21, resolved 2026-12-22, from GU-167). The garage prop
       libraries bind a parked project car to `garage_car_carpaint`, `_default_shiny`, `_colored_glass`, `_rubber`,
       `_lit_textured` (13 material uses in a midnight and dawn sample of the garages). The port draws their first texture
       only. Their second passes (`texgen reflect` over texture %1, added by the frame alpha) and their own `basecolor`
-      are not ported.
+      were not ported, and `garage_car_chrome` (class tag 0x7B2198) drew untextured.
+      Ported from the PS2's display list and VU program 0 (city.md "The parked car"): the reflections, the chrome, the
+      glass, each template's tests and last frame alpha, and the leftover default light the lit passes run with.
+      Verified against PCSX2's software renderer in San Diego's garage (bumper within 5 to 17 % per channel), by
+      `Garage_cars_carry_their_reflections_and_light`, `Parked_car_light_saturates` and `garage_car_modes`.
+      Tokyo's street copy in a 2 to 4 player race keeps the default light (inference).
 - [x] GU-181 The frame's 16-bit Z buffer (R-01; opened and resolved 2026-12-21, from GU-126; vu1.md "The frame's Z
       buffer"). On the PS2 the game's main frame depth is 16-bit, like the env map's. The port drew it in
       `Depth32Float`, so surfaces that tie on the PS2 sorted by exact depth. That affects near-coplanar signs and

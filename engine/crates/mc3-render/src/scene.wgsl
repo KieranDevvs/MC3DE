@@ -16,6 +16,7 @@ struct Camera {
     time: vec4<f32>,             // x = game clock in seconds (DAT_0070E524), y = the PS2 look's mips, z = the view drew
                                  // the environment map (in the map's own pass: z = backdrop scroll, w = intensity)
     view: vec4<f32>,             // x = the rider reflection scale's field-of-view factor (rider::fov_factor),
+                                 // y = 1 when the HUD arrow's full ambient lights the parked car (GU-182),
                                  // zw = the view's size in pixels (the AA1 edge draw, vs_aa1_edge)
     car_rig: array<vec4<f32>, 8>, // the car light rig: 0..2 directions, 3..5 colours, 6 ambient, 7.x = set
     car_dent: array<vec4<f32>, 64>, // 16 cars' 16 damage zone scales (VU mem 792..807 .w), four vec4 per car
@@ -977,6 +978,23 @@ fn garage_lightmap(base: vec4<f32>, light: vec4<f32>, keep: f32) -> vec4<f32> {
     return vec4<f32>(c / 255.0, base.a * keep);
 }
 
+// The garage libraries' parked car (`garage_car_*`, GU-182, city.md "The parked car"), VU program 0: the colour table's
+// entry, × the light factor for a `lighting dir` pass, and the reflection at 0.5 · (0.2 · clip.xy + n_c.xy) + 0.5
+// (0x124..0x18E). The colour of the mode's visible pass; mode 0's reflection is added by the GEQUAL entries.
+fn garage_car(mode: u32, t: vec4<f32>, r: vec4<f32>, v: vec4<f32>, light: f32) -> vec4<f32> {
+    if (mode == 1u) {
+        return vec4<f32>(gs_modulate(r.rgb, v.rgb * (255.0 / 128.0)), 1.0);
+    }
+    if (mode == 2u) {
+        return r;
+    }
+    let c = gs_modulate(t.rgb, v.rgb * light);
+    if (mode == 3u) {
+        return vec4<f32>(c, 1.0);
+    }
+    return vec4<f32>(c, clamp(t.a * v.a, 0.0, 1.0));
+}
+
 // The material's passes folded into one colour and the alpha its blend uses.
 fn shade_layers(in: VertexOut) -> vec4<f32> {
     if (material.kind == 3u) {
@@ -1041,6 +1059,27 @@ fn shade_layers(in: VertexOut) -> vec4<f32> {
     // The unlit programs' one texture (the city, the props, the unlit models): the GS's whole bytes (GU-184).
     if ((material.flags & 9u) == 1u && material.kind != 5u) {
         rgb = gs_modulate(base_sample.rgb, material.base_color.rgb * in.color.rgb);
+    }
+    if (material.kind == 7u) {
+        let mode = u32(material.tint.x);
+        let r = gs_sample(layer_tex, 0.5 * (0.2 * in.clip_xy + in.clip_n.xy) + 0.5, in.depth);
+        let light = select(1.0, max(in.uv1.x, camera.view.y), material.tint.y > 0.5);
+        let c = garage_car(mode, base_sample, r, in.color, light);
+        gs_set = true;
+        // The last As: the reflection's (decal), × the vertex alpha for `rubber` (modulate); `chrome` has basecolor
+        // alpha 0; `colored_glass` keeps the frame's below AREF 63 (`failalpha rgbonly`), `lit_textured` writes none.
+        gs_alpha = r.a;
+        if (mode == 0u) {
+            shiny_c1 = c.rgb;
+            shiny_term = r.rgb;
+            shiny_set = true;
+            return vec4<f32>(min(c.rgb + r.rgb, vec3<f32>(1.0)), c.a);
+        }
+        if (mode == 1u) { gs_alpha = 0.0; }
+        if (mode == 2u) { gs_keep = round(r.a * 128.0) < 63.0; }
+        if (mode == 3u) { gs_alpha = r.a * in.color.a; }
+        if (mode == 4u) { gs_keep = true; }
+        return c;
     }
     if (material.kind == 6u) {
         let light = vec4<f32>(gs_modulate(window_sample.rgb, in.color.rgb), window_sample.a);

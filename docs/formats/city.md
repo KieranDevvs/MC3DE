@@ -708,6 +708,44 @@ drawn in one pass by scene.wgsl `garage_lightmap`. Compared with PCSX2's softwar
 state, San Diego midnight, frame read from GS memory): walls, door and the floor clear of the car are within 5 to 9 %
 of the PS2 (before: the floor was the clear colour). See customisation.md "The garage against the software frame".
 
+### The parked car (GU-182, 2026-12-22)
+
+The garages of Atlanta, San Diego and Tokyo park a project car on the `garage_car_*` templates, and Tokyo's street
+libraries (`tokyo_*_props`, class 1 #14) hold a copy; Detroit has none. They are named (class 1) shaders, except
+`garage_car_chrome`, whose class is tag 0x7B2198 (one texture, in the +0x10 slot). The pass records chain by +0x24
+(first) then +0x1C, each with its texture slot at +0x08. The reflection's `__envmap__` is a 256 × 256 image in the
+library, not the car's live map. Traced from the display list of a San Diego midnight garage in PCSX2 (0x134CE0..0x135A00)
+and the templates:
+
+| Template | Passes as drawn (ALPHA / TEST / mem 42) | Port mode (`extras.mc3.tint[0]`) |
+|---|---|---|
+| `default_shiny` | base, `lighting dir` (0x44, GEQUAL 16 `rgbaonly`, 128); reflection, decal (0x58 = Cs · Ad + Cd, ALWAYS, no z write) | 0, lit |
+| `carpaint` | base, lit; texture %1, unlit (0x44, GEQUAL 16); reflection as above | 0 |
+| `chrome` | reflection, modulate (0x0A, ALWAYS, colour 255, alpha 0) | 1 |
+| `colored_glass` | base (0x44, alpha 0: depth only); reflection, decal (0x44, GEQUAL 63 `rgbonly`) | 2 |
+| `rubber` | base (0x0A, alpha 0); reflection (0x58): added by the 0 pass 1 left, so nothing | 3 |
+| `lit_textured` | base, lit (0x44, `colorwrite rgb`, AREF 0) | 4, lit |
+
+- **One draw each.** `carpaint`'s texture %1 has alpha 0x80 throughout and every parked car vertex has alpha 0 or 0x80, so
+  its pass 2 always replaces pass 1. Mode 0 goes through the premultiplied GEQUAL pair, which adds both passes by the
+  same alpha and clamps once. The frame alpha left is the reflection's (× the vertex alpha for `rubber`), 0 for `chrome`,
+  the frame's own for `lit_textured` and for `colored_glass` below 63.
+- **Microcode.** The passes name `builtin`, so they run VU program 0. Its texgen branch (0x124..0x18E) is (u, v) = 0.2 ·
+  clip.xy + n_c.xy through the texture matrix (scale and slide 0.5), colour the colour table's × mem 42. The texgen test
+  comes before the lighting one, so `chrome`'s `lighting dir` does nothing.
+- **The light.** Program 0's lit branch (0x2E2) is colour = min(Σ max(n · d, 0) · c + ambient, 1) × the table's colour,
+  with the normal bytes read raw (`itof0`, no 1/128). The prop draw uploads no rig, so mem 24..31 hold the last one of
+  the previous frame: the immediate mode's default (hud.md; ambient 63 / 255, white along (0.49999, −0.70711, 0.49999)),
+  not scaled for raw bytes and not turned into the prop's space. The sum saturates: 1 on a vertex that faces the
+  light, 63 / 255 on one that does not. It depends on nothing but the normal, so the exporter stores it in the second
+  UV set (`CityMaterials.ParkedCarLight`).
+- **In a race** the last rig is the HUD arrow's. The one-player tunes' ambient of 1 makes the factor 1 (VU1 memory of two
+  race saves); `camera.view.y` carries that for Tokyo's street copy. Inference: in 2 to 4 player races, whose arrow
+  ambient is 0.5, the port keeps the default light.
+- **Check.** Port against PCSX2's software renderer from the same camera (Buy Vehicles, San Diego midnight; only the
+  parked car's lower edge is clear of the HUD): bumper 1.06 / 1.05 / 1.17 of the PS2's mean RGB, wheels 0.91 / 0.95 /
+  1.12; the jack and creeper board beside it, 0.98 to 1.02. The Atlanta and Tokyo cars were not compared.
+
 The library's shared material table is at root +0x0C (`ModelLoader.LoadPropLibrary`; the city export appends it).
 
 The **lights are pre-built**: each lit instance points to its 0x24-byte light instances (fixed up by FUN_00390610 →

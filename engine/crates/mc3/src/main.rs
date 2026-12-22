@@ -3,7 +3,7 @@
 //! ```text
 //! Start:  mc3                                     the retail boot: movies, legal screen, title, save select
 //!         mc3 --no-intro                          straight to the main menu with the newest save
-//! Fly:    mc3 scene [--cam x,y,z,yaw,pitch]       scene: a .glb path or a name in the data folder (a developer
+//! Fly:    mc3 scene [--cam x,y,z,yaw,pitch[,fov]]       scene: a .glb path or a name in the data folder (a developer
 //!                                                 flag without a scene uses atlanta_midnight_clear)
 //! Drive:  mc3 [city] --car <vp_name|car.glb> [--collision <collision.glb>] [--chase <car>_chase1.camtrackcs]
 //! Settings: settings.json in the user config folder (settings.rs); options here override it.
@@ -790,7 +790,7 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
             }
             "--cam" => {
                 let v = floats(&value()?)?;
-                out.camera = Some(FlyCamera { position: Vec3::new(v[0], v[1], v[2]), yaw: v[3], pitch: v[4], fov: 60.0 });
+                out.camera = Some(FlyCamera { position: Vec3::new(v[0], v[1], v[2]), yaw: v[3], pitch: v[4], fov: v.get(5).copied().unwrap_or(60.0) });
             }
             "--collision" => out.collision = Some(value()?),
             "--car" => out.car = Some(value()?),
@@ -5352,7 +5352,7 @@ impl Game {
             }
             game.use_chase = true;
             if let Some((_, cam, live)) = garage {
-                game.fly = cam;
+                game.fly = args.camera.unwrap_or(cam);
                 game.garage_cam = Some(live);
                 game.use_chase = false;
                 // The garage is the front end (game state 4): no race HUD.
@@ -16786,7 +16786,8 @@ impl App {
         if g.cam.moving() {
             g.cam.update(clock);
         }
-        self.game.fly = FlyCamera::looking(g.cam.eye(), g.cam.target, g.cam.fov);
+        // `--cam`: a fixed developer view of the garage.
+        self.game.fly = self.args.camera.unwrap_or_else(|| FlyCamera::looking(g.cam.eye(), g.cam.target, g.cam.fov));
     }
 
     /// The garage's save point FUN_00332578 (MenuGarage's exits): with garage cars (DAT_006E08FC) the slot +0x731

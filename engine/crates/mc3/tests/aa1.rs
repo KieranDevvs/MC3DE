@@ -108,6 +108,35 @@ fn garage_lightmap_subtracts_and_keeps_pass_one_alpha() {
     assert_eq!([b[4], b[5], b[6], v[7]], [191.0, 128.0, 32.0, 0.25]);
 }
 
+/// GU-182: the parked car's modes (`garage_car`): the lit base with its alpha, the chrome's doubled reflection, the
+/// glass's own texel and the opaque rubber.
+#[test]
+fn garage_car_modes() {
+    let src = include_str!("../../mc3-render/src/scene.wgsl").replace("\r\n", "\n");
+    let part = |name: &str| {
+        let start = src.find(name).unwrap();
+        src[start..start + src[start..].find("\n}\n").unwrap() + 3].to_string()
+    };
+    let code = part("fn gs_modulate(") + &part("fn garage_car(") + r#"
+@group(0) @binding(0) var<storage,read_write> data: array<vec4f>;
+@compute @workgroup_size(1) fn main() {
+    let t = vec4f(vec3f(200) / 255.0, 0.5);
+    let r = vec4f(vec3f(100) / 255.0, 0.25);
+    let v = vec4f(vec3f(0.5), 0.5);
+    data[0] = garage_car(0u, t, r, v, 0.5);
+    data[1] = garage_car(1u, t, r, v, 0.5);
+    data[2] = garage_car(2u, t, r, v, 0.5);
+    data[3] = garage_car(3u, t, r, v, 1.0);
+}"#;
+    let Some(bytes) = compute_samples(code) else {
+        return;
+    };
+    let v: Vec<_> = bytes[..64].chunks_exact(4).map(|x| f32::from_le_bytes(x.try_into().unwrap())).collect();
+    let got: Vec<_> = v.chunks_exact(4).map(|c| ((c[0] * 255.0 + 0.5).floor(), c[3])).collect();
+    // 200 * 32 >> 7 = 50; 100 * 127 >> 7 = 99; the texel; 200 * 64 >> 7 = 100.
+    assert_eq!(got, [(50.0, 0.25), (99.0, 1.0), (100.0, 0.25), (100.0, 1.0)]);
+}
+
 /// GU-184: the GS's MODULATE, (T * C) >> 7 of whole bytes clamped at 255.
 #[test]
 fn modulate_drops_the_fractions_as_the_gs() {

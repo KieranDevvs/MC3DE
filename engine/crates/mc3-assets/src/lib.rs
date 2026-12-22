@@ -77,6 +77,11 @@ pub enum Layer {
     Window { texture: usize, tint: [f32; 4] },
     /// Garage UV1 subtractive light map, with base alpha retained on the floor.
     GarageLightmap { texture: usize, floor: bool },
+    /// The garage libraries' parked car (`garage_car_*`, GU-182, city.md "The parked car"): `texture` drawn through
+    /// `texgen reflect`; `mode` 0 base + reflection by the base's alpha, 1 the reflection × 2 (chrome), 2 the
+    /// reflection by its own alpha (glass), 3 the base opaque (rubber), 4 the base by its alpha, frame alpha kept.
+    /// `lit`: the base takes the vertex's light factor (`uv1[0]`).
+    GarageCar { texture: usize, mode: u8, lit: bool },
     /// `city_road`: base * (1 - layer(uv0 * scale).a) (alpha-only detail grain).
     Detail { texture: usize, scale: [f32; 2] },
     /// `water.shadert`: the base texture twice with scrolling UVs, blended over the scene (scene.wgsl `water`).
@@ -700,6 +705,7 @@ impl Scene {
                     Layer::Window { texture, tint } => Layer::Window { texture: map(&mut textures, texture), tint },
                     Layer::Detail { texture, scale } => Layer::Detail { texture: map(&mut textures, texture), scale },
                     Layer::GarageLightmap { texture, floor } => Layer::GarageLightmap { texture: map(&mut textures, texture), floor },
+                    Layer::GarageCar { texture, mode, lit } => Layer::GarageCar { texture: map(&mut textures, texture), mode, lit },
                     Layer::Specular { texture, tint } => Layer::Specular { texture: map(&mut textures, texture), tint },
                     Layer::CarPaint { paint, vinyl, params } => Layer::CarPaint { paint: paint.map(|t| map(&mut textures, t)), vinyl: vinyl.map(|t| map(&mut textures, t)), params },
                     Layer::Rig { scale, morph, texgen, tinted, opaque, extra: RigPasses::Caliper { dot } } => Layer::Rig { scale, morph, texgen, tinted, opaque, extra: RigPasses::Caliper { dot: map(&mut textures, dot) } },
@@ -722,6 +728,7 @@ impl Scene {
                 Layer::Window { texture, tint } => Layer::Window { texture: texture + t, tint },
                 Layer::Detail { texture, scale } => Layer::Detail { texture: texture + t, scale },
                 Layer::GarageLightmap { texture, floor } => Layer::GarageLightmap { texture: texture + t, floor },
+                Layer::GarageCar { texture, mode, lit } => Layer::GarageCar { texture: texture + t, mode, lit },
                 Layer::Specular { texture, tint } => Layer::Specular { texture: texture + t, tint },
                 Layer::CarPaint { paint, vinyl, params } => Layer::CarPaint { paint: paint.map(|i| i + t), vinyl: vinyl.map(|i| i + t), params },
                 Layer::Rig { scale, morph, texgen, tinted, opaque, extra: RigPasses::Caliper { dot } } => Layer::Rig { scale, morph, texgen, tinted, opaque, extra: RigPasses::Caliper { dot: dot + t } },
@@ -1436,6 +1443,10 @@ fn material(m: gltf::Material) -> Result<Material> {
                 Some("garageLightmap") => Layer::GarageLightmap {
                     texture, floor: floats("tint").get(3).copied().context("garage lightmap alpha")? != 0.0,
                 },
+                Some("garageCar") => {
+                    let t = floats("tint");
+                    Layer::GarageCar { texture, mode: *t.first().context("garage car mode")? as u8, lit: t.get(1).is_some_and(|l| *l != 0.0) }
+                }
                 Some("detail") => {
                     let s = floats("layerScale");
                     Layer::Detail { texture, scale: [s[0], s[1]] }

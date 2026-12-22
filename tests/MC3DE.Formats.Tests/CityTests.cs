@@ -124,6 +124,35 @@ public class CityTests
         Assert.All(city.Tints.Keys.Where(k => k.Contains("@t")), k => Assert.True(k.Contains("@tint") || city.MaterialStates.ContainsKey(k), k));
     }
 
+    /// <summary>GU-182: the garages' parked car keeps its reflections, and its lit passes the raw-byte light factor.</summary>
+    [GameFact]
+    public void Garage_cars_carry_their_reflections_and_light()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        var garage = new ModelLoader(assets).LoadPropLibrary("resources/prop/sd_midnight_clear_garage_props.pck");
+        var cars = garage.Layers.Where(l => l.Value.Kind == CityShaderKind.GarageCar).ToList();
+        // default_shiny, chrome, carpaint, lit_textured, rubber, colored_glass: (mode, lit).
+        Assert.Equal([(0f, 0f), (0f, 1f), (1f, 0f), (2f, 0f), (3f, 0f), (4f, 1f)], cars.Select(c => (c.Value.Tint.X, c.Value.Tint.Y)).Order());
+        // carpaint shows its second texture, whose alpha is 0x80 throughout, so pass 1 never shows.
+        var paint = cars.Single(c => c.Value.Tint is { X: 0, Y: 0 }).Key;
+        var part = garage.Parts.First(p => p.MaterialTextures.Contains(paint));
+        var light = part.Mesh.Materials.SelectMany((m, k) => part.MaterialTextures[k] is { } t && garage.Layers.ContainsKey(t) ? m.Triangles : []).Select(i => part.Mesh.Vertices[i].Uv2.X).ToList();
+        Assert.All(light, s => Assert.InRange(s, 63 / 255f, 1f));
+        Assert.True(light.Count(s => s is 1f or 63 / 255f) > light.Count * 9 / 10);
+        // Tokyo's street library parks one too; the city model keeps its layers.
+        var tokyo = new ModelLoader(assets).Load("resources/city/tokyo_midnight_clear.pck:city");
+        Assert.Contains(tokyo.Layers, l => l.Key.Contains("_props.pck#") && l.Value.Kind == CityShaderKind.GarageCar);
+    }
+
+    /// <summary>GU-182: VU program 0's lit branch reads the normal bytes unscaled, so the default light saturates.</summary>
+    [Fact]
+    public void Parked_car_light_saturates()
+    {
+        Assert.Equal(63 / 255f, CityMaterials.ParkedCarLight(new(0, -1, 0)));
+        Assert.Equal(1f, CityMaterials.ParkedCarLight(new(0, 1, 0)));
+        Assert.Equal(1f, CityMaterials.ParkedCarLight(new(0, 0.0101f, 0)), 0.2f);
+    }
+
     /// <summary>Light cards (class 0x13) take their template's basecolor from the compiled state stream at +0x08.</summary>
     [GameFact]
     public void Light_cards_carry_their_basecolor_tint()

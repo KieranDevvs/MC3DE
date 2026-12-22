@@ -17,7 +17,7 @@ namespace MC3DE.Formats.Models;
 /// fallback); they differ in 250..520 of Atlanta's 1,329 entries. Root +0x10 is a 19th table, the sky hat's
 /// (FUN_0025C1E8), appended here as <see cref="SkyTable"/>. See <see cref="Shader(int, int)"/> for the per-tag layouts.
 /// </summary>
-public enum CityShaderKind { Simple, Window, Detail, Card, Water, Specular, GarageLightmap }
+public enum CityShaderKind { Simple, Window, Detail, Card, Water, Specular, GarageLightmap, GarageCar }
 
 /// <summary>A parsed city shader: base texture, optional layer texture, layer tint (0..1) and layer UV scale.</summary>
 public sealed record CityShader(CityShaderKind Kind, int BaseTexture, int LayerTexture, Vector4 Tint, Vector2 LayerScale)
@@ -105,6 +105,8 @@ public sealed class CityMaterials
     public const uint CardTag = 0x007B2258;
     /// <summary>Named shaders (class 1: water.shader, road_reflector.shader, sign arrows): texture in the +0x10 slot.</summary>
     public const uint NamedTag = 0x007A1F58;
+    /// <summary>`garage_car_chrome`'s class: a named shader whose one texture draws through its texgen (GU-182).</summary>
+    public const uint ChromeTag = 0x007B2198;
 
     /// <summary>
     /// The material's shader, parsed by type tag from the first table that has an entry for it. Shader objects are
@@ -141,7 +143,7 @@ public sealed class CityMaterials
         int baseTex = Tex(o + 8);
         // Card (0x7B2258) and named (0x7A1F58: water, road reflector, sign arrows) shaders keep the texture in the
         // +0x10 slot record (+0).
-        if ((tag == CardTag || tag == NamedTag) && baseTex < 0 && Valid(U32(o + 0x10))) baseTex = Tex(Reb(U32(o + 0x10)));
+        if ((tag is CardTag or NamedTag or ChromeTag) && baseTex < 0 && Valid(U32(o + 0x10))) baseTex = Tex(Reb(U32(o + 0x10)));
         if (baseTex == -1) return null;
         return tag switch
         {
@@ -154,6 +156,7 @@ public sealed class CityMaterials
             NamedTag when TemplateName(o) is "garage_lightmap_subtract.shadert" or "garage_lightmap_subtract_reflectingground.shadert" =>
                 new CityShader(CityShaderKind.GarageLightmap, baseTex, SecondPassTexture(o),
                     new Vector4(1, 1, 1, TemplateName(o) == "garage_lightmap_subtract.shadert" ? 0 : 1), Vector2.One),
+            NamedTag or ChromeTag when TemplateName(o) is { } car && car.StartsWith("garage_car_", StringComparison.Ordinal) => GarageCar(o, car, baseTex),
             NamedTag when TemplateName(o) == "water.shadert" => new CityShader(CityShaderKind.Water, baseTex, -1, Vector4.One, Vector2.One),
             // city_specular (city.md "Specular"): pass 1 the base at basecolor 127, pass 2 the SpecularMap from the
             // next pass record (+0x24 → texture slot +0x08) with `texgen reflect`, added at basecolor alpha
@@ -221,10 +224,49 @@ public sealed class CityMaterials
     private int SecondPassTexture(int o)
     {
         uint next = U32(o + 0x24);
-        if (!Valid(next)) return -1;
-        uint slot = U32(Reb(next) + 8);
+        return Valid(next) ? PassTexture(Reb(next)) : -1;
+    }
+
+    private int PassTexture(int record)
+    {
+        uint slot = U32(record + 8);
         return Valid(slot) ? Tex(Reb(slot)) : -1;
     }
+
+    /// <summary>
+    /// The garage libraries' parked car (GU-182, city.md "The parked car"): the base texture, the reflection drawn
+    /// through `texgen reflect`, and Tint = (mode, lit, 0, 1). Modes: 0 base plus reflection by the base's alpha
+    /// (`default_shiny`; `carpaint`, whose second pass overwrites the first with an opaque texture, unlit), 1 the
+    /// reflection alone × 2 (`chrome`), 2 the reflection by its own alpha (`colored_glass`, whose first pass has
+    /// basecolor alpha 0), 3 the base opaque (`rubber`, whose reflection is added by a frame alpha of 0), 4 the base by
+    /// its alpha (`lit_textured`).
+    /// </summary>
+    private CityShader GarageCar(int o, string template, int baseTex)
+    {
+        int second = SecondPassTexture(o);
+        CityShader Mode(int mode, bool lit, int texture, int layer) => layer == -1
+            ? new CityShader(CityShaderKind.Simple, baseTex, -1, Vector4.One, Vector2.One)
+            : new CityShader(CityShaderKind.GarageCar, texture, layer, new Vector4(mode, lit ? 1 : 0, 0, 1), Vector2.One);
+        switch (template)
+        {
+            case "garage_car_default_shiny.shadert": return Mode(0, true, baseTex, second);
+            case "garage_car_carpaint.shadert" when second != -1:
+                // The pass records chain by +0x1C.
+                uint third = U32(Reb(U32(o + 0x24)) + 0x1C);
+                return Mode(0, false, second, Valid(third) ? PassTexture(Reb(third)) : -1);
+            case "garage_car_chrome.shadert": return Mode(1, false, baseTex, baseTex);
+            case "garage_car_colored_glass.shadert": return Mode(2, false, baseTex, second);
+            case "garage_car_rubber.shadert": return Mode(3, false, baseTex, second);
+            case "garage_car_lit_textured.shadert": return Mode(4, true, baseTex, baseTex);
+            default: return Mode(0, false, baseTex, -1);
+        }
+    }
+
+    /// <summary>The light factor of the parked car's lit passes: VU program 0's lit branch (0x2E2) with the rig the last
+    /// HUD draw left, the immediate-mode default (ambient 0x3F, one white light along (0.49999, −0.70711, 0.49999),
+    /// neither turned into the prop's space nor scaled for the raw ±127 normal bytes the program reads).</summary>
+    public static float ParkedCarLight(Vector3 normal) =>
+        Math.Min(63 / 255f + Math.Max(Vector3.Dot(normal * 127, new Vector3(-0.49999f, 0.70711f, -0.49999f)), 0), 1);
 
     /// <summary>A named (class 1) shader's template file name (a string pointer at +0x28), or null.</summary>
     public string? NamedTemplate(int materialId, int table = -1)
