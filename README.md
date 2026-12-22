@@ -45,8 +45,8 @@ that `play` alone starts the game (the retail boot), with engine options after `
 `--serve 8080` also opens it to this computer at `http://localhost:8080`. The page holds nothing of the game: it asks for
 your `.iso`, which is read where it is and never leaves the computer. The Windows app stays the main version. The page
 needs WebGPU (Chrome or Edge), about 1 GB of browser storage, and the `.iso` again on each visit (Chrome and Edge can
-remember which file it was). The movies play straight from the `.iso`. To put it on a server, serve the folder over https, with `.wasm`
-as `application/wasm`.
+remember which file it was). The movies play straight from the `.iso`. `.github/workflows/pages.yml`
+puts it on GitHub Pages; any other server must serve it over https, with `.wasm` as `application/wasm`.
 
 A rerun of setup keeps files already extracted. To only extract: `python tools/iso/ps2iso.py extract "<your image>.iso" game`.
 

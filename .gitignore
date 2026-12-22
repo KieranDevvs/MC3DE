@@ -17,8 +17,9 @@
 *.gpr
 *.rep/
 
-# Local scratch
+# Local scratch and working notes
 /scratch/
+/AGENTS.md
 
 # .NET / IDE
 bin/

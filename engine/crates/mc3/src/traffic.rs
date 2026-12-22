@@ -3744,7 +3744,7 @@ mod tests {
     fn a_scripted_car_has_a_body_and_comes_back_from_physical() {
         use mc3_assets::race::MotionPath;
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out");
-        let Ok(Some(mut t)) = CityTraffic::load_with(&root.join("assets"), &root.join("engine"), "atlanta", "midnight", Lcg::new(1)) else { panic!("no atlanta traffic") };
+        let Ok(Some(mut t)) = CityTraffic::load_with(&root.join("assets"), &root.join("engine"), "atlanta", "midnight", Lcg::new(1)) else { return };
         // A private seed (as split_screen_traffic_lives_around_every_view).
         let Some(pool) = t.models.iter().position(|m| m.physics.is_some()) else { panic!("no physical pool") };
         let z = Vec3::new(0.0, 0.0, -1.0);
@@ -4015,7 +4015,7 @@ va_odessey_sh	5	1").unwrap();
     #[test]
     fn parts_come_with_a_strike_or_a_knock_and_fall_off_past_3000() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out");
-        let Ok(Some(mut t)) = CityTraffic::load_with(&root.join("assets"), &root.join("engine"), "atlanta", "midnight", Lcg::new(1)) else { panic!("no atlanta traffic") };
+        let Ok(Some(mut t)) = CityTraffic::load_with(&root.join("assets"), &root.join("engine"), "atlanta", "midnight", Lcg::new(1)) else { return };
         let local = crate::traffic_parts::chunk_matrix(Vec3::new(0.0, 1.0, -2.0), Vec3::ZERO);
         t.models[0].chunks = vec![(local, 1), (Mat4::IDENTITY, 0)];
         for i in [0, 1] {
@@ -4059,7 +4059,7 @@ va_odessey_sh	5	1").unwrap();
     fn a_forced_signal_holds_its_group_green() {
         use mc3_assets::roadgraph::signal_state::{GREEN, RED};
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out");
-        let Ok(Some(mut t)) = CityTraffic::load_with(&root.join("assets"), &root.join("engine"), "atlanta", "midnight", Lcg::new(1)) else { panic!("no atlanta traffic") };
+        let Ok(Some(mut t)) = CityTraffic::load_with(&root.join("assets"), &root.join("engine"), "atlanta", "midnight", Lcg::new(1)) else { return };
         // A private seed (as split_screen_traffic_lives_around_every_view).
         // A group controller (2..4 signals) forced to its third signal (position 2 → mode 2) and held (time −1).
         let k = t.graph.controllers.iter().position(|c| c.signals.len() == 4).expect("a 4-signal controller");

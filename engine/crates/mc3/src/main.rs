@@ -624,10 +624,19 @@ const FRONT_END_FLAGS: &[&str] = &[
     "--language", "--music-channel", "--rear-mirror", "--overlay", "--profile", "--no-intro", "--intro",
 ];
 
+/// Whether the exported game data the options are checked against is there; without it their tests skip.
+#[cfg(test)]
+fn exported_data() -> bool {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/engine").is_dir()
+}
+
 /// FUN_001A6798's test: a Restart keeps the session; another race, car or weather, the garage, the editor or the front end
 /// do not, while laps and opponents are not compared.
 #[test]
 fn a_restart_keeps_the_session() {
+    if !exported_data() {
+        return;
+    }
     let mut a = parse_args_from(["sd_dawn_clear", "--race", "r", "--car", "vp_350z_04"].map(String::from).into_iter()).unwrap();
     let key = session_key(&a);
     assert!(key.is_some());
@@ -654,6 +663,9 @@ fn a_restart_keeps_the_session() {
 
 #[test]
 fn hidden_control_is_silent_and_opt_in() {
+    if !exported_data() {
+        return;
+    }
     let test = parse_args_from(["--hidden", "--control", "17567"].map(String::from).into_iter()).unwrap();
     assert!(test.hidden && test.mute);
     assert_eq!(test.control, Some(17567));

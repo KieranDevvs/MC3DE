@@ -45,13 +45,15 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 def build(stage: Path):
     shutil.rmtree(stage, ignore_errors=True)
     stage.mkdir(parents=True)
-    run("cargo", "build", "--release", "-p", "mc3", "--target", WASM, cwd=ROOT / "engine")
+    run("cargo", "build", "--release", "--locked", "-p", "mc3", "--target", WASM, cwd=ROOT / "engine")
     target = ROOT / "engine/target"
     run("cargo", "run", "--release", "--manifest-path", ROOT / "web/glue/Cargo.toml", "--target-dir", target / "web-glue", "--",
         target / WASM / "release/mc3.wasm", stage / "engine")
     published = target / "web-tool"
     shutil.rmtree(published, ignore_errors=True)
-    run("dotnet", "publish", "src/MC3DE.Web/MC3DE.Web.csproj", "-c", "Release", "-o", published)
+    run("dotnet", "publish", "src/MC3DE.Web/MC3DE.Web.csproj", "-c", "Release", "-o", published,
+        # Else each commit would change the tool, and with it make every player's browser set up again.
+        "-p:IncludeSourceRevisionInInformationalVersion=false")
     shutil.copytree(published / "wwwroot/_framework", stage / "tool/_framework")
     for f in PAGE:
         shutil.copy2(ROOT / "web" / f, stage)

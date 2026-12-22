@@ -130,7 +130,7 @@ public class ModelTests(ITestOutputHelper output)
         Assert.Empty(ModelLoader.SignatureRuns(0, _ => ""));
     }
 
-    [Fact]
+    [GameFact]
     public void Traffic_pre_body_window_is_the_first_brake_block()
     {
         // GU-125: only `ambient_emissive_brakelight` is drawn before a shell's first `ambient_body` / `emissive_headlight`
