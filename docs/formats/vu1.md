@@ -344,6 +344,10 @@ no-map fallbacks (the rims' pass-1 texture, the trains' left-out pass 2) are rea
   1. A sprite over the whole target (FUN_002AE670) with the `none` texture DAT_0070E5FC (alpha 0x80), colour mask
      8, z test always, no z write, colour alpha ((int)(+0xB8 · 255) & 0xFF) + 1 >> 1: the alpha becomes the
      intensity +0xB8 (0.374 in the garage or at midnight, DAT_00619B10 +4 = 1; else 0.15): 48 or 19 of 0x80.
+     Its TEST is 0x34003 (read 2026-12-21 from the garage save's draw list, EE 0x12E9A0..0x12F3E0, FRAME
+     0xFFFFFF000401DE): ATE 1 ALWAYS, **DATE 1 with DATM 0**, ZTST ALWAYS. So it writes only where the target's alpha is
+     below 0x80, and pixels an object left at As = 0x80 (the garage's light tubes, 381 pixels) keep it: they reflect at
+     full strength in the paint.
   2. The sky hat's **second mesh** (FUN_0025C1E8(city, +0x80, (1, 1, 1, 1), 0, 0): param_5 = 0 picks object +0x38,
      param_4 = 0 not mirrored) at the camera, fog off, z test GEQUAL without z write, blend set 5 (overwrite) with
      ABE 1, colour mask 0xF: it writes its colour and its alpha As (texel × vertex alpha) where it covers.
@@ -409,7 +413,22 @@ no-map fallbacks (the rims' pass-1 texture, the trains' left-out pass 2) are rea
 Ported (`mc3_render::envmap`, `Renderer::draw_env_map`): per view, before the scene, clear to (0, 0, 0, intensity)
 (steps 1 and the clear: nothing else writes before the alpha sprite in the port), the reflection sky (`Pass::SkyReflect`,
 the exporter's `CityPass.SkyReflect`), the backdrop, the glows (one local player); carpaint's pass 3 and the cloak's
-env pass sample it.
+env pass sample it. The objects' shaders write the alpha the sprite leaves (`env_kept`: 1 where As is 0x80, else the
+intensity).
+
+**Compared with PCSX2 (2026-12-21, GU-126 / GU-184).** The San Diego midnight garage: the map in the software renderer's
+GS memory (TBP 0x3BC0) against the port's (control `envmap`), same car and camera. The scenery, the glows and the pixels
+at alpha 0x80 are in the same places. The mean absolute difference was 8.5 levels, then 4.2 after two corrections:
+
+- The GS samples a primitive at whole pixel coordinates, the GPU at pixel centres, so the port's map sat half a pixel off
+  in both axes. `envmap::gs_pixel` moves the map's two cameras by half a pixel, and the backdrop reads its texel edges.
+- The GS's MODULATE works in whole bytes: the bilinear texel and the vertex colour each lose their fraction, then
+  (T · C) >> 7. The float form reads about two levels brighter. scene.wgsl `gs_modulate` does this for every unlit
+  single-texture draw (city, props, garage light maps, the backdrop), in the main view too.
+
+Mean RGB is now (84, 83, 78) against (82, 81, 76). Flat areas are about 1 level bright (0.993 × the objects, 0.986 × the
+backdrop, −0.5). The rest is at edges and around the glows. Only this map was compared: no save gives a race's map
+with the port's car and camera in the same place.
 
 ## `specular2_dc` (program 10): `car_window`'s passes (traced 2026-12-13, R-11)
 

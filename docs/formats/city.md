@@ -421,6 +421,14 @@ Some road decals have colour in alpha-0 texels: drawn in the opaque/decal passes
   (Tokyo: 26 blend-slot parts, 2 opaque) sets only cull none, which every slot already has (the defaults' cull 0), so it
   draws as the slot; no sky mesh has a template material in any of the four cities. The template materials draw among
   their slot's meshes in mesh order (the renderer draws a slot's passes as one group, per model in primitive order).
+  **Props (GU-183, 2026-12-21).** A prop material bound to template 5, 6 or 7 does the same to the prop begin's states
+  (FUN_002B3B30): normal blend, GREATER AREF 22, its own `basecolor` (the tint, alpha 0x80), so no distance fade, and
+  6 `colorwrite rgb`. Counted over the dawn and midnight clear libraries of the four cities: about 4,950 uses of 5, 404
+  of 7 and 4 of 6 in pass 0x20, 172 of 6 in pass 0x40; the garage libraries have 8 of 5, 8 of 6 and 2 of 5 on a
+  `reflect` mesh. They are the lit signs and tubes, and with As written they feed the frame-buffer glow. Until then the
+  port drew them as plain props: untinted, frame alpha 0. Exported as `extras.mc3.states` plus the tint
+  (`ModelLoader.PropTemplate`), drawn by `Pass::PropTemplate` / `PropTemplateAlpha` in the props' own steps
+  (`prop_template_pass`). Template 8 only sets cull none, which props have already.
   Counts per slot: the exporter's "class-2 template materials by slot" warning (Tokyo dawn clear since the slot
   correction of 2026-12-14: 5,028 hdr_object parts in the decal slots +0x14 / +0x20, 1 in the additive slot +0x1C).
 - `tune/<city>_<time>_<weather>.gma` (36 + 4 `_garage`, 768 bytes): three 256-byte ramps (R, G, B; e.g. sd dusk

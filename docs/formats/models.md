@@ -266,7 +266,13 @@ before its draw and FUN_002AD160(1, 0, 0, 0) after it.
   half-planes, the four-pixel cap enclosed 821 of 1,486 nonzero samples. The intersection
   encloses all 1,486. This checks raster bounds before hardware rounding, not final colour.
 - Remaining differences and verification:
-  - Direct rim-specific comparison still requires a frame drawing `more_chrome_wheel_hi_lod_aa`.
+  - The rim class's draw, seen in the running game (2026-12-22): no save shows a car with the `_aa` template (`vp_corvette_68`,
+    `vp_delegance_03` and six rims have it), so the garage save's Scion was drawn through it. Its rims use class
+    0x19; the data word 0x62EB48 (vtable 0x62EB20 +0x28) was changed over PINE from FUN_003BDC50 to FUN_003BDFF0, 2.4 s
+    before a software-renderer save, when the turning view shows two wheels. The draw list then holds 12 more PRMODE
+    writes with AA1 than the unpatched save, all in the wheels' draws, and the rims draw with PRMODE 0xB8, TEST 0x51103
+    (ALWAYS), ALPHA 0x44 and FBMSK 0xFF000000: the Jetta trim's PRMODE and colour mask, so the same rasteriser path as
+    the comparison above. The rim's edge pixels were not compared one by one.
   - The other corners' positions are not morphed (only carpaint morphs).
 
 ### Car draw sweeps (traced 2026-12-13, R-08)
@@ -361,7 +367,11 @@ the same list. The existing first-car brake mask uses the same stamps.
 Pass 8 now draws actors at slot 8 (peds.md) and papers at slot 11 (FUN_001CE108). After the scene loop
 the remaining pre-glow layers including tyre tracks and windows draw before the markers and icons
 (0x511BCC before 0x511BF4). The Shield and Ice already use the post-pickup effect list at 0x511DC0.
-The ordering of different pedestrian types within slot 8 still follows upload order in the port.
+Within slot 8 the game walks its types newest first: FUN_0024AFE0 pushes an instance at the head of its type's list
+(+0x18), and FUN_0024B108 pushes the type at the head of the renderer's list (+8) when its first instance arrives. The
+port keeps upload order, which gives the same picture (2026-12-22): `ped.shadert` is `ps2blend 0 0 As Cs 0`,
+`alphafunc always`, `basecolor` alpha 0, under the scene's GEQUAL with z write, so every pedestrian writes its own
+colour and alpha 0 and the nearest wins in any order. Only two pedestrians on the same 16-bit Z at one pixel could differ.
 
 ## Tools
 

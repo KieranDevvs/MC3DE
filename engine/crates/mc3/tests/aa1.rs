@@ -83,7 +83,8 @@ fn sharp_miters_keep_both_edges_one_pixel_out() {
     }
 }
 
-/// GU-167: `garage_lightmap_subtract`'s second pass, (Cd - Cs) * As with the frame clamp, and the alpha pass 1 left.
+/// GU-167 / GU-184: `garage_lightmap_subtract`'s second pass, (Cd - Cs) * As >> 7 in whole bytes with the frame clamp,
+/// and the alpha pass 1 left.
 #[test]
 fn garage_lightmap_subtracts_and_keeps_pass_one_alpha() {
     let src = include_str!("../../mc3-render/src/scene.wgsl").replace("\r\n", "\n");
@@ -93,14 +94,46 @@ fn garage_lightmap_subtracts_and_keeps_pass_one_alpha() {
         + r#"
 @group(0) @binding(0) var<storage,read_write> data: array<vec4f>;
 @compute @workgroup_size(1) fn main() {
-    data[0] = garage_lightmap(vec4f(0.75,0.5,0.125,0.25), vec4f(0.25,0.25,0.25,0.5), 0.0);
-    data[1] = garage_lightmap(vec4f(0.75,0.5,0.125,0.25), vec4f(0,0,0,1), 1.0);
+    let base = vec4f(vec3f(191, 128, 32) / 255.0, 0.25);
+    data[0] = garage_lightmap(base, vec4f(vec3f(64) / 255.0, 0.5), 0.0);
+    data[1] = garage_lightmap(base, vec4f(0,0,0,1), 1.0);
 }"#;
     let Some(bytes) = compute_samples(code) else {
         return;
     };
     let v: Vec<_> = bytes[..32].chunks_exact(4).map(|x| f32::from_le_bytes(x.try_into().unwrap())).collect();
-    assert_eq!(v, [0.25, 0.125, 0.0, 0.0, 0.75, 0.5, 0.125, 0.25]);
+    let b: Vec<_> = v.iter().map(|x| (x * 255.0 + 0.5).floor()).collect();
+    // (191 - 64) * 64 >> 7 = 63 (63.5 floored), (128 - 64) >> 1 = 32, 32 - 64 clamped.
+    assert_eq!([b[0], b[1], b[2], v[3]], [63.0, 32.0, 0.0, 0.0]);
+    assert_eq!([b[4], b[5], b[6], v[7]], [191.0, 128.0, 32.0, 0.25]);
+}
+
+/// GU-184: the GS's MODULATE, (T * C) >> 7 of whole bytes clamped at 255.
+#[test]
+fn modulate_drops_the_fractions_as_the_gs() {
+    let src = include_str!("../../mc3-render/src/scene.wgsl").replace("\r\n", "\n");
+    let start = src.find("fn gs_modulate(").unwrap();
+    let end = start + src[start..].find("\n}\n").unwrap() + 3;
+    let code = src[start..end].to_string()
+        + r#"
+@group(0) @binding(0) var<storage,read_write> data: array<vec4f>;
+@compute @workgroup_size(1) fn main() {
+    // Every whole byte under 0x80 keeps itself: data[0].x counts the ones that do not.
+    var bad = 0.0;
+    for (var i = 0; i < 256; i++) {
+        if (abs(gs_modulate(vec3f(f32(i) / 255.0), vec3f(1)).x * 255.0 - f32(i)) > 0.01) { bad += 1.0; }
+    }
+    data[0] = vec4f(bad, 0, 0, 0);
+    // A bilinear 100.9 is 100; a colour of 63.9 is 63; 200 * 0xFF >> 7 clamps.
+    data[1] = vec4f(gs_modulate(vec3f(100.9, 101, 200) / 255.0, vec3f(1, 63.9 / 128.0, 255.0 / 128.0)) * 255.0, 0);
+}"#;
+    let Some(bytes) = compute_samples(code) else {
+        return;
+    };
+    let v: Vec<_> = bytes[..32].chunks_exact(4).map(|x| f32::from_le_bytes(x.try_into().unwrap())).collect();
+    assert_eq!(v[0], 0.0);
+    // 101 * 63 >> 7 = 49.
+    assert_eq!([v[4].round(), v[5].round(), v[6].round()], [100.0, 49.0, 255.0]);
 }
 
 #[test]

@@ -553,6 +553,44 @@ fn fs_decal(in: VertexOut) -> @location(0) vec4<f32> {
     return fogged(in, vec4<f32>(shade(in).rgb, 0.0));
 }
 
+// The environment map's city and garage objects (FUN_00563C58), with the alpha the intensity sprite after them leaves:
+// it writes camera.time.w where the frame's alpha is below 0x80 (DATE 1, DATM 0) and skips the rest (GU-126).
+fn env_kept(a: f32) -> f32 {
+    return select(camera.time.w, 1.0, a >= 127.5 / 128.0);
+}
+
+// The slot's base colour 0x00FFFFFF: As = 0.
+@fragment
+fn fs_env_source(in: VertexOut) -> @location(0) vec4<f32> {
+    return vec4<f32>(shade(in).rgb, env_kept(0.0));
+}
+
+@fragment
+fn fs_env_opaque(in: VertexOut) -> @location(0) vec4<f32> {
+    let c = shade(in);
+    return vec4<f32>(c.rgb, env_kept(frame_alpha(in, gs_alpha)));
+}
+
+// The class-2 templates: failing texels keep everything. Unblended the colour and the alpha are one draw, blended
+// `fs_template_pass`'s colour is followed by this one with the alpha mask.
+@fragment
+fn fs_env_template(in: VertexOut) -> @location(0) vec4<f32> {
+    let c = shade(in);
+    if (c.a <= TEMPLATE_ALPHA_REF) {
+        discard;
+    }
+    return vec4<f32>(c.rgb, env_kept(c.a));
+}
+
+@fragment
+fn fs_env_cutout(in: VertexOut) -> @location(0) vec4<f32> {
+    let c = shade(in);
+    if (c.a >= CUTOUT_ALPHA_REF) {
+        discard;
+    }
+    return vec4<f32>(c.rgb, env_kept(c.a));
+}
+
 @fragment
 fn fs_base_color(in: VertexOut) -> @location(0) vec4<f32> {
     // `ambient_body` and the props of pass 0x20 (As from `vs_prop_default`): alpha test always, ps2blend Cd Cs 0 As 0 = (Cd − Cs)·As + Cs (pipeline `inverse`), As = the
@@ -867,6 +905,15 @@ fn gs_sample(t: texture_2d<f32>, uv: vec2<f32>, depth: f32) -> vec4<f32> {
     return select(textureSample(t, tex_sampler, uv), textureSampleLevel(t, tex_sampler, uv, level), camera.time.y > 0.5);
 }
 
+// The GS's MODULATE of a texel (0..1, 1 = 255) by a vertex colour (1 = 0x80) in whole bytes: the bilinear texel and the
+// VU's ftoi0 colour each lose their fraction, then (T · C) >> 7, clamped at 255 (GU-184). The 1e-3 keeps an exact
+// byte that the float form puts a hair below itself.
+fn gs_modulate(t: vec3<f32>, c: vec3<f32>) -> vec3<f32> {
+    let tb = floor(t * 255.0 + 1e-3);
+    let cb = min(floor(c * 128.0 + 1e-3), vec3<f32>(255.0));
+    return min(floor(tb * cb / 128.0), vec3<f32>(255.0)) / 255.0;
+}
+
 fn water_alpha(texel: f32, vertex: f32, scale: f32) -> f32 {
     // NOTEQUAL 0 is tested independently by each pass, before either RGB blend.
     return clamp(floor(texel * vertex * scale + 1e-3) / 128.0, 0.0, 1.0);
@@ -924,7 +971,10 @@ fn shade(in: VertexOut) -> vec4<f32> {
 // map (UV1) over pass 1 with GS ALPHA 0x81 = (Cd - Cs) * As, colour only. The alpha stays pass 1's: basecolor alpha 0 on
 // the walls (`keep` 0), the base texture's on the reflecting floor (`keep` 1), which phase 4 reads.
 fn garage_lightmap(base: vec4<f32>, light: vec4<f32>, keep: f32) -> vec4<f32> {
-    return vec4<f32>(max(base.rgb - light.rgb, vec3<f32>(0.0)) * light.a, base.a * keep);
+    // The blend unit's (Cd - Cs) * As >> 7, in whole bytes.
+    let a = floor(light.a * 128.0 + 1e-3);
+    let c = floor(max(floor(base.rgb * 255.0 + 0.5) - floor(light.rgb * 255.0 + 0.5), vec3<f32>(0.0)) * a / 128.0);
+    return vec4<f32>(c / 255.0, base.a * keep);
 }
 
 // The material's passes folded into one colour and the alpha its blend uses.
@@ -988,8 +1038,13 @@ fn shade_layers(in: VertexOut) -> vec4<f32> {
         alpha = base.a * in.color.a;
     }
     var rgb = base.rgb * in.color.rgb;
+    // The unlit programs' one texture (the city, the props, the unlit models): the GS's whole bytes (GU-184).
+    if ((material.flags & 9u) == 1u && material.kind != 5u) {
+        rgb = gs_modulate(base_sample.rgb, material.base_color.rgb * in.color.rgb);
+    }
     if (material.kind == 6u) {
-        return garage_lightmap(vec4<f32>(rgb, base.a * in.color.a), window_sample, material.tint.a);
+        let light = vec4<f32>(gs_modulate(window_sample.rgb, in.color.rgb), window_sample.a);
+        return garage_lightmap(vec4<f32>(rgb, base.a * in.color.a), light, material.tint.a);
     }
     // VU program 15 on a `.type` model (flags bit 2, kind 0, no bit 3; GU-125, `lighting::program15_bytes`): the colour
     // ftoi0(min(rig, 1) × mem 42) with alpha ftoi0(mem 42.w), no vertex colour, then the GS's (T · C) >> 7. mem 42 =
@@ -1355,9 +1410,9 @@ fn fs_env_specular(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> 
 // 1 (Cs + Cd), colour mask 7.
 @fragment
 fn fs_env_backdrop(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
-    let uv = vec2<f32>(pos.x / 256.0 + camera.time.z, pos.y / 256.0);
+    let uv = vec2<f32>((pos.x - 0.5) / 256.0 + camera.time.z, (pos.y - 0.5) / 256.0);
     let t = textureSampleLevel(base_tex, tex_sampler, uv, 0.0);
-    return vec4<f32>(t.rgb * (127.0 / 128.0), 1.0);
+    return vec4<f32>(gs_modulate(t.rgb, vec3<f32>(127.0 / 128.0)), 1.0);
 }
 
 // The environment map's glows (FUN_005641E8 → FUN_00254130 → the sprite program 21): the corners come in the map's

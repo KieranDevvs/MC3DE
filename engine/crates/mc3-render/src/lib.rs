@@ -435,6 +435,16 @@ fn rgb_only(ordered: &[usize], batches: &[Batch], material: impl Fn(usize) -> Op
     out
 }
 
+/// GU-183: the pass of a prop material with states of its own (the class-2 templates, exported as `extras.mc3.states`
+/// with their `alphafunc`, state 4): they replace the prop begin's (FUN_002B3B30), in the same slot and pass.
+fn prop_template_pass(pass: Pass, states: &[(u8, u32)]) -> Pass {
+    match pass {
+        Pass::PropDefault if states.iter().any(|s| s.0 == 4) => Pass::PropTemplate,
+        Pass::Prop if states.iter().any(|s| s.0 == 4) => Pass::PropTemplateAlpha,
+        p => p,
+    }
+}
+
 /// Whether a batch of `material` in `pass` takes the alpha-only draw (GU-128, `Batch::frame_alpha`): the folded car
 /// passes whose last alpha-writing pass is traced (scene.wgsl `shade`): `car_window` and the emissive lights (one
 /// state, `alphafunc always`: pass 2's As), `masked_chrome` (pass 2 `colorwrite rgba`, `alphafunc always`: its As) and
@@ -985,7 +995,7 @@ impl ModelBuilder {
                     Pass::Opaque if scene.materials.get(primitives[primitive].material).is_some_and(|m| m.layer == Layer::BaseColor) => Pass::BaseColor,
                     // R-08: a material whose render states resolved to a pass (cars, `Scene::resolve_material_states`).
                     Pass::Default => scene.materials.get(primitives[primitive].material).and_then(|m| m.pass).unwrap_or(Pass::Default),
-                    p => p,
+                    p => prop_template_pass(p, scene.materials.get(primitives[primitive].material).map_or(&[], |m| &m.states)),
                 };
                 let material = scene.materials.get(primitives[primitive].material);
                 let (cull, sweep) = material.map_or((false, None), |m| (m.cull, m.sweep));
@@ -1939,7 +1949,7 @@ struct EnvTarget {
     /// The map's depth (manager +0x2C).
     depth: wgpu::TextureView,
     /// The city objects' pipelines by pass (slot +0x14's materials, as the main view's decal slot draws them).
-    city: Vec<(Pass, Vec<wgpu::RenderPipeline>)>,
+    city: Vec<(Pass, Vec<wgpu::RenderPipeline>, Vec<wgpu::RenderPipeline>)>,
     buffer: wgpu::Buffer,
     group: wgpu::BindGroup,
     sky: wgpu::RenderPipeline,
@@ -2491,20 +2501,34 @@ impl Renderer {
             // GU-126: 16-bit, as the game's `EnvMap Depth` (`envmap::DEPTH_FORMAT`).
             depth: reflect_texture("envmap depth", envmap::DEPTH_FORMAT, 1),
             // FUN_00563C58: ALPHA 0x0A (Cs) with ABE off, ATST ALWAYS, ZTST GEQUAL, z write, no fog or lighting; a
-            // material's own states replace these. The alpha is the intensity's, written over the target afterwards.
+            // material's own states replace these. The alpha is what the intensity sprite leaves (`fs_env_*`): its TEST
+            // 0x34003 has DATE 1 / DATM 0, so it skips the pixels whose As is 0x80 or more (GU-126).
             city: {
-                let city = |label: &str, fs: &str, blend: Option<wgpu::BlendState>, write: bool| make_env(label, "vs_main", fs, blend, wgpu::ColorWrites::COLOR, &model_buffers, Some((wgpu::CompareFunction::LessEqual, write)));
+                let city = |label: &str, fs: &str, blend: Option<wgpu::BlendState>, write: bool, mask: wgpu::ColorWrites| make_env(label, "vs_main", fs, blend, mask, &model_buffers, Some((wgpu::CompareFunction::LessEqual, write)));
+                let (all, rgb) = (wgpu::ColorWrites::ALL, wgpu::ColorWrites::COLOR);
+                // (pass, pipelines, the same for a `colorwrite rgb` batch).
+                let one = |pass: Pass, label: &str, fs: &str| (pass, vec![city(label, fs, None, true, all)], vec![city(label, fs, None, true, rgb)]);
+                // Blended: the colour by As, then the alpha alone.
+                let two = |pass: Pass, label: &str, fs: &str, alpha: &str| {
+                    let color = || city(label, fs, Some(normal), true, rgb);
+                    (pass, vec![color(), city(label, alpha, None, false, wgpu::ColorWrites::ALPHA)], vec![color()])
+                };
                 vec![
-                    (Pass::Decal, vec![city("envmap-decal", "fs_decal", None, true)]),
-                    (Pass::Overwrite, vec![city("envmap-overwrite", "fs_opaque", None, true)]),
-                    (Pass::TemplateDecal, vec![city("envmap-template", "fs_template_pass", None, true)]),
-                    (Pass::TemplateDecalBlend, vec![city("envmap-template-blend", "fs_template_pass", Some(normal), true)]),
-                    (Pass::TemplateCutoutDecal, vec![city("envmap-cutout", "fs_cutout_pass", None, true), city("envmap-cutout-fail", "fs_cutout_fail", None, false)]),
-                    (Pass::Water, vec![city("envmap-water", "fs_water", Some(normal), true)]),
+                    one(Pass::Decal, "envmap-decal", "fs_env_source"),
+                    one(Pass::Overwrite, "envmap-overwrite", "fs_env_opaque"),
+                    one(Pass::TemplateDecal, "envmap-template", "fs_env_template"),
+                    two(Pass::TemplateDecalBlend, "envmap-template-blend", "fs_template_pass", "fs_env_template"),
+                    (
+                        Pass::TemplateCutoutDecal,
+                        vec![city("envmap-cutout", "fs_env_cutout", None, true, all), city("envmap-cutout-fail", "fs_cutout_fail", None, false, rgb)],
+                        vec![city("envmap-cutout", "fs_env_cutout", None, true, rgb), city("envmap-cutout-fail", "fs_cutout_fail", None, false, rgb)],
+                    ),
+                    two(Pass::Water, "envmap-water", "fs_water", "fs_env_source"),
                     // In the garage FUN_00563C58 also draws every placed garage prop in passes 2 and 0x20 (FUN_0038EC00
                     // → FUN_00396DA8, no states of their own): `ground` and unflagged props, under these states.
-                    (Pass::PropGround, vec![city("envmap-prop-ground", "fs_decal", None, true)]),
-                    (Pass::PropDefault, vec![city("envmap-prop", "fs_decal", None, true)]),
+                    one(Pass::PropGround, "envmap-prop-ground", "fs_env_source"),
+                    one(Pass::PropDefault, "envmap-prop", "fs_env_source"),
+                    two(Pass::PropTemplate, "envmap-prop-template", "fs_template_pass", "fs_env_template"),
                 ]
             },
             buffer: env_buffer,
@@ -3514,7 +3538,7 @@ impl Renderer {
             // Pass 0x20 (FUN_0024A810's slot order): slot 4 the props without lod flags, slot 5 the traffic, slot 6
             // the trains. The traffic's `ambient_body` / opaque nodes (Pass::BaseColor / Pass::Opaque) draw here too,
             // among the model's other materials (the main steps skip pass-0x20 models).
-            main(vec![(Pass::PropDefault, vec![&p.prop_default]), (Pass::Card, vec![&p.card_pass])]),
+            main(vec![(Pass::PropDefault, vec![&p.prop_default]), (Pass::PropTemplate, vec![&p.template_blend_z]), (Pass::Card, vec![&p.card_pass])]),
             (Draws::Pass0x20, [models_group(), one(Pass::Opaque, &[&p.opaque]), one(Pass::BaseColor, &[&p.base_color]), one(Pass::Train, &[&p.train_pass])].concat()),
             // Pass 0x40: the city's blend slot (slots 2, 3), then the props with `alpha` (slot 4, FUN_00396DA8).
             main(vec![
@@ -3522,7 +3546,7 @@ impl Renderer {
                 (Pass::TemplateBlend, vec![&p.template_blend_z, &p.template_fail]),
                 (Pass::TemplateCutoutBlend, vec![&p.cutout_pass, &p.cutout_fail]),
             ]),
-            main(vec![(Pass::Prop, vec![&p.prop_pass]), (Pass::CardAlpha, vec![&p.card_pass])]),
+            main(vec![(Pass::Prop, vec![&p.prop_pass]), (Pass::PropTemplateAlpha, vec![&p.template_blend_z]), (Pass::CardAlpha, vec![&p.card_pass])]),
             main(one(Pass::Translucent, &[&p.translucent])),
             // The car renderer (slot 10): pass 0x100 the wheels and body sweeps 0..4 (FUN_00304278), pass 0x400 the
             // glass sweeps 5 / 6 (FUN_003033E8), car by car in each.
@@ -4280,7 +4304,7 @@ impl Renderer {
     /// In the garage the mask also holds every garage prop (FUN_00563C58's passes 2 and 0x20). Interim (GU-126): the
     /// glows of FUN_005641E8 are not drawn.
     fn draw_env_map(&self, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, main: &FrameUniform, env: &envmap::EnvMap) {
-        let u = FrameUniform { view_proj: envmap::gs_depth(env.view_proj).to_cols_array(), sky_view_proj: envmap::gs_depth(env.sky_view_proj).to_cols_array(), fog_color: [0.0, 0.0, 0.0, 1.0], fog: [0.0, 1.0, 0.0, 0.0], time: [main.time[0], main.time[1], env.scroll, env.intensity], ..*main };
+        let u = FrameUniform { view_proj: envmap::gs_pixel(envmap::gs_depth(env.view_proj)).to_cols_array(), sky_view_proj: envmap::gs_pixel(envmap::gs_depth(env.sky_view_proj)).to_cols_array(), fog_color: [0.0, 0.0, 0.0, 1.0], fog: [0.0, 1.0, 0.0, 0.0], time: [main.time[0], main.time[1], env.scroll, env_alpha(env.intensity)], ..*main };
         queue.write_buffer(&self.env.buffer, 0, bytemuck::bytes_of(&u));
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("envmap"),
@@ -4303,7 +4327,7 @@ impl Renderer {
         for model in self.models.iter().filter(|m| m.visible) {
             let Some(mask) = &model.env_mask else { continue };
             pass.set_vertex_buffer(1, model.instance_buffer.slice(..));
-            for (step, pipelines) in &self.env.city {
+            for (step, pipelines, rgb) in &self.env.city {
                 for batch in model.batches.iter().filter(|b| b.pass == *step) {
                     if !batch.instances.clone().any(|k| mask[k as usize]) {
                         continue;
@@ -4317,7 +4341,7 @@ impl Renderer {
                     pass.set_bind_group(1, thumb.unwrap_or(&model.material_groups[prim.material]), &[]);
                     pass.set_vertex_buffer(0, prim.vertices.slice(..));
                     pass.set_index_buffer(prim.indices.slice(..), wgpu::IndexFormat::Uint32);
-                    for pipeline in pipelines {
+                    for pipeline in if batch.rgb_only { rgb } else { pipelines } {
                         pass.set_pipeline(pipeline);
                         for k in batch.instances.clone().filter(|&k| mask[k as usize]) {
                             pass.draw_indexed(0..prim.index_count, 0, k..k + 1);
@@ -4477,6 +4501,18 @@ mod cull_tests {
 
 #[cfg(test)]
 mod mip_tests {
+    /// GU-183: only a prop material that brings its own alpha test leaves the prop begin's states.
+    #[test]
+    fn template_props_leave_the_prop_begins_states() {
+        use mc3_assets::Pass;
+        let hdr = [(3u8, 0u32), (4, 6), (5, 45), (9, 15), (11, 1)];
+        assert_eq!(super::prop_template_pass(Pass::PropDefault, &hdr), Pass::PropTemplate);
+        assert_eq!(super::prop_template_pass(Pass::Prop, &hdr), Pass::PropTemplateAlpha);
+        assert_eq!(super::prop_template_pass(Pass::PropDefault, &[]), Pass::PropDefault);
+        assert_eq!(super::prop_template_pass(Pass::Prop, &[(9, 7)]), Pass::Prop);
+        assert_eq!(super::prop_template_pass(Pass::Decal, &hdr), Pass::Decal);
+    }
+
     #[test]
     fn folded_car_passes_take_the_alpha_only_draw() {
         use mc3_assets::{Layer, Material, Pass, RigPasses};

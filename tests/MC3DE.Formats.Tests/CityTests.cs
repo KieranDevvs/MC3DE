@@ -108,6 +108,22 @@ public class CityTests
         }
     }
 
+    /// <summary>GU-183: props drawn by hdr_object keep its states and base colour (the garage's light tubes, the city's lit signs).</summary>
+    [GameFact]
+    public void Template_props_carry_their_states_and_tint()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        var loader = new ModelLoader(assets);
+        var garage = loader.LoadPropLibrary("resources/prop/sd_midnight_clear_garage_props.pck");
+        var tubes = garage.MaterialStates.Where(kv => kv.Key.Contains("@t5")).ToList();
+        Assert.NotEmpty(tubes);
+        // blendset normal, alphafunc greater (ATST 6), alpharef 45 (raw; AREF 22, `RenderState::gs_aref`), colorwrite rgba.
+        Assert.All(tubes, t => { Assert.Equal(0, t.Value[3]); Assert.Equal(6, t.Value[4]); Assert.Equal(45, t.Value[5]); Assert.Equal(15, t.Value[9]); });
+        var city = loader.LoadPropLibrary("resources/prop/atlanta_midnight_clear_props.pck");
+        Assert.Contains(city.Tints, t => t.Key.Contains("@t5@tint") && t.Value.X < 1 && t.Value.W == 1);
+        Assert.All(city.Tints.Keys.Where(k => k.Contains("@t")), k => Assert.True(k.Contains("@tint") || city.MaterialStates.ContainsKey(k), k));
+    }
+
     /// <summary>Light cards (class 0x13) take their template's basecolor from the compiled state stream at +0x08.</summary>
     [GameFact]
     public void Light_cards_carry_their_basecolor_tint()

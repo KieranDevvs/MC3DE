@@ -1874,6 +1874,21 @@ fn vehicle_list(opponents: &[OpponentCar]) -> Vec<Option<usize>> {
     std::iter::once(None).chain(locals).chain(ai).collect()
 }
 
+/// The holders' draw order (GU-162): the local players by index (0x511D80..0x511DDC), then the AI racers in the race
+/// file's order (0x511DE0..0x511E3C over DAT_00618B68). Holder 0 is player 1 and holder i + 1 opponent i, where split
+/// screen's player 2 comes after the AI racers.
+fn holder_order(holders: usize, local: impl Fn(usize) -> bool) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..holders).collect();
+    order.sort_by_key(|&i| i > 0 && !local(i - 1));
+    order
+}
+
+#[test]
+fn local_players_effects_draw_before_the_ai_racers() {
+    assert_eq!(holder_order(4, |_| false), [0, 1, 2, 3]);
+    assert_eq!(holder_order(4, |i| i == 2), [0, 3, 1, 2]);
+}
+
 /// Per vehicle in the list: its holder's applied powerup is Stealth (FUN_002DB4A0 = 4).
 fn stealthed(list: &[Option<usize>], holders: &[powerups::Holder]) -> Vec<bool> {
     list.iter().map(|v| holders.get(v.map_or(0, |k| k + 1)).is_some_and(|h| h.active_kind() == powerups::STEALTH)).collect()
@@ -12529,11 +12544,12 @@ impl Game {
             }
         }
         // The holders' draws FUN_002DBD90 in the view draw's order (the session players at 0x511DC0, then the AI racers at
-        // 0x511E24; the port's racer order, player first): per holder its shot's draw (holder +0x78: vt+0x2C or +0x30),
+        // 0x511E24, `holder_order`): per holder its shot's draw (holder +0x78: vt+0x2C or +0x30),
         // then its effect's (+0x80 vt+0x30: the Shield's bubble and rings, Ice's cube), each shot's and each holder's
         // rings' bolts on their own layer so that they draw at that point (`Renderer::set_effects`), drawing from the
         // shared rand in that order.
         let holders = self.holders.len();
+        let order = holder_order(holders, |i| self.opponents.get(i).is_some_and(|o| o.local.is_some()));
         if let Some((w, h, rgba)) = &self.lightning_texture {
             while self.lightning_layers.len() < holders {
                 let mut layer = || renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *w, *h, rgba);
@@ -12547,7 +12563,7 @@ impl Game {
             renderer.set_visible(id, false);
         }
         if let Some(world) = &self.world {
-            for i in 0..holders {
+            for &i in &order {
                 // The shot draw FUN_002F1868 for a racer with a shot (holder +0x78): seeking, or locked on its target
                 // (FUN_002F1360, with the target's sparks unless it is in Shield). The pause test is the game's pause
                 // flag (DAT_00619958 +9).
@@ -12659,7 +12675,7 @@ impl Game {
         // copy), its rings' bolts; then the Disruptor's overlay (0x511EC0): the quads, the copy and the sphere.
         let ice_ids: Vec<ModelId> = self.ice_models.as_ref().map_or_else(Vec::new, |(_, ids)| ids.clone());
         let effects = mc3_render::effect_list(
-            (0..holders).map(|i| {
+            order.iter().map(|&i| {
                 let layers = self.lightning_layers.get(i);
                 mc3_render::HolderEffects { shot: layers.map(|l| l[0]), models: [ice_ids.get(i).copied(), shield_ids.get(i).copied()], rings: layers.map(|l| l[1]) }
             }),

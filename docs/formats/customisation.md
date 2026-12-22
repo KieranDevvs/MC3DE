@@ -1140,18 +1140,18 @@ region (port / PS2, mean of RGB):
 
 | Region | Ratio |
 |---|---|
-| Floor clear of the car | 1.03 to 1.05 |
-| Walls | 1.05 to 1.07 |
-| Door | 1.05 |
-| Bumper / boot lid | 1.11 / 1.16 |
-| Tyres | 1.27 to 1.33 |
-| Tail lamps | 1.28 to 1.66 (2.0 to 2.3 before the lens fix) |
+| Floor clear of the car | 1.02 to 1.05 |
+| Walls | 1.02 to 1.08 |
+| Door | 1.02 to 1.05 |
+| Bumper / boot lid | 1.10 / 1.16 |
+| Tyres | 1.06 to 1.11 (1.27 to 1.33 before the whole-byte modulate, GU-184) |
+| Tail lamps | 1.27 to 1.65 (2.0 to 2.3 before the lens fix) |
 
 What made the difference: the light maps, the drop shadow, the trim lift of 0, `colored_glass`'s ALWAYS test (GU-172)
 and the lights flag, which the garage holds at 0 while the car stands (FUN_00332090 sets it on the drive-out). Still
 unexplained: the flat reflector in the tail lamp reads (97, 40, 40) against (72, 15, 13), a whiter reflection than the
-PS2 adds, and the tyres are brighter. The environment map itself matches: mean RGB (86, 84, 79) against (82, 81, 76),
-with the same scenery at the same place.
+PS2 adds. The environment map itself matches: mean RGB (84, 83, 78) against (82, 81, 76), with the same scenery at the
+same place (vu1.md "The environment map").
 
 ### Plate lettering in the Detail Shop
 

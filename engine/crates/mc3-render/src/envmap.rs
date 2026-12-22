@@ -393,6 +393,18 @@ pub use crate::zbuf::{gs_z, unorm16, Z_MAX as GS_Z_MAX};
 /// Half a 16-bit Z step, added to every depth drawn into the map ([`gs_depth`]).
 pub const DEPTH_HALF_STEP: f32 = 0.5 / 65535.0;
 
+/// `p` moved half a pixel right and down on the 256-pixel map (GU-126): the GS samples a primitive at whole pixel
+/// coordinates, the GPU at their centres.
+pub fn gs_pixel(p: Mat4) -> Mat4 {
+    let step = 1.0 / SIZE as f32;
+    let mut cols = p.to_cols_array_2d();
+    for c in &mut cols {
+        c[0] += step * c[3];
+        c[1] -= step * c[3];
+    }
+    Mat4::from_cols_array_2d(&cols)
+}
+
 /// `p` with half a Z step added to its depth (clip z += [`DEPTH_HALF_STEP`] · clip w). A `Depth16Unorm` target stores
 /// round(65535 · depth); with the step that is ⌈65535 · depth⌉ = 65535 − ⌊65535 · (1 − depth)⌋, so two surfaces compare
 /// (LessEqual on the stored value) exactly as their GS Zs do under GEQUAL. Everything drawn into the map lies within
@@ -410,6 +422,17 @@ pub fn gs_depth(p: Mat4) -> Mat4 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_map_is_sampled_at_whole_pixels() {
+        // A point on the GPU's sample of pixel (127, 127) moves to the next pixel's edge: half a pixel each way.
+        let at = |m: Mat4| m * glam::Vec4::new(0.0, 0.0, 0.5, 2.0);
+        let (a, b) = (at(Mat4::IDENTITY), at(gs_pixel(Mat4::IDENTITY)));
+        let pixel = |v: glam::Vec4| ((v.x / v.w + 1.0) * 128.0, (1.0 - v.y / v.w) * 128.0);
+        assert_eq!(pixel(a), (128.0, 128.0));
+        assert_eq!(pixel(b), (128.5, 128.5));
+        assert_eq!(a.z, b.z);
+    }
 
     #[test]
     fn glows_land_half_turned_with_the_texture_mirrored() {

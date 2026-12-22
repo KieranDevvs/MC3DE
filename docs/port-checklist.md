@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 417 / 436 items checked (96%)**
+**Progress: 423 / 438 items checked (97%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1333,8 +1333,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       the snow's draw (0x568E48), the explosions' FUN_001C2700 (on, then off), the sparks FUN_001D5B08 (only with live
       sparks, 0x1D5C78), the light trails' FUN_001D0EA0 per queued point, the sun (0x250038, after its colour tests),
       each drawn pickup's FUN_00553A20. BoltState selects the additive pipeline per view.
-      Still an inference: the AI racers' holder order (the list DAT_00618B68, entries 0x470
-      bytes, holder +0x24) is taken as the port's racer order. Ice's cube (FUN_002F2E80, `mc3_render::Distort` with
+      The holder order (resolved 2026-12-21): 0x511D80..0x511DDC draws the session players by index, then
+      0x511DE0..0x511E3C the list DAT_00618B68 from entry 0 up (0x470 bytes each, holder +0x24), and entry i is the race
+      file's `Opponent` record i (FUN_003DCD98, race.md "Racer events"), the order the port adds its racers in. The port
+      had split screen's player 2 after the AI racers; it now draws second. Ice's cube (FUN_002F2E80, `mc3_render::Distort` with
       `model_uv_pass`): the rig's lit colour (one direction, clamped at 1, ×2
       for modulate2x) is applied to the copy and `fx_icecube` passes in world space. Settled 2026-12-20:
       the owner update FUN_002C35F8 runs the holders (0x2C3734) before the damage object's FUN_002D4E40, so the glow reads
@@ -2040,13 +2042,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       atlanta_drive_4s 105k / 349, detroit_garage_street 397k / 1,614, sd_garage_street 53k / 12, tokyo_garage_street
       249k / 1,780, tokyo_dusk_rainy_fly unchanged. The cone's flipped texture (`fx_glowcone` is brighter in its lower
       rows) is not separately visible in a PS2 frame yet (`coneMultiply` alpha 0.04 at San Diego midnight).
-- [ ] GU-128 Frame-buffer glow interims (R-15; opened 2026-12-13): the chain FUN_001CD4E8 is drawn as glow.md "Pass
+- [x] GU-128 Frame-buffer glow interims (R-15; opened 2026-12-13): the chain FUN_001CD4E8 is drawn as glow.md "Pass
       chain" traces it (`mc3_render::fbglow`, fbglow.wgsl; one view only), with these choices, closed 2026-12-20 with the last two traced (the changed images not compared with the PS2 game):
-      - Resolved 2026-12-21: the frame-buffer glow comparison, the GS rounding and the sun's alpha test (each below).
-        Left open: the frame-alpha interims (the "Frame alpha" item: the lit programs' alpha and the masked / shiny
-        templates resolved 2026-12-21; the riders, trains, pedestrians, particles, the blended `opaque` parts and
-        AFAIL FB_ONLY remain; the car body's alpha under its paint resolved 2026-12-21 under GU-126: carpaint's own
-        pass 3), and the sun's other choices below.
+      - Closed 2026-12-21: every choice below is resolved: the glow against the PS2's own buffers, the GS rounding, the
+        sun's state, and the frame alpha of every draw before the glow (riders, trains, pedestrians, debris and the
+        `opaque` parts included; the particles draw after it). The entry keeps the working notes, dead ends included.
       - A PCSX2 comparison (tried 2026-12-21 with GU-94's night state `rival_icons.p2s`, sd_midnight_clear): PCSX2's
         game picture is x 10..1057, y 62..656 of its 1066 × 705 window (the PS2 frame stretched to 16:9), so the port
         is rendered at 640 × 480 and stretched to match. Teleporting the player each frame leaves the chase camera
@@ -2394,8 +2394,10 @@ values below are interim placeholders that keep the engine runnable; each must b
         affect the glow input. GPU byte tests and eight goldens passed. Only tokyo_water changed,
         by at most two levels per channel from quantising the water blend factors.
         Debris preserves alpha, trains write the last passing As, ped.shadert clears alpha and the pumpkin head
-        takes its own texture's shiny pass (glow.md). With the view's map not drawn the folded passes keep pass 1's (the port leaves pass 2 out); the PS2's
-        alpha above 0x80 is clamped at 0x80 (the frame is 8-bit unorm with 1.0 = 0x80).
+        takes its own texture's shiny pass (glow.md). With the view's map not drawn the folded passes keep pass 1's (the port leaves pass 2 out).
+        The port's frame holds alpha up to 0x80 (8-bit unorm, 1.0 = 0x80), and the PS2's never goes above it: the largest
+        alpha in the draw buffer (block 0x800) of the 15 software-renderer saves that hold a frame, garage and race, is
+        exactly 0x80 (checked 2026-12-21).
       - A scene that is not 512 × 448 (any but the PS2 look) is copied as the PS2 frame would be: each PS2 pixel is
         the mean of the scene pixels it covers, and the composite maps the scene's pixel centres onto the PS2 frame's.
       - Resolved 2026-12-21: the GS's bilinear weights and per-step byte rounding. PCSX2's software renderer (the
@@ -2440,13 +2442,15 @@ values below are interim placeholders that keep the engine runnable; each must b
         last row. The far plane is the projection's (the camera's far × the PC draw-distance setting, which moves
         and so resizes the sun). The road reflection joins the list of the frame it is made in (the game's lands in
         the next frame's, FUN_00253F48 having drawn and emptied the list in pass 4).
-- [ ] GU-127 Rim chrome interims (R-13; opened 2026-12-13): the rims' chrome classes are drawn as vu1.md
+- [x] GU-127 Rim chrome interims (R-13; opened 2026-12-13): the rims' chrome classes are drawn as vu1.md
       "`light_texgen_dc`" traces them (program 17's texgen, the class draw's lift and colour, the carcfg's
       `RimChromecolor` through FUN_002FC880 / FUN_002F7D10), with these choices, closed 2026-12-20 with the last two traced (the changed images not compared with the PS2 game):
       - Checked 2026-12-21 against GU-180 (the ×4 guard band in program 17's and the other texgens) and GU-179 (program
         21): GU-180 moves the rims' texgen coordinates but resolves none of the choices below; GU-179 touches no rim,
         pedestrian or train draw.
-      - Remaining (2026-12-21): rim-specific evidence (GU-126). (Resolved 2026-12-21: the body `default_shiny`'s fold, below.)
+      - Closed 2026-12-22 with the rim-specific evidence: the running game's rims drawn through
+        `more_chrome_wheel_hi_lod_aa`'s class draw go out with the trim's PRMODE 0xB8 (models.md "AA1 edge
+        anti-aliasing"), whose coverage was already compared. (Resolved 2026-12-21: the body `default_shiny`'s fold, below.)
       - Resolved 2026-12-20: the spin-blur pick and the rim's level (GU-112).
       - Drawn since 2026-12-13: `more_chrome_wheel` over `__specular__` (144 instances: pass 2 lays the 64 × 64 copy,
         `extras.mc3.maskedMap`, flags bit 17), `davin_speed_reflector_insert` (program 1's lit branch with `basecolor`
@@ -2540,7 +2544,7 @@ values below are interim placeholders that keep the engine runnable; each must b
         Verified by the triangle order and GPU tests (mc3/tests/aa1.rs). All eight goldens pass.
         Direct PCSX2 x_off Jetta comparison (models.md): 6,365/6,365 coverage samples matched independent
         software stepping. 315/345 scanlines had their strongest nearby RGB change at a coverage transition.
-        The three AA1 draws are trim. The rim-specific class is absent. Sharp tips now enclose all 1,486 nonzero trim samples (models.md).
+        The three AA1 draws are trim; the rim class was checked 2026-12-22 (above). Sharp tips now enclose all 1,486 nonzero trim samples (models.md).
         Checked 2026-12-21 against GU-126's
         carpaint leftover (bce98037): it does not reach the rim classes. The wheel parts draw before the body's first
         carpaint (the `x_off` save: the exhaust and wheel draws precede 0x10E2BC), each car starts from the defaults
@@ -2632,6 +2636,21 @@ values below are interim placeholders that keep the engine runnable; each must b
         FUN_00251AA8 → FUN_002514F0, with FUN_00240E80 / FUN_002410D8 maths) and none of them touches the scratchpad
         state block (no 0x7000xxxx access in the decompiles at depth 2) or draws; the glow passes draw the records
         later, so the train's state 0x0E stays 0x80FFFFFF, as ported.)
+- [x] GU-184 The unlit draws' whole-byte modulate (R-01, R-06; opened and resolved 2026-12-21, from GU-126). The GS
+      multiplies whole bytes: the bilinear texel and the vertex colour each lose their fraction, then (T · C) >> 7. The
+      port multiplied floats and rounded once, about two levels brighter in mid tones. scene.wgsl `gs_modulate` now
+      does it for every unlit single-texture draw, and the garage light map's (Cd − Cs) · As >> 7 likewise. Found by
+      comparing the garage's reflection map with the PS2's (vu1.md "The environment map"): the mean absolute difference
+      fell from 8.5 to 4.2 levels together with the half-pixel move, and the garage's walls, door and tyres moved closer
+      too (customisation.md). GPU test `modulate_drops_the_fractions_as_the_gs`. The layered city shaders (window,
+      detail, road) keep their float second pass.
+- [x] GU-183 The props' class-2 templates (R-06, R-15; opened and resolved 2026-12-21, from GU-126): prop materials bound
+      to `hdr_object`, `doublesided` or `double_sided_hdr_object` (about 5,500 uses in eight libraries: lit signs, light
+      tubes) take the template's states and `basecolor` over the prop begin's (city.md "Class-2 templates"). They were
+      drawn untinted and wrote frame alpha 0, so they never fed the glow. Verified by
+      `Template_props_carry_their_states_and_tint` (local data), `template_props_leave_the_prop_begins_states` and the
+      garage map comparison, where the tubes read alpha 0x80 on the same pixels as the PS2. The street scenes were not
+      compared with a running PS2 game.
 - [ ] GU-182 The garage libraries' parked car (`garage_car_*` templates; opened 2026-12-21, from GU-167). The garage prop
       libraries bind a parked project car to `garage_car_carpaint`, `_default_shiny`, `_colored_glass`, `_rubber`,
       `_lit_textured` (13 material uses in a midnight and dawn sample of the garages). The port draws their first texture
@@ -2689,7 +2708,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       - The VU's per-vertex Z truncation before the GS interpolates.
       - The GPU's float-to-unorm tolerance.
       PC only: MSAA keeps depth per sample.
-- [ ] GU-126 Car environment map interims (`mc3_render::envmap`, `Renderer::draw_env_map`, R-11; opened 2026-12-13):
+- [x] GU-126 Car environment map interims (`mc3_render::envmap`, `Renderer::draw_env_map`, R-11; opened 2026-12-13):
       the map is ported as vu1.md "The environment map" traces it (the camera from the view's car back at the eye,
       the intensity alpha, the sky hat's second mesh, the backdrop) and carpaint's pass 3 and the cloak's env pass
       sample it, with these choices, closed 2026-12-20 with the last two traced (the changed images not compared with the PS2 game):
@@ -2900,11 +2919,13 @@ values below are interim placeholders that keep the engine runnable; each must b
         scene 21 plate, 11 `aa_chrome` and 7 `aa_trim` batches change pass; no visible texel of theirs has As = 0,
         inference); local Jetta and Eclipse garage renders likewise identical. The batch order stands for the game's
         walk order within a sweep (inference, as `rgb_only`).)
-      - Remaining (2026-12-21): a whole-map comparison with PCSX2. The one usable save (rival_icons) gives the map's
-        formats, depth scale, intensity alpha and the sky's depth test (above), but the port cannot put its car and
-        camera where the save's are, and the garage map (props, 100° camera) and a 350Z's badges need states reached by
-        pad input. The sub-step depth differences and the frame alpha's range above 0x80 (GU-128) stay as noted.
-- [ ] GU-125 `.type` material state interims (`mc3_assets::gs`, R-08; opened 2026-12-13): the traffic and train
+      - Resolved 2026-12-21, the whole-map comparison with PCSX2: the San Diego midnight garage's map, read from the
+        software renderer's GS memory, against the port's (vu1.md "The environment map", "Compared with PCSX2"). Same
+        scenery at the same place, mean RGB (84, 83, 78) against (82, 81, 76). It gave three corrections: the intensity
+        sprite skips pixels whose alpha is 0x80 (TEST 0x34003, DATE 1 / DATM 0), the map is sampled at whole pixels, and
+        the whole-byte modulate (GU-184). Not compared: a race's map (no save puts the port's car and camera in the same
+        place) and the sub-step depth differences, which are below one Z step.
+- [x] GU-125 `.type` material state interims (`mc3_assets::gs`, R-08; opened 2026-12-13): the traffic and train
       materials draw with their templates' first-pass states over their renderer's (models.md "Material render
       states"), with these choices, closed 2026-12-20 with the last two traced (the changed images not compared with the PS2 game):
       - GU-180 (texgen guard band) and GU-179 (program 21's halved RGB, the glow sprites) were checked against this note
@@ -2998,7 +3019,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       - Frame alpha: `colorwrite rgb` is modelled (`Batch::rgb_only`), and since 2026-12-21 the unblended passes'
         As (`train_people` / `train_inside`, `aa_trim` / `aa_chrome`, written as 1 before) and the folded car passes
         listed under GU-128. The `lit_textured` template masks alpha even under FB_ONLY (state 9 = 7).
-        Other alpha-only templates beyond water and `masked_chrome` remain unverified.
+        The other templates that write only alpha, or alpha last, were resolved 2026-12-21 under GU-128 (`car_decal_chrome`,
+        the discs, `sprocket`, `default_shiny`, riders, trains, debris).
       - Order: the scene's passes as FUN_0024A810 runs them: pass 0x20 (after the city's additive and decal slots)
         the flagless props (slot 4), the traffic (slot 5) and the trains (slot 6) (`Renderer::set_pass_0x20`); pass
         0x40 the city's blend slot, then the props with `alpha` (slot 4); the cars' passes 0x100 and 0x400 (slot 10,
@@ -3020,8 +3042,9 @@ values below are interim placeholders that keep the engine runnable; each must b
         bit 0x100 or 0x400.)
         Resolved across traffic models: FUN_0022AEC8 body then parts by descending insertion stamp,
         including independently visible parts. The first brake block keeps the existing pre-body mask.
-        The re-placed cast joins pass 8 slot 8 (0x45F6CC, 0x5CD718, peds.md). Within-slot pedestrian
-        type order remains unverified. Shield and Ice use the post-pickup list (GU-162).
+        The re-placed cast joins pass 8 slot 8 (0x45F6CC, 0x5CD718, peds.md).
+        Within slot 8 the pedestrian types' order was traced 2026-12-22 (newest type first, FUN_0024B108) and cannot be
+        seen: every pedestrian draws opaque with depth (models.md). Shield and Ice use the post-pickup list (GU-162).
       - Cars: the wheel models (tyre, rim, caliper: no sweep) draw unculled and batched by mesh before the body,
         not wheel by wheel through the sweeps with FUN_00304278's cull 2 (traced 2026-12-21: its eleventh argument is the
         constant 1 from FUN_002FD818 at 0x2FE700, so cull 2 always; the same flag skips a wheel's rim and caliper when

@@ -459,6 +459,11 @@ pub enum Pass {
     /// City props without lod flags (game pass 0x20): (Cd − Cs)·As + Cs with the inverted distance fade as the base
     /// alpha (0 = opaque), alpha test ALWAYS, z write, fog (FUN_0038BE98's branch 0x38C2A4, GU-124).
     PropDefault,
+    /// Props whose material is a class-2 template (GU-183: hdr_object, doublesided, double_sided_hdr_object), in pass
+    /// 0x20: the template's normal blend, alpha test GREATER 22 of 128 and own base colour, so no distance fade.
+    PropTemplate,
+    /// The same in pass 0x40 (props with `alpha`).
+    PropTemplateAlpha,
     /// City water (`water.shadert`): its passes set the defaults state with normal blending (alpha test NOTEQUAL 0,
     /// failing texels discarded, z write, fog), drawn after the opaque pass.
     Water,

@@ -712,6 +712,7 @@ public sealed class ModelLoader
         var scroll = new Dictionary<string, Vector2>();
         var tints = new Dictionary<string, Vector4>();
         var layers = new Dictionary<string, LayeredMaterial>();
+        var states = new Dictionary<string, IReadOnlyDictionary<int, int>>();
         var libraryMaterials = new CityMaterials(data, Reb(BitConverter.ToUInt32(data, 0x8C)));
         var textures = CityTextures.Find(data, libraryMaterials.TagDelta).Where(t => t.Level == 0).ToDictionary(t => t.ObjectOffset);
         (Mesh, List<string?>)? TypeMesh(int type)
@@ -745,6 +746,17 @@ public sealed class ModelLoader
                         _slotTextures[pair] = _slotTextures[key];
                         layers[pair] = new LayeredMaterial(sh.Kind, light, sh.Tint, Vector2.One);
                         return pair;
+                    }
+                    // GU-183: the class-2 templates 5 hdr_object / 6 doublesided / 7 double_sided_hdr_object replace the prop
+                    // begin's states with their own, basecolor included (FUN_002B3B30; city.md "Class-2 templates").
+                    if (PropTemplate(sh.Template) is { } name && StatesOrNull(TemplateStatesOf(name)) is { } own)
+                    {
+                        string templated = FormattableString.Invariant($"{key}@t{sh.Template}");
+                        if (sh.Tint != Vector4.One) templated += FormattableString.Invariant($"@tint{sh.Tint.X:R},{sh.Tint.Y:R},{sh.Tint.Z:R},{sh.Tint.W:R}");
+                        _slotTextures[templated] = _slotTextures[key];
+                        states[templated] = own;
+                        if (sh.Tint != Vector4.One) tints[templated] = sh.Tint;
+                        return templated;
                     }
                     if (sh.UvScrollProblem is { } problem) warnings.Add($"card material {id}: UV waveform not decoded ({problem})");
                     // Materials are keyed by texture, and cards sharing a texture can scroll at different speeds
@@ -818,8 +830,19 @@ public sealed class ModelLoader
             UvScroll = scroll,
             Tints = tints,
             Layers = layers,
+            MaterialStates = states,
         };
     }
+
+    /// <summary>GU-183: the template file of a class-2 prop material whose states differ from the prop begin's, or null.
+    /// Template 8 `doublesided_prop` sets only `cull none`, which the props have already.</summary>
+    private static string? PropTemplate(int template) => template switch
+    {
+        5 => "city/hdr_object",
+        6 => "city/doublesided",
+        7 => "city/double_sided_hdr_object",
+        _ => null,
+    };
 
     /// <summary>The base renderer's lit pass (VU program 1, branch 0x25C; <see cref="TemplateFirstPass"/>).</summary>
     public const string BuiltinDir = "builtin:dir";
@@ -2183,11 +2206,13 @@ public sealed class ModelLoader
         // are not traced (GU-29).
         string library = $"resources/prop/{Path.GetFileNameWithoutExtension(path)}_props.pck";
         IReadOnlyDictionary<string, Vector2> uvScroll = new Dictionary<string, Vector2>();
+        IReadOnlyDictionary<string, IReadOnlyDictionary<int, int>> propStates = new Dictionary<string, IReadOnlyDictionary<int, int>>();
         if (Exists(library))
         {
             var props = LoadPropLibrary(library, colourTable);
             parts.AddRange(props.Parts);
             uvScroll = props.UvScroll;
+            propStates = props.MaterialStates;
             foreach (var (k, v) in props.Tints) tints[k] = v;
             warnings.AddRange(props.Warnings.Where(w => w.Contains("UV")));
             warnings.Add($"props: {props.Parts.Count} from {library}");
@@ -2203,7 +2228,8 @@ public sealed class ModelLoader
             // `city_specular` likewise (both passes `colorwrite rgb`, city_specular.shadert's PS2 block).
             MaterialStates = templateKeys.Where(kv => kv.Value == 6).Select(kv => kv.Key)
                 .Concat(layers.Where(kv => kv.Value.Kind == CityShaderKind.Specular).Select(kv => kv.Key)).Distinct()
-                .ToDictionary(k => k, k => (IReadOnlyDictionary<int, int>)new Dictionary<int, int> { [9] = 7 }),
+                .ToDictionary(k => k, k => (IReadOnlyDictionary<int, int>)new Dictionary<int, int> { [9] = 7 })
+                .Concat(propStates).ToDictionary(),
             UvScroll = uvScroll.Concat(cityScroll).ToDictionary(),
             CityBounds = bounds.All(float.IsFinite) && bounds[0] < bounds[3] && bounds[2] < bounds[5] ? bounds : null,
         };
