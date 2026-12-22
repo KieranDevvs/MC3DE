@@ -1851,7 +1851,8 @@ career map element.
   box (`ShowRace` 1), `movieDesc` and over it `tutFlagImage` with a clip's (`ShowRace` 2). There is no per-clip test:
   the flag image's texture is `hud_tutorial_small` (set on opening in a cruise, 0x26E59C; 34 × 34 at (170, 89), the
   title strip's icon) and both restart their 0.5 s effect when the clip box changes (FUN_00290428, 0x26E198). Ported
-  2026-12-20 (`panel_images`; the effects' fade is not).
+  2026-12-20 (`panel_images`), the fade 2026-12-22: the effect FUN_00277CA0 raises the alpha from 0 to 1 over the 0.5 s
+  (`NavsysScreen::panel_alpha`). Not compared as images.
 - PC: no controller-lost message (+0x276, `nocontroller` / `txt_nocontroller` from the pause screen's +0x21E,
   FUN_0028F6D8 `Controller_<n>_Disconnect`), as the port has no controller-lost pause (GU-150): the keyboard always
   plays.
@@ -1869,3 +1870,16 @@ installation movies. FUN_00335140 (the garage update), when the garage movie (+0
 menu 0x56 (+0x1B0) with no camera move, idle tour or save message, keeps the shown level (+0x490 → +0x780) and
 names `vs_<car>.swf` for sub-menu (+0x1B4) 0x59, `ps_` for 0x5A, `ms_` for 0x5B and `ds_` for 0x6F (the car name at
 +0x7D0, FUN_00320698), loads it (FUN_00320548) and writes `gotoinstallation` 0 back.
+
+## Menu lists: scroll arrows and held buttons (2026-12-22)
+
+**Scroll arrows** (GU-196). Every menu list owns two 32 × 32 images, `ui_arrowup` and `ui_arrowdown` (FUN_005864B0). On the
+active list (+0x3C0 cleared by FUN_00587A80) FUN_0058AB58 shows the first while rows are hidden above and the second while
+rows are hidden below, at the list's position plus the tune's `UpArrowXOffset` / `YOffset` and `DownArrowXOffset` /
+`YOffset` (0 when absent). Hiding waits 0.1 s (FUN_0058B5B0); the draw FUN_0058B750 does not use that value as an alpha.
+Ported as `PauseMenu::arrows`, without the 0.1 s wait; seen on the controller settings' list.
+
+**Held buttons** (GU-188). FUN_004209E0 sets a first repeat after 0.5 s, further ones every 0.15 s and a stick threshold of
+0.7; FUN_00421408 decides a button's repeat and FUN_00421798 turns the left stick into the four directions. The repeat flag
+(DAT_007142E0) is 1 for all twelve buttons and nothing found clears it. Ported as `input::MenuRepeat` for the front end,
+the career map and the pause menu. **Port's choice:** a button already held when a menu opens does nothing until released.

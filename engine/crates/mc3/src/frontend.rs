@@ -150,6 +150,7 @@ impl ConfirmLook {
                 pulse_speed: ui.f32(&l("CursorPulseSpeed"), 0.0),
                 pulse_min: ui.f32(&l("CursorMinPulseValue"), 0.0),
                 move_len: ui.f32(&l("UpDownAnimLengthMin"), 0.0),
+                arrows: crate::pause::arrow_offsets(ui, &l("")),
             },
         }
     }

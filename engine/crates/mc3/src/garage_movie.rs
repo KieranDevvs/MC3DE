@@ -93,6 +93,19 @@ fn restore_shop(p: &mut flash::Player) {
 }
 
 impl Screen {
+    /// FUN_00335BC8: a song's title slides in on the garage's overlay movie.
+    pub(super) fn show_song(&mut self, title: &str) {
+        if let Some(h) = &mut self.hud {
+            h.player.set_global("musicTrack", Value::Str(title.chars().take(149).collect()));
+            h.player.set_global("musicChanged", Value::Int(1));
+        }
+    }
+
+    /// The colour of the HUD preview while the Paint Shop's Hud menu is entered.
+    pub(super) fn hud_preview_color(&self, installed: [f32; 4]) -> Option<[f32; 4]> {
+        self.paint.as_ref()?.hud_color(&self.player, installed)
+    }
+
     pub(super) fn heading(&self) -> String {
         if self.hidden {
             return "garage:hidden".into();
@@ -206,6 +219,7 @@ pub struct Screen {
     visual: Option<body::Catalog>,
     shop: bool,
     wait_release: bool,
+    pub(super) hud_preview: Option<super::hud::ColorPreview>,
     prices: Prices,
     cfg: Upgrades,
     cap: u8,
@@ -552,6 +566,7 @@ impl App {
             detail,
             shop,
             wait_release: true,
+            hud_preview: None,
             prices,
             cfg,
             cap,
@@ -624,6 +639,11 @@ impl App {
         } else if let Some(v) = &mut s.visual {
             let before = v.wheel_preview();
             v.open_on_fitted(&mut s.player);
+            v.sync_dimensions(self, &mut s.player);
+            // FUN_003302D0: `CurrentTaillight`, the fitted taillights' name, when a menu of the shop is entered.
+            if let Some(name) = v.taillights().filter(|_| s.player.get_global("choice1").int() > 0) {
+                s.player.set_global("CurrentTaillight", Value::Str(name.into()));
+            }
             v.preview(self, &s.player);
             let after = v.wheel_preview();
             if before != after && s.player.get_global("gotoinstallation").int() == 0 {
@@ -643,6 +663,15 @@ impl App {
         if let Some(hud) = &mut s.hud {
             // garage.pck looks up CurrentVehicle by name in VehicleNames, not by ordinal.
             hud.player.set_global("CurrentVehicle", Value::Str(shown));
+        }
+        // FUN_00335CA0: the Rider menu (0x78) asks for a rider.
+        if let (Some(v), Some(h)) = (&s.visual, &mut s.hud) {
+            let id = if v.in_riders(&s.player) { "CF_Use_Rider" } else { "CF_Install_Part" };
+            h.player.set_global("txtConfirmation_part", Value::Str(self.game.strings.get(id).into()));
+        }
+        // FUN_0032FF68: the mechanic's movie picks the city shop's brand from `CityUnlocked`.
+        if s.shop && s.visual.is_none() && s.paint.is_none() && s.detail.is_none() && s.player.get_global("choice1").int() > 0 {
+            s.player.set_global("CityUnlocked", Value::Int(self.session_city.unwrap_or(self.game.city_id as i32)));
         }
         s.update_hud(&self.game.strings, pad, dt);
         let named = if s.shop { self.part_name(&s, &id) } else { id.clone() };
@@ -972,6 +1001,7 @@ mod tests {
             detail: None,
             shop: true,
             wait_release: true,
+            hud_preview: None,
             prices,
             cfg: Default::default(),
             cap: 0,

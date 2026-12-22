@@ -680,7 +680,35 @@ selectable. The game rewrites the arrays whenever a list opens or a sale is made
 | FUN_00328158 | the rows that depend on another part: the neon's Flashing; the vinyl's colours, `6` without a vinyl (part slot 6) or with one that keeps its own palette (info +0x0C, car +0x1209, set at 0x2CA178) |
 | FUN_00330A70 | the highlighted row's preview |
 
-A plate never reads Installed, nor does a paint. **Open (GU-199):** the wheel dimensions' own rules.
+A plate never reads Installed, nor does a paint.
+
+**Wheel dimensions** (GU-199, ported 2026-12-22: `body.rs` `dimension_status`, `carcfg::tyre_fits`). A rim size, tyre
+profile or ride height row is `6` unless FUN_004AF9B0 passes for the axle the menu changes (Front-Rear: both), with the
+other two values as fitted. With r = half the tyre's diameter (FUN_004AF978), h = DAT_00669B48[ride height] and the
+body geometry (render object +0x314):
+
+- G24 (front) or G28 (rear) + G30 ≤ r + h;
+- r − h ≤ G0C (front) or G10 (rear);
+- r ≤ half of G14 / G18, or G0C / G10 when that is 0.
+
+Rear Dimensions also greys a rim more than 2 steps and a ride height more than 5 from the front's, and every profile,
+when the vehicle record's +8 is not 4. Every ride height is greyed at suspension level 0 (FUN_004AE568 category 2).
+Checked: every four-wheeled car's factory wheels fit (test over the exported cars); the 350Z's movie offers 15" to 20",
+the sizes that pass. Not compared with a live PS2 list.
+
+**Paint types** (FUN_00329128): the first locked row is 3, 4 or 5 by the rewards won; `ColorShift_reward` alone opens
+Pearlescent as well.
+
+### The Hud menu's preview and other movie values (GU-197, 2026-12-22)
+
+- While Paint Shop › Hud is open, FUN_00323B20 draws a speedometer at (350, 240), scale 1.199, and the clock text
+  12:34:56 at (135, 340) in the highlighted colour (FUN_00323C18; the fitted one until a row is highlighted). Ported:
+  `hud::ColorPreview`; seen in renders for orange, white and blue.
+- `txtConfirmation_part` is `CF_Use_Rider` in the Rider menu (FUN_00335CA0).
+- `musicTrack` / `musicChanged` give the overlay the new song's title (FUN_00335BC8).
+- `CityUnlocked` (FUN_0032FF68) is the session's city, `CurrentTaillight` (FUN_003302D0) the fitted taillight.
+
+The last four are covered by unit tests or by reading the code; they were not seen on screen.
 
 ### Performance figures (2026-12-22)
 

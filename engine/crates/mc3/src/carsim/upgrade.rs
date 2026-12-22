@@ -173,6 +173,11 @@ pub struct Geometry {
     pub g0c: f32,
     #[serde(rename = "G10", default)]
     pub g10: f32,
+    /// +0x14 / +0x18: twice the largest front / rear tyre radius (FUN_002C7478); 0 leaves it to +0x0C / +0x10.
+    #[serde(rename = "G14", default)]
+    pub g14: f32,
+    #[serde(rename = "G18", default)]
+    pub g18: f32,
     /// +0x1C / +0x20: the front / rear wheel-arch half widths (FUN_00301398, the tyre offset).
     #[serde(rename = "G1C", default)]
     pub g1c: f32,
@@ -180,6 +185,9 @@ pub struct Geometry {
     pub g20: f32,
     #[serde(rename = "G24", default)]
     pub g24: f32,
+    /// +0x28: `g24` for the rear axle (FUN_002C7478).
+    #[serde(rename = "G28", default)]
+    pub g28: f32,
     /// +0x2C: how far the front wheels' drawn z row leans back to the body's (FUN_002F8580).
     #[serde(rename = "G2C", default)]
     pub g2c: f32,
@@ -296,7 +304,7 @@ mod tests {
 
     #[test]
     fn air_depths_take_the_tighter_limit() {
-        let g = Geometry { g0c: 0.41, g10: 0.48, g1c: 0.13, g20: 0.11, g24: 0.26, g2c: 0.2, g30: 0.01 };
+        let g = Geometry { g0c: 0.41, g10: 0.48, g14: 0.0, g18: 0.0, g1c: 0.13, g20: 0.11, g24: 0.26, g28: 0.26, g2c: 0.2, g30: 0.01 };
         // Front r 0.3: min(0.11, 0.03) + 0.05; rear r 0.35: min(0.13, 0.08) − 0.02.
         let d = air_depths(&g, [0.6, 0.7], [0.05, -0.02]);
         assert!((d[0] - 0.08).abs() < 1e-6 && (d[1] - 0.06).abs() < 1e-6, "{d:?}");

@@ -319,6 +319,8 @@ pub struct Style {
     /// `UpDownAnimLengthMin`: a single press counts 10 lines (+0x3BC), past `NumLinesToMaxUpDownSpeed`, so the
     /// move takes the minimum length (FUN_005889C8).
     pub move_len: f32,
+    /// `UpArrowXOffset` / `UpArrowYOffset` and `DownArrow…`: the scroll arrows, from the list's position.
+    pub arrows: [[f32; 2]; 2],
 }
 
 pub fn vec4(t: &Tune, key: &str, default: [f32; 4]) -> [f32; 4] {
@@ -326,6 +328,11 @@ pub fn vec4(t: &Tune, key: &str, default: [f32; 4]) -> [f32; 4] {
         Some([a, b, c, d, ..]) => [a.parse().unwrap_or(default[0]), b.parse().unwrap_or(default[1]), c.parse().unwrap_or(default[2]), d.parse().unwrap_or(default[3])],
         _ => default,
     }
+}
+
+/// A list's arrow offsets; its keys start with `prefix`. FUN_005864B0's defaults are 0.
+pub fn arrow_offsets(t: &Tune, prefix: &str) -> [[f32; 2]; 2] {
+    ["Up", "Down"].map(|a| ["X", "Y"].map(|c| t.f32(&format!("{prefix}{a}Arrow{c}Offset"), 0.0).trunc()))
 }
 
 impl Style {
@@ -346,6 +353,7 @@ impl Style {
             pulse_speed: list.f32("CursorPulseSpeed", 0.0),
             pulse_min: list.f32("CursorMinPulseValue", 0.0),
             move_len: list.f32("UpDownAnimLengthMin", 0.0),
+            arrows: arrow_offsets(list, ""),
         }
     }
 }
@@ -703,6 +711,14 @@ impl PauseMenu {
         (first..last + 1, y)
     }
 
+    /// FUN_0058AB58: where the 32 x 32 scroll arrows stand (`ui_arrowup`, `ui_arrowdown`) while rows are hidden above
+    /// / below. The game takes a hidden one away 0.1 s later (FUN_0058B5B0), without a fade.
+    pub fn arrows(&self) -> [Option<[f32; 2]>; 2] {
+        let (shown, s) = (self.visible(), &self.style);
+        let at = |on: bool, [x, y]: [f32; 2]| on.then_some([s.x + x, s.y + y]);
+        [at(0 < shown.start, s.arrows[0]), at(shown.end < self.items.len(), s.arrows[1])]
+    }
+
     /// The draw's scissor (FUN_00589858 → FUN_00530F30): frame y from the list's y down BoundingBoxHeight; None
     /// without a bounding box.
     pub fn clip(&self) -> Option<(f32, f32)> {
@@ -913,6 +929,22 @@ mod tests {
         assert_eq!(m.row_at(x, y), Some(10));
         m.down();
         assert_eq!((m.selected, m.visible()), (11, 5..17));
+    }
+
+    #[test]
+    fn scroll_arrows_stand_where_rows_are_hidden() {
+        let list = Tune::parse("type: a\nui {\n  BoundingBoxHeight 60\n  UpArrowXOffset 234\n  UpArrowYOffset -19\n  DownArrowXOffset 234\n  DownArrowYOffset 243\n}\n");
+        let menu = Tune::parse("type: a\nui {\n  ScreenX 10\n  ScreenY 100\n  RowHeight 20\n}\n");
+        let mut m = PauseMenu::new(Style::from_tunes(&list, &menu), vec![Item { label: "x".into(), value: false, action: Action::Header }; 5]);
+        let (up, down) = (Some([244.0, 81.0]), Some([244.0, 343.0]));
+        assert_eq!(m.arrows(), [None, down]);
+        m.selected = 2;
+        assert_eq!(m.arrows(), [up, down]);
+        m.selected = 4;
+        assert_eq!(m.arrows(), [up, None]);
+        m.items.truncate(3);
+        m.selected = 0;
+        assert_eq!(m.arrows(), [None; 2]);
     }
 
     fn style() -> Style {

@@ -16622,6 +16622,7 @@ impl App {
             self.loading = Some(Loading::quiet(&args, kept));
             return;
         }
+        self.leave_music();
         let mut rand = sound::GameRand::shared();
         let mut l = Loading::start(&args, false, restart, entry, self.sound.as_ref().map(|s| (s, &mut rand)), kept);
         l.restart = true;
@@ -16662,7 +16663,7 @@ impl App {
         if self.pause_font.is_none() {
             if let Some(g) = &mut self.gfx {
                 let fonts = self.game.scene_dir.join("strings").join("fonts");
-                self.pause_font = font::Font::load(&mut g.ui, &g.device, &g.queue, &fonts, "smallspace").map_err(|e| log::warn!("pause font: {e:#}")).ok();
+                self.pause_font = font::Font::load(&mut g.ui, &g.device, &g.queue, &fonts, "smallspace").map(|f| match self.game.tune_dir.as_deref() { Some(t) => f.with_arrows(&mut g.ui, &g.device, &g.queue, std::path::Path::new(t)), None => f }).map_err(|e| log::warn!("pause font: {e:#}")).ok();
             }
         }
         log::info!("paused: {:?}", paused.menu.items.iter().map(|i| i.label.to_string()).collect::<Vec<_>>());
@@ -17007,7 +17008,7 @@ impl App {
             sound.map_open();
         }
         log::info!("navsys: open `{name}` (city {city}, race type {race_type})");
-        let mut screen = NavsysScreen { menu, city, n, name, player, textures: Default::default(), close_in: -1, sounds: Vec::new(), chosen: false };
+        let mut screen = NavsysScreen { menu, city, n, name, player, textures: Default::default(), close_in: -1, sounds: Vec::new(), chosen: false, panel_since: Default::default() };
         screen.refresh_panel(self);
         self.navsys = Some(screen);
     }
@@ -19285,6 +19286,9 @@ impl App {
                 return;
             }
         }
+        // A direction off a stick and the repeats; the pads' own presses are above, the keys' come as events.
+        let (new, repeats) = self.input.menu_presses(&self.keys);
+        pressed |= (new & self.input.menu_stick_buttons() | repeats) & !0x800;
         let (cursor, buttons) = self.menu_cursor();
         pressed |= self.take_wheel();
         let clicked = buttons & !self.menu_prev_mouse;
@@ -20077,6 +20081,11 @@ fn pause_text(font: &font::Font, menu: &pause::PauseMenu, strings: &strings::Str
     if let Some((c0, c1)) = menu.clip() {
         clip_sprites_y(&mut sprites, y0 + c0 * fy, y0 + c1 * fy);
     }
+    for (at, &texture) in menu.arrows().into_iter().zip(font.arrows.iter().flatten()) {
+        if let Some([x, y]) = at {
+            sprites.push(mc3_render::ui::Sprite::new(texture, [x0 + x * fx, y0 + y * fy, 32.0 * fx, 32.0 * fy], [0.0, 1.0, 1.0, 0.0], [1.0; 4]));
+        }
+    }
     sprites
 }
 
@@ -20116,6 +20125,18 @@ struct NavsysScreen {
     sounds: Vec<&'static str>,
     /// +0x274: closed by a choice (no `UI_SCREEN_DISAPPEAR`).
     chosen: bool,
+    /// The box's pictures and when they came up.
+    panel_since: (Vec<(&'static str, String)>, Option<Instant>),
+}
+
+impl NavsysScreen {
+    /// The pictures' effect (FUN_00277CA0, restarted when the box changes): their alpha rises from 0 to 1 in 0.5 s.
+    fn panel_alpha(&mut self, images: &[(&'static str, String)]) -> f32 {
+        if self.panel_since.0 != images {
+            self.panel_since = (images.to_vec(), Some(Instant::now()));
+        }
+        self.panel_since.1.map_or(1.0, |t| (t.elapsed().as_secs_f32() / 0.5).min(1.0))
+    }
 }
 
 struct App {
@@ -20571,9 +20592,9 @@ impl App {
         }
         // The career map (U-04): the game stays paused while it is open (FUN_00345730's pause).
         if self.navsys.is_some() {
-            let pad = self.input.pad_buttons() | self.input.menu_keys(&self.keys);
-            let pressed = (pad ^ self.menu_prev_pad) & pad;
-            self.menu_prev_pad = pad;
+            let (new, repeats) = self.input.menu_presses(&self.keys);
+            let pressed = new | repeats;
+            self.menu_prev_pad = self.input.pad_buttons();
             self.input.set_motors([0, 0]);
             self.navsys_update(pressed);
             return;
@@ -20591,6 +20612,7 @@ impl App {
         if self.loading.as_ref().is_some_and(|l| l.restart || l.legal || self.args.front_end) {
             if let Some(s) = &mut self.sound {
                 s.stop_city();
+                s.music_fade_step(dt);
             }
             return;
         }
@@ -21099,6 +21121,11 @@ impl App {
             // its channel emptied first), the id looked up in the string tables.
             for id in sound.take_music_titles() {
                 let text = self.game.strings.get(&id).to_owned();
+                // Without a player HUD the title goes to the garage's movie (0x1ADAB4).
+                if let Some(s) = &mut self.garage_movie {
+                    s.show_song(&text);
+                    continue;
+                }
                 // With the Music option at 0 one comes every frame: the emptied ones are dropped here.
                 self.game.splashes.pop_if(|s| s.index == 24);
                 self.game.splashes.push(hud::SplashEvent { index: 24, at: self.game.clock, text });
@@ -22775,6 +22802,19 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         }
     }
 
+    /// The music of the state a load leaves: the front end's stops, a race's or the garage's fades (FUN_001AD3F8, from
+    /// FUN_001A5048) and both are silent while the next state loads.
+    fn leave_music(&mut self) {
+        if self.fe_music {
+            self.sync_front_end_music(false);
+        } else if let Some(s) = &mut self.sound {
+            s.music_fade_out();
+            if std::mem::take(&mut self.garage_music) {
+                s.garage_sounds(false);
+            }
+        }
+    }
+
     fn sync_front_end_music(&mut self, on: bool) {
         if on == self.fe_music {
             return;
@@ -23298,7 +23338,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         if self.pause_font.is_none() {
             if let Some(g) = &mut self.gfx {
                 let fonts = self.game.scene_dir.join("strings").join("fonts");
-                self.pause_font = font::Font::load(&mut g.ui, &g.device, &g.queue, &fonts, "smallspace").map_err(|e| log::warn!("menu font: {e:#}")).ok();
+                self.pause_font = font::Font::load(&mut g.ui, &g.device, &g.queue, &fonts, "smallspace").map(|f| match self.game.tune_dir.as_deref() { Some(t) => f.with_arrows(&mut g.ui, &g.device, &g.queue, std::path::Path::new(t)), None => f }).map_err(|e| log::warn!("menu font: {e:#}")).ok();
             }
         }
     }
@@ -23787,7 +23827,10 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
     fn update_title(&mut self) {
         // The pad word, with the keyboard's menu keys through the PC map (Input::menu_keys): every port's, as the
         // menus' reader takes them (FUN_00421550, mask 0x33331).
-        let pad = self.input.menu_pad_buttons() | self.input.menu_keys(&self.keys);
+        if self.title.as_ref().is_some_and(|t| t.prev_pad == u32::MAX) {
+            self.input.block_menu_presses();
+        }
+        let (new, repeats) = self.input.menu_presses(&self.keys);
         let (cursor, buttons) = self.menu_cursor();
         let wheel = self.take_wheel();
         let Some(t) = &mut self.title else { return };
@@ -23795,9 +23838,8 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         let dt = t.last.elapsed().as_secs_f32().min(0.1);
         t.last = Instant::now();
         // A button held from the movies does not count until it is released (the first update only records it).
-        let mut pressed = if t.prev_pad == u32::MAX { 0 } else { (pad ^ t.prev_pad) & pad };
-        pressed |= wheel;
-        t.prev_pad = pad;
+        t.prev_pad = 0;
+        let mut pressed = new | repeats | wheel;
         let clicked = buttons & !t.prev_mouse;
         t.prev_mouse = buttons;
         let moved = self.mouse_moved;
@@ -24138,12 +24180,12 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                 hud.extend(replay_help_sprites(&self.game, g.huds.first(), f, rect));
             } else if self.game.replaying && self.game.replay.as_ref().is_some_and(|r| r.show_text) {
                 let fonts = self.game.scene_dir.join("strings").join("fonts");
-                self.pause_font = font::Font::load(&mut g.ui, &g.device, &g.queue, &fonts, "smallspace").map_err(|e| log::warn!("replay font: {e:#}")).ok();
+                self.pause_font = font::Font::load(&mut g.ui, &g.device, &g.queue, &fonts, "smallspace").map(|f| match self.game.tune_dir.as_deref() { Some(t) => f.with_arrows(&mut g.ui, &g.device, &g.queue, std::path::Path::new(t)), None => f }).map_err(|e| log::warn!("replay font: {e:#}")).ok();
             }
         }
         if (self.game.garage || !self.game.world_labels.is_empty() || self.game.editor.is_some() || self.game.race.as_ref().is_some_and(|(_, c)| c.state == 2)) && self.pause_font.is_none() {
             let fonts = self.game.scene_dir.join("strings").join("fonts");
-            self.pause_font = font::Font::load(&mut g.ui, &g.device, &g.queue, &fonts, "smallspace").map_err(|e| log::warn!("label font: {e:#}")).ok();
+            self.pause_font = font::Font::load(&mut g.ui, &g.device, &g.queue, &fonts, "smallspace").map(|f| match self.game.tune_dir.as_deref() { Some(t) => f.with_arrows(&mut g.ui, &g.device, &g.queue, std::path::Path::new(t)), None => f }).map_err(|e| log::warn!("label font: {e:#}")).ok();
         }
         let (label_text, label_lines) = match &self.pause_font {
             Some(f) => world_label_layers(&self.game, f, g.ui.white(), rect),
@@ -24182,9 +24224,11 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         };
         if let (Some(s), Some(hd)) = (self.navsys.as_mut().filter(|s| !s.n.hidden), g.huds.first()) {
             if let Some(tune) = self.game.tune_dir.as_deref() {
-                for (key, image) in s.panel_images() {
+                let images = s.panel_images();
+                let alpha = s.panel_alpha(&images);
+                for (key, image) in images {
                     nav_title.extend(g.nav_layers.panel(&mut g.ui, &g.device, &g.queue, std::path::Path::new(tune),
-                        self.args.settings.lang(), key, &image, rect));
+                        self.args.settings.lang(), key, &image, rect).map(|p| mc3_render::ui::Sprite { color: [p.color[0], p.color[1], p.color[2], alpha], ..p }));
                 }
             }
             if let (Some(area), Some(mut input)) = (g.nav_layers.viewport(s.city, s.menu.locked[s.city]), hud_input(hd, &self.game, &self.args.settings)) {
@@ -24232,6 +24276,16 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         } else { rect };
         let navsys_triangles = if let Some(s) = &mut self.garage_movie {
             let mut triangles = Vec::new();
+            if let (false, Some(color), Some(tune)) = (s.hidden, s.hud_preview_color(self.game.hud_color), self.game.tune_dir.as_deref()) {
+                if s.hud_preview.is_none() {
+                    let dir = &self.game.scene_dir;
+                    s.hud_preview = hud::ColorPreview::load(&mut g.ui, &g.device, &g.queue, std::path::Path::new(tune), &dir.join("hud"), &dir.join("strings").join("fonts"))
+                        .map_err(|e| log::warn!("hud colour preview: {e:#}")).ok();
+                }
+                if let Some(preview) = &mut s.hud_preview {
+                    nav_base.extend(preview.sprites(&g.ui, &g.queue, color, rect));
+                }
+            }
             if !s.hidden {
                 if let Some(hud) = &mut s.hud {
                     triangles.extend(flash_triangles(&mut g.ui, &g.device, &g.queue, &hud.player, &mut hud.textures, rect));

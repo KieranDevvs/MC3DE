@@ -139,7 +139,7 @@ address,status,purpose,where
 001AC790,replaced,destructor,Rust drop
 001AD018,replaced,unload music and speech managers,sound.rs drop / stop_city
 001AD348,unused,"No call, pointer or table reaches it",
-001AD3F8,gap,start half-second music fade before leaving a race,GU-196
+001AD3F8,ported,start half-second music fade before leaving a race,sound.rs Music::fade_out
 001AD410,helper,Accessor,its callers
 001AD998,unused,"No call, pointer or table reaches it",
 001AE140,replaced,memory card operation state machine,ps2save.rs / save.rs file saves; PS2 card I/O
@@ -2524,7 +2524,7 @@ address,status,purpose,where
 002903E0,ported,sets one career map movie variable,navsys.rs set_text and panel state
 00290418,helper,Accessor,its callers
 00290420,helper,Accessor,its callers
-00290428,gap,Tells whether to restart the clip panel fade,GU-196
+00290428,ported,Tells whether to restart the clip panel fade,main.rs NavsysScreen::panel_alpha
 00290430,replaced,Registers career map movie tune,navsys.rs
 00290D80,ported,Locks a prompt as notice only,nav_menu.rs
 00290DA8,replaced,movie variable array handling,navsys.rs
@@ -3190,7 +3190,7 @@ address,status,purpose,where
 002C6640,ported,hand reflector-insert rim colour to the car,garage paint / mc3-render rim colour
 002C6650,helper,Accessor,its callers
 002C6658,ported,Pick the damaged or clean paint map,paint.rs
-002C7478,gap,"Whether chosen rim, tyre profile and height fit the arch",GU-199
+002C7478,ported,"Whether chosen rim, tyre profile and height fit the arch",garage_movie/body.rs dimension_status
 002C7600,ported,test whether a window row is dented enough to break,carsim/damage.rs
 002C7640,unused,"No call, pointer or table reaches it",
 002C8C70,ported,Hand over the body-changed flag after damage,"carsim/damage.rs, vehicle.rs"
@@ -3744,12 +3744,12 @@ address,status,purpose,where
 00323958,replaced,flash player glue,flash.rs player and globals
 003239E8,replaced,flash player glue,flash.rs player and globals
 00323A08,ported,copy localised string into garage prompt buffer,garage_movie.rs
-00323B20,gap,"HUD colour preview in Paint Shop, speedometer and clock",GU-197
+00323B20,ported,"HUD colour preview in Paint Shop, speedometer and clock",hud.rs ColorPreview
 00323BA0,replaced,flash player glue,flash.rs player and globals
-00323C18,gap,"HUD colour preview in Paint Shop, speedometer and clock",GU-197
-00323DA8,gap,"HUD colour preview in Paint Shop, speedometer and clock",GU-197
-00323F78,gap,"HUD colour preview in Paint Shop, speedometer and clock",GU-197
-00323FC0,gap,"HUD colour preview in Paint Shop, speedometer and clock",GU-197
+00323C18,ported,"HUD colour preview in Paint Shop, speedometer and clock",garage_movie/paint.rs hud_color
+00323DA8,ported,"HUD colour preview in Paint Shop, speedometer and clock",hud.rs ColorPreview
+00323F78,ported,"HUD colour preview in Paint Shop, speedometer and clock",hud.rs ColorPreview
+00323FC0,ported,"HUD colour preview in Paint Shop, speedometer and clock",hud.rs ColorPreview
 00324088,ported,Same body as FUN_00308F98,FUN_00308F98
 00324280,ported,add a name to garage menu table,garage.rs
 003243F8,ported,build the garage menu name table,garage.rs
@@ -3773,8 +3773,8 @@ address,status,purpose,where
 00327A28,ported,Garage performance preview: test drive figures and bars,garage_movie/stats.rs
 00328CC8,ported,cash and unlock-all check in shop,garage_movie paint/detail; cheat flag never set
 00328E58,ported,fill part ownership and lock rows,"garage_movie/body.rs, unlocks.rs"
-00329128,gap,"paint type locks ported, but ColorShift alone should also open Pearlescent",GU-197
-00329430,gap,wheel dimension rows refused when combination does not fit,GU-199
+00329128,ported,paint type locks,garage_movie/paint.rs
+00329430,ported,wheel dimension rows refused when combination does not fit,garage_movie/body.rs dimension_status
 00329790,ported,Letters row shut for plate styles without letters,garage_movie/detail.rs
 003299C8,ported,buy custom colour or lettering,garage_movie/lettering.rs
 0032ADB0,ported,"remember fitted paint, decal or vinyl colour","garage_movie/paint.rs, detail.rs"
@@ -3785,8 +3785,8 @@ address,status,purpose,where
 0032DD20,ported,Garage performance preview: test drive figures and bars,garage_movie/stats.rs
 0032F0A0,ported,Garage performance preview: test drive figures and bars,garage_movie/stats.rs
 0032F6C8,ported,Garage performance preview: test drive figures and bars,garage_movie/stats.rs
-0032FF68,gap,"help text ported; CityUnlocked (session city) never set on the shop movie",GU-197
-003302D0,gap,"help text ported; CurrentTaillight never set on the shop movie",GU-197
+0032FF68,ported,help text and CityUnlocked,garage_movie.rs CityUnlocked
+003302D0,ported,help text and CurrentTaillight,garage_movie.rs CurrentTaillight
 003304F0,ported,Paint Shop context help text,garage_movie/help.rs
 00330730,ported,Detail Shop context help text,garage_movie/help.rs
 003308B8,ported,top level garage help text,garage_movie.rs help
@@ -3803,14 +3803,14 @@ address,status,purpose,where
 00334F88,ported,load a vehicle profile; profile list,garage_movie/vehicles.rs
 00335370,ported,garage main menu state and shop locks,"garage_movie/vehicles.rs shop_status (uncommitted), garage_movie.rs"
 00335BC0,unused,"No call, pointer or table reaches it",
-00335BC8,gap,show song title in the garage music widget,GU-197
-00335CA0,gap,"fixed garage texts ported; the rider confirmation text differs",GU-197
+00335BC8,ported,show song title in the garage music widget,garage_movie.rs show_song
+00335CA0,ported,fixed garage texts,garage_movie.rs
 00336F38,ported,read movie selection and row availability,garage_movie.rs and submodules
 00337108,ported,read movie selection and row availability,garage_movie.rs and submodules
 003373B0,replaced,wait for a missing controller in garage,"PC decision, GU-150"
 003374B0,ported,read movie selection and row availability,garage_movie.rs and submodules
-003388D8,gap,"HUD colour preview in Paint Shop, speedometer and clock",GU-197
-003388F8,ported,draw the garage movies,garage_movie.rs draw (HUD preview is the gap at 323b20)
+003388D8,ported,"HUD colour preview in Paint Shop, speedometer and clock",hud.rs ColorPreview
+003388F8,ported,draw the garage movies,garage_movie.rs draw
 00338AF8,helper,Returns a constant,its callers
 00338B08,replaced,menu framework helper or vtable forward,frontend.rs / pause.rs own the menu stack
 00338E38,replaced,menu framework helper or vtable forward,frontend.rs / pause.rs own the menu stack
@@ -6154,7 +6154,7 @@ address,status,purpose,where
 00420828,replaced,Picks the image for an icon widget,frontend.rs
 004208C8,replaced,construct menu pad reader,"input.rs, frontend.rs"
 004209B8,ported,Same body as FUN_00308F98,FUN_00308F98
-004209E0,gap,"Default menu input settings: repeat times, stick threshold",GU-188
+004209E0,ported,"Default menu input settings: repeat times, stick threshold",input.rs MenuRepeat
 00420C40,replaced,"Menu pad reader: enabling, hiding and removal",input.rs menu_pad_buttons / frontend.rs
 00420DB0,replaced,"Menu pad reader: enabling, hiding and removal",input.rs menu_pad_buttons / frontend.rs
 00420EE8,ported,merge pads' menu buttons,"input.rs, main.rs"
@@ -6171,8 +6171,8 @@ address,status,purpose,where
 00421318,ported,Assign a pad button to a menu event slot,"frontend.rs, keyboard.rs slot moves"
 00421328,unused,"No call, pointer or table reaches it",
 00421330,ported,Dispatch a menu input slot query by index (0-11),"frontend.rs, keyboard.rs"
-00421408,gap,Decides when a held menu button repeats,GU-188
-00421798,gap,Left stick moves the menu cursor,GU-188
+00421408,ported,Decides when a held menu button repeats,input.rs MenuRepeat
+00421798,ported,Left stick moves the menu cursor,input.rs stick_buttons
 00421A18,replaced,Menu pad reader: pressure values and modifiers,input.rs
 00421C58,replaced,Menu pad reader: pressure values and modifiers,input.rs
 00421DB8,replaced,Menu pad reader: pressure values and modifiers,input.rs
@@ -7964,7 +7964,7 @@ address,status,purpose,where
 004AEAE0,replaced,zeroes a car's ownership record,"save.rs, ps2save.rs records"
 004AF748,unused,"No call, pointer or table reaches it",
 004AF7F0,ported,vehicle list record of a car name,"main.rs, hud.rs vehicle classes"
-004AF9B0,gap,"tyre fits wheel arch at this rim, profile and height",GU-199
+004AF9B0,ported,"tyre fits wheel arch at this rim, profile and height",carsim/carcfg.rs tyre_fits
 004AFA60,helper,Accessor,its callers
 004AFA78,helper,Accessor,its callers
 004AFE48,ported,sets a fitted logo or badge byte and its dirty bit,garage_movie/logos.rs
@@ -10669,7 +10669,7 @@ address,status,purpose,where
 0058A478,ported,Whether a list shows one row less,frontend.rs
 0058A820,ported,"menu list rows, colours, columns and row draw","pause.rs, frontend.rs"
 0058A840,ported,Row under the mouse cursor,frontend.rs
-0058AB58,gap,scroll arrows on lists longer than their box,GU-196
+0058AB58,ported,scroll arrows on lists longer than their box,pause.rs PauseMenu::arrows
 0058B268,ported,List colour tune fields,frontend.rs; .NET tune export
 0058B390,unused,"No call, pointer or table reaches it",
 0058B3C0,helper,Accessor,its callers
@@ -10677,10 +10677,10 @@ address,status,purpose,where
 0058B430,unused,"No call, pointer or table reaches it",
 0058B470,ported,Same body as FUN_0024CB38,FUN_0024CB38
 0058B4B0,unused,"No call, pointer or table reaches it",
-0058B4E0,gap,scroll arrows on lists longer than their box,GU-196
-0058B550,gap,scroll arrows on lists longer than their box,GU-196
-0058B5B0,gap,scroll arrows on lists longer than their box,GU-196
-0058B750,gap,scroll arrows on lists longer than their box,GU-196
+0058B4E0,ported,scroll arrows on lists longer than their box,pause.rs PauseMenu::arrows
+0058B550,ported,scroll arrows on lists longer than their box,pause.rs PauseMenu::arrows
+0058B5B0,ported,scroll arrows on lists longer than their box,pause.rs PauseMenu::arrows
+0058B750,ported,scroll arrows on lists longer than their box,pause.rs PauseMenu::arrows
 0058B9E0,replaced,default texture lookup for a list arrow,see 58ab58; constructor detail
 0058B9F0,unused,Race fountain ambient emitters and their voices,no shipped event 53 starts them
 0058BA38,unused,"No call, pointer or table reaches it",

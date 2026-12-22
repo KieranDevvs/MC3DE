@@ -138,6 +138,23 @@ mod tests {
         (1..30).find(|&r| entry(p, key, r) == name).unwrap_or_else(|| panic!("{key}: {name}"))
     }
 
+    /// The overlay movie takes a song's title (`Screen::show_song`) and answers by clearing `musicChanged`.
+    #[test]
+    fn the_overlay_takes_a_song_title() {
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/flash/garage.pck");
+        if !file.exists() {
+            return;
+        }
+        let mut p = load_flash(&file).unwrap();
+        p.step().unwrap();
+        p.set_global("musicTrack", Value::Str("Artist".into()));
+        p.set_global("musicChanged", Value::Int(1));
+        for _ in 0..30 {
+            p.step().unwrap();
+        }
+        assert_eq!(p.get_global("musicChanged").int(), 0);
+    }
+
     /// The names and texts read live in the garage (customisation.md "Select help"); the rest from the five functions.
     #[test]
     fn every_place_has_its_text() {

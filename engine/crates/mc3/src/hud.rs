@@ -795,6 +795,54 @@ impl Gauge {
     }
 }
 
+/// The Paint Shop's HUD colour preview (FUN_00323B20, garage +0x8C4): a speedometer and a clock of their own, set up
+/// without a player (FUN_00323DA8: slot −1), shown while the Hud menu (0x77) is entered (FUN_003388D8) and drawn
+/// under the movies (FUN_003388F8) in the previewed colour (FUN_00323C18).
+pub struct ColorPreview {
+    dial: image::RgbaImage,
+    gauge: Gauge,
+    bold: crate::font::Font,
+    color: Option<[f32; 4]>,
+}
+
+/// The clock's value without a race (0x274620).
+const PREVIEW_CLOCK: f32 = 754.569;
+
+impl ColorPreview {
+    pub fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path, fonts_dir: &Path) -> Result<ColorPreview> {
+        let mut gauge = Gauge::load(ui, device, queue, tune_dir, hud_dir, Slot::SINGLE, &GaugeKeys { textures: &[], ..SPEEDOMETER }, [1.0; 4])?;
+        (gauge.pos, gauge.scaling) = ((350.0, 240.0), 1.199);
+        // FUN_00294448 without a car: `hud_speed_3`, and the needle rests at 0.
+        let png = hud_dir.join("hud_speed_3.png");
+        let dial = image::open(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
+        let (w, h) = dial.dimensions();
+        gauge.dials.push((ui.add_dynamic_texture_sampled(device, w, h, UiSampling::TEX_NEAREST), (w as f32, h as f32)));
+        Ok(ColorPreview { dial, gauge, bold: crate::font::Font::load(ui, device, queue, fonts_dir, "spaceout-bold")?, color: None })
+    }
+
+    /// The sprites over `rect`, the 512 x 448 frame's place in the window.
+    pub fn sprites(&mut self, ui: &UiLayer, queue: &wgpu::Queue, color: [f32; 4], rect: (f32, f32, f32, f32)) -> Vec<Sprite> {
+        if self.color.replace(color) != Some(color) {
+            let mut img = self.dial.clone();
+            tint_green(&mut img, color);
+            ui.update_texture(queue, self.gauge.dials[0].0, &img);
+        }
+        let (sx, sy) = (rect.2 / FRAME_W, rect.3 / FRAME_H);
+        let mut out = Vec::new();
+        self.gauge.draw(sx, sy, 0, 0.0, &mut out);
+        RaceText::text(&self.bold, &race_time_text(PREVIEW_CLOCK, 1e-8), (135.0, 340.0), CLOCK_MAIN_SCALE, text_color(element_color(color)), CLOCK_BOX, sx, sy, &mut out);
+        for s in &mut out {
+            s.dst[0] += rect.0;
+            s.dst[1] += rect.1;
+            for p in s.corners.iter_mut().flatten() {
+                p[0] += rect.0;
+                p[1] += rect.1;
+            }
+        }
+        out
+    }
+}
+
 /// FUN_002790E8 on a texture's palette (here on its texels, which hold the palette's colours): every colour whose
 /// green is at least 17 above its red and its blue becomes the HUD colour (FUN_00271E30) × green / 255. Its alpha is
 /// the HUD colour's × green / 255, halved a second time, so full green is half as opaque as the colour.

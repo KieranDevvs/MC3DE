@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 434 / 453 items checked (96%)**
+**Progress: 437 / 453 items checked (96%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -3099,14 +3099,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       - Kept city: states 1 and 2 kept or reloaded look the same, because every entry to app state 2 runs FUN_001A3AA8,
         which puts the props, windows and made parts back (FUN_003920C8) and resets traffic, peds and cops. Garage
         props in the port's city scene only cost a reload. The difference is load time alone.
-- [ ] GU-199 The wheel dimensions' greyed rows (Visual Shop, Wheels, the Dimensions menus; opened 2026-12-22, found by the
-      function audit). The port offers every rim size, profile and ride height; the game greys (status `6`) those that do
-      not fit. Traced: FUN_0032A098 → FUN_00329430 → FUN_002C7478 → FUN_004AF9B0 tests half the tyre's diameter
-      (FUN_004AF978) and the ride-height offset DAT_00669B48[index] against the car's limits (render object +0x314); Rear
-      Dimensions also limits the rim size to 2 steps and the ride height to 5 from the reference value and refuses every
-      profile when the vehicle record's +8 is not 4; ride-height rows, and the Ride Height row itself, are greyed at
-      suspension level 0 (FUN_004AE568 category 2); FUN_00328158 greys the Dimensions row through FUN_004B2158. To do: port
-      the rules, then compare a car's lists with a live state.
+- [x] GU-199 The wheel dimensions' greyed rows (Visual Shop, Wheels, the Dimensions menus; opened and closed 2026-12-22, found
+      by the function audit). Sizes that do not fit are status `6`: FUN_0032A098 → FUN_00329430 → FUN_002C7478 → FUN_004AF9B0,
+      with the rear limits and the suspension rule (customisation.md "Row statuses"). Verified by unit tests, a test that
+      every four-wheeled car's factory wheels fit, and the 350Z's list in the running port (15" to 20"). Not compared
+      with a live PS2 list.
 - [x] GU-186 A scared walker's head turn (X-11, `peds::HeadTurn`; opened and closed 2026-12-22, found while tracing
       FUN_004607E8): an alert walker, or one beside a stopped car, within 14 m turns its head to the player's car. Traced, ported and
       read live (peds.md "Head turn"); test `a_scared_head_turns_to_the_car`. Not compared as images.
@@ -3125,7 +3122,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       traffic shifts it (inferred from the code, not isolated). Open: store the new
       references on merging; the rest was not compared with the running PS2 game.
 - [ ] GU-188 Menu input: a held button repeats after 0.5 s, then every 0.15 s (FUN_004209E0, FUN_00421408), and the left
-      stick past 0.7 moves the cursor (FUN_00421798). The port takes new button presses only.
+      stick past 0.7 moves the cursor (FUN_00421798). Ported 2026-12-22 (`input::MenuRepeat`, frontend.md "Menu lists"; test
+      `held_menu_buttons_repeat`). Open: the timing in the running PS2 game, and what a button held while a menu opens
+      does (the port ignores it until released).
 - [ ] GU-189 City cards and signs: `city_flarebg` / `city_flarelightmap` cards turn about their Y axis to the camera, scroll out
       of step and are mirrored by position (FUN_005971C0); `city_texanimation` signs change frame (FUN_00597958). Drawn
       fixed and still. Corrects GU-31 / F-34, which gave these classes the car's shaders.
@@ -3143,13 +3142,17 @@ values below are interim placeholders that keep the engine runnable; each must b
       reproduce a PS2 sampling choice is undecided.
 - [ ] GU-195 Break parts and props: impact and bounce sounds (FUN_0038B2E0, FUN_0038B510), a knocked prop's pitch by force
       (FUN_00388678), the oldest part beyond 200 m freed (FUN_00394190).
-- [ ] GU-196 Small screen effects: scroll arrows on long lists (FUN_0058AB58), the career map picture's 0.5 s fade
-      (FUN_00290428), the 0.5 s music fade when leaving a race (FUN_001AD3F8).
-- [ ] GU-197 Garage remainder: the Hud menu's colour preview, speedometer and clock (FUN_00323B20, FUN_003388D8), the
-      rider confirmation text CF_Use_Rider (FUN_00335CA0), the song title in the garage's music widget (FUN_00335BC8),
-      `CityUnlocked` (FUN_0032FF68) and `CurrentTaillight` (FUN_003302D0) on the shop movies, and FUN_00329128's lock order:
-      winning ColorShift_reward alone also opens Pearlescent, while the port keeps it shut. Closed by fa7151dc: the
-      other paint type locks, the help texts and the plate Letters row. The wheel fit rules are GU-199.
+- [x] GU-196 Small screen effects (opened and closed 2026-12-22): scroll arrows on long lists (FUN_0058AB58; seen on the
+      controller settings' list), the career map picture's 0.5 s fade (FUN_00290428, FUN_00277CA0) and the 0.5 s music fade
+      when leaving a race (FUN_001AD3F8, FUN_001A5048). Frontend.md "Menu lists", audio.md. Tests
+      `scroll_arrows_stand_where_rows_are_hidden`, `the_music_fades_when_a_race_is_left`; the picture's fade was traced and
+      not seen in a run.
+- [x] GU-197 Garage remainder (opened and closed 2026-12-22): the Hud menu's colour preview, speedometer and clock
+      (FUN_00323B20, FUN_003388D8; seen in renders), the rider confirmation text CF_Use_Rider (FUN_00335CA0), the song title in
+      the garage's music widget (FUN_00335BC8), `CityUnlocked` (FUN_0032FF68), `CurrentTaillight` (FUN_003302D0) and
+      ColorShift_reward also opening Pearlescent (FUN_00329128). Customisation.md "The Hud menu's preview". The texts,
+      title and movie values were not seen on screen. Closed earlier by fa7151dc: the other paint type locks, the help
+      texts and the plate Letters row.
 - [ ] GU-198 Unsettled functions: buoyancy (FUN_0030C6B8, FUN_0030C638, FUN_0030C668: a breakpoint on the first settles it),
       FUN_002DCF20 (no caller found), FUN_0031A308 (a deleted user race on returning to the front end), FUN_001A3D50 (60
       settling steps at session start).

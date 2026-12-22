@@ -1101,6 +1101,8 @@ struct Music {
     index: i32,
     /// DAT_006144C8: the 0.33 s guard between steps, counted down by dt in the manager update FUN_001ADEC8.
     guard: f32,
+    /// +8: seconds of the leaving fade left.
+    fade: f32,
     /// The song-title string ids FUN_001ADA78 queued (as HUD splash 24) since the game last took them.
     titles: Vec<String>,
     /// The city folder of the front-end / garage / race-editor lists (FUN_004B7168, the current city's name).
@@ -1143,7 +1145,7 @@ impl Music {
         let over = [won, lost];
         let transitions = read(root.join("tune").join("playlist").join("transitions.play"));
         // The song pick draws from the game's one rand() seed DAT_006D5558 (GU-35).
-        Music { root: root.to_path_buf(), playlist, race, over, transitions, quiet: false, rand: GameRand::shared(), slot: StreamSlot::default(), voice: StreamVoice::new(root, walla_level), hold: 0.0, menus: false, enabled: true, title: String::new(), index: 0, guard: 0.0, titles: Vec::new(), city: "sd".into(), on: true }
+        Music { root: root.to_path_buf(), playlist, race, over, transitions, quiet: false, rand: GameRand::shared(), slot: StreamSlot::default(), voice: StreamVoice::new(root, walla_level), hold: 0.0, menus: false, enabled: true, title: String::new(), index: 0, guard: 0.0, fade: 0.0, titles: Vec::new(), city: "sd".into(), on: true }
     }
 
     /// Music events 2 / 6 (FUN_001ADD88 with 0 `frontend` / 1 `raceeditor`) and 0 (FUN_001ADC58, `garage`): +7 = 0,
@@ -1178,10 +1180,32 @@ impl Music {
     /// race's FUN_001AD2A0 brings the race list back.
     fn leave_list(&mut self, audio: &Audio) {
         self.stop(audio, true);
+        self.fade = 0.0;
         self.menus = false;
         self.quiet = false;
         self.playlist = Playlist::parse("");
         self.titles.clear();
+    }
+
+    /// FUN_001AD3F8: no further song, and the playing one fades out over +8 = 0.5 s.
+    fn fade_out(&mut self) {
+        self.quiet = false;
+        self.playlist = Playlist::parse("");
+        self.titles.clear();
+        self.fade = 0.5;
+    }
+
+    /// The fade in FUN_001ADEC8: the volume 2 · +8, then the stop.
+    fn fade_step(&mut self, audio: &Audio, dt: f32) {
+        if self.fade <= 0.0 {
+            return;
+        }
+        let gate = self.gate();
+        self.slot.set_volume(2.0 * self.fade, MUSIC, gate, &mut self.voice.with(audio));
+        self.fade -= dt;
+        if self.fade <= 0.0 {
+            self.stop(audio, true);
+        }
     }
 
     /// The options' tests on the slot (`Gate`).
@@ -1201,6 +1225,7 @@ impl Music {
         let Some(song) = usize::try_from(self.index).ok().and_then(|i| self.playlist.songs.get(i)) else { return };
         let gate = self.gate();
         self.title = song.rsplit(['\\', '/']).next().unwrap_or(song).replace('_', " - ");
+        self.fade = 0.0;
         self.slot.set_volume(1.0, MUSIC, gate, &mut self.voice.with(audio));
         self.slot.start(MUSIC, song, gate);
     }
@@ -1282,6 +1307,7 @@ impl Music {
     /// The manager update FUN_001ADEC8: a song is picked while channel 0 has neither one playing nor one to come. With
     /// the Music option at 0 that is every frame.
     fn update(&mut self, audio: &Audio, dt: f32) {
+        self.fade_step(audio, dt);
         self.guard = (self.guard - dt).max(0.0);
         self.hold = (self.hold - dt).max(0.0);
         if self.enabled && !self.playlist.songs.is_empty() && !self.slot.busy(MUSIC) && !self.slot.waiting(MUSIC, &self.voice.with(audio)) && self.hold <= 0.0 {
@@ -3067,6 +3093,16 @@ impl GameAudio {
     }
 
     /// Music events 3 (front-end leave, FUN_001BE9A0) and 1 (garage leave, FUN_001BE4C8).
+    /// A race or the garage is left for a load.
+    pub fn music_fade_out(&mut self) {
+        self.music.fade_out();
+    }
+
+    pub fn music_fade_step(&mut self, dt: f32) {
+        self.music.fade_step(&self.audio, dt);
+        self.music.update_slot(&self.audio);
+    }
+
     pub fn music_leave_list(&mut self) {
         self.music.leave_list(&self.audio);
     }
@@ -3768,6 +3804,27 @@ mod tests {
         assert!(!a.take_upgrade_line());
         a.update(None, 1.0 / 30.0, 1.0 / 30.0);
         assert!(!a.take_upgrade_line());
+    }
+
+    /// Leaving a race: the list is gone at once, the song 0.5 s later.
+    #[test]
+    fn the_music_fades_when_a_race_is_left() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/engine/audio");
+        if !root.join("tune/playlist/city/atlanta/music/frontend.play").exists() {
+            return;
+        }
+        let mut a = GameAudio::with(Audio::offline(), &root, None, Some("atlanta"), engine_sound::AudioLevels::default());
+        a.music_race_start();
+        a.update_streams(None, None, 0.02);
+        assert!(a.music.slot.busy(MUSIC));
+        a.music_fade_out();
+        assert_eq!(a.music_list_len(), 0);
+        for _ in 0..4 {
+            a.music_fade_step(0.1);
+        }
+        assert!(0.0 < a.music.fade && a.music.slot.busy(MUSIC));
+        a.music_fade_step(0.11);
+        assert!(!a.music.slot.busy(MUSIC));
     }
 
     /// The front-end, garage and race-editor lists (music events 2, 0, 6) load from the city's folder, and leaving

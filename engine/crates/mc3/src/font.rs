@@ -21,6 +21,8 @@ struct Glyph {
 }
 
 pub struct Font {
+    /// The lists' scroll arrows, up and down (`load_arrows`).
+    pub arrows: Option<[UiTexture; 2]>,
     glyphs: Vec<Glyph>,
     pages: Vec<UiTexture>,
     outline: Vec<UiTexture>,
@@ -107,6 +109,7 @@ impl Font {
             }
         }
         Ok(Font {
+            arrows: None,
             cell: glyphs.iter().map(|g| g.w + g.b).fold(0.0, f32::max),
             glyphs,
             pages,
@@ -119,6 +122,13 @@ impl Font {
             descent: header.get(5).copied().unwrap_or(0.0),
             half: if smooth(name) { 0.5 } else { 0.0 },
         })
+    }
+
+    /// The menus' font with the images every list owns (FUN_005864B0).
+    pub fn with_arrows(mut self, ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path) -> Font {
+        let mut load = |name| crate::navsys_draw::load_texture(ui, device, queue, tune_dir, name, Default::default()).map_err(|e| log::warn!("{name}: {e:#}")).ok();
+        self.arrows = load("ui_arrowup").zip(load("ui_arrowdown")).map(|(u, d)| [u, d]);
+        self
     }
 
     fn glyph(&self, ch: u32) -> Option<&Glyph> {

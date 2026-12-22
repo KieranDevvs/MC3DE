@@ -117,6 +117,57 @@ impl WheelSettings {
     }
 }
 
+/// FUN_002C7478 → FUN_004AF9B0: whether a tyre of this rim (12..28), profile (0..7) and ride height (0..14) fits the
+/// arch of `axle` on a car of body geometry `g`: with r half the tyre's diameter and o the ride offset, r + o reaches
+/// the axle's low limit plus +0x30, r − o stays within +0x0C / +0x10, and r within half of +0x14 / +0x18 (the former
+/// limit when that is not above 0).
+pub fn tyre_fits(g: &super::upgrade::Geometry, axle: usize, rim: u8, profile: u8, ride: u8) -> bool {
+    let (Some(rim), Some(ratio), Some(&o)) = (usize::from(rim).checked_sub(12).and_then(|i| RIM_DIAMETERS.get(i)), PROFILE_RATIOS.get(usize::from(profile)), RIDE_OFFSETS.get(usize::from(ride))) else { return false };
+    let (low, high, largest) = if axle == 0 { (g.g24, g.g0c, g.g14) } else { (g.g28, g.g10, g.g18) };
+    let largest = if largest * 0.5 <= 0.0 { high } else { largest * 0.5 };
+    let r = rim / ratio * 0.5;
+    low + g.g30 <= r + o && r - o <= high && r <= largest
+}
+
+/// The shipped cars' own wheels (out/, git-ignored; skipped without it) all fit their arches. Motorcycles have no
+/// limits and no Dimensions menu.
+#[cfg(test)]
+#[test]
+fn every_cars_own_wheels_fit() {
+    let out = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out");
+    let Ok(files) = std::fs::read_dir(out.join("engine/audio/vehicles")) else { return };
+    let mut checked = 0;
+    for path in files.flatten().map(|f| f.path()) {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let Some(vp) = name.strip_suffix(".physics.json").filter(|n| n.starts_with("vp_")) else { continue };
+        let Ok(cfg) = crate::Tune::load(out.join("assets/tune/vehicle/customdata").join(format!("{vp}.carcfg"))) else { continue };
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let Ok(g) = serde_json::from_value::<super::upgrade::Geometry>(v["Geometry"].clone()) else { continue };
+        if g.g0c <= 0.0 || cfg.f32("TireProfile0", -1.0) < 0.0 {
+            continue;
+        }
+        for a in 0..2 {
+            let v = |k: &str| cfg.f32(&format!("{k}{a}"), 0.0) as u8;
+            assert!(tyre_fits(&g, a, v("RimSize"), v("TireProfile"), v("RideHeight")), "{vp} axle {a}");
+        }
+        checked += 1;
+    }
+    assert!(70 < checked, "{checked} cars");
+}
+
+#[cfg(test)]
+#[test]
+fn a_tyre_fits_between_the_arch_limits() {
+    let g = super::upgrade::Geometry { g0c: 0.40, g10: 0.36, g14: 0.82, g18: 0.70, g1c: 0.0, g20: 0.0, g24: 0.28, g28: 0.28, g2c: 0.0, g30: 0.01 };
+    // rim_18 / Profile_4: r = 0.5334 / 0.66 / 2 = 0.404.
+    assert!(!tyre_fits(&g, 0, 18, 4, 0));
+    assert!(tyre_fits(&g, 0, 18, 4, 14), "raised by 0.025");
+    // rim_15: r = 0.346; the rear's half of +0x18 is 0.35, and lowered by 0.1 it goes past both limits.
+    assert!(tyre_fits(&g, 1, 15, 4, 0) && !tyre_fits(&g, 1, 15, 4, 4));
+    // rim_16: r = 0.366 is past the rear's largest radius whatever the height.
+    assert!(!tyre_fits(&g, 1, 16, 4, 13));
+}
+
 /// FUN_002DFB60 (player / AI setup) then FUN_002DFCD8(p) (FUN_002E3C08, cars only): the hull's bottom vertices (within
 /// 0.05 of the lowest y, at most 4: car +0x190..+0x19C) go to y' = min(lowest + WD8 + p, the next row's lowest y −
 /// 0.05) and x' = ±(the widest |x| above the bottom − tan(WDC)·(the next row − 0.05 − y')), by the vertex's side.

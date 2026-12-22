@@ -24,6 +24,8 @@ pub(super) struct Catalog {
     dimensions: Option<crate::garage::Fitment>,
     /// The entered menus and the highlighted row the next list was last set for.
     opened: Option<[i32; 6]>,
+    /// The Dimensions menu, value list and highlighted row, and the fitment, `sync_dimensions` last wrote for.
+    synced: Option<([i32; 3], crate::garage::Fitment)>,
 }
 
 /// A part menu of the Visual Shop (FUN_0032BDD0: the menu picks the movie's arrays and the config slot).
@@ -181,13 +183,7 @@ fn dimension_row(p: &flash::Player, fit: &crate::garage::Fitment) -> Option<i32>
         _ => return None,
     };
     let category = name("WheelDimensionNames", "selected3");
-    let key = match category.as_str() {
-        "Rim Size" => "RimSize",
-        "Tire Profile" => "TiresProfile",
-        "Tire Width" => "TiresWidth",
-        "Ride Height" => "RideHeight",
-        _ => return None,
-    };
+    let key = dimension_key(&category)?;
     let names = format!("{key}Names");
     let Value::Object(o) = p.get_global(&names) else { return None };
     let len = p.get(o, "length").int().clamp(0, 200);
@@ -410,6 +406,7 @@ impl Catalog {
         Some(Self {
             dimensions: None,
             opened: None,
+            synced: None,
             wheels: [WheelKind::Rim, WheelKind::Tyre].map(|kind| wheel_catalog(app, p, fitment, kind)),
             pending_wheel: None,
             bike: car.wheel_count() == 2,
@@ -547,6 +544,49 @@ impl Catalog {
     pub(super) fn open_on_fitted(&mut self, p: &mut flash::Player) {
         if p.get_global("boxisonscreen").int() == 0 {
             open_on_fitted(p, &mut self.opened, Some(&self.fitment));
+        }
+    }
+
+    /// The fitted taillights' name (FUN_004AF280 slot 0x13).
+    pub(super) fn taillights(&self) -> Option<&str> {
+        self.parts.iter().find(|v| KINDS[v.kind].key == "TaillightGeomIdx" && v.mesh == self.current[v.kind]).map(|v| v.name.as_str())
+    }
+
+    pub(super) fn in_riders(&self, p: &flash::Player) -> bool {
+        top(p) == "Rider"
+    }
+
+    /// The dimension lists' statuses, written while the list is behind the highlighted row (FUN_00328528), and the
+    /// rows of the Dimensions menus that a car never opens.
+    pub(super) fn sync_dimensions(&mut self, app: &App, p: &mut flash::Player) {
+        if !in_wheels(p) || p.get_global("choice2").int() == 0 || p.get_global("boxisonscreen").int() != 0 {
+            return;
+        }
+        let at = (["choice2", "choice3", "selected3"].map(|k| p.get_global(k).int()), self.fitment);
+        if self.synced.replace(at) == Some(at) {
+            return;
+        }
+        let Some(axles) = Axles::parse(&paint::entry(p, "WheelUpgradesNames", p.get_global("choice2").int())) else { return };
+        let Some(g) = app.game.car.as_ref().and_then(|c| c.sim.as_ref()).and_then(|s| s.tune.geometry.as_ref()) else { return };
+        let suspension = crate::installed_parts(app.args.performance, crate::player_carcfg(&app.args).as_ref())[SUSPENSION];
+        // FUN_00328158: the Tire Profile row; FUN_00328528: the Ride Height row while it is highlighted.
+        let muscle = shown_class(app) == Some(MUSCLE);
+        if axles != Axles::Front {
+            p.set_global_elem("WheelDimensionStatus", 1, Value::Int(if axles == Axles::Both || muscle { 1 } else { 6 }));
+        }
+        let open = p.get_global("choice3").int();
+        let row = if open > 0 { open } else { p.get_global("selected3").int() };
+        let category = paint::entry(p, "WheelDimensionNames", row);
+        if open == 0 && category == "Ride Height" && suspension == 0 {
+            p.set_global_elem("WheelDimensionStatus", 3, Value::Int(6));
+        }
+        let Some(key) = dimension_key(&category) else { return };
+        let names = format!("{key}Names");
+        let Value::Object(o) = p.get_global(&names) else { return };
+        for row in 0..p.get(o, "length").int().clamp(0, 200) {
+            let Some((_, value)) = dimension(&paint::entry(p, &names, row + 1), &category) else { continue };
+            let status = dimension_status(g, &self.fitment, axles, muscle, suspension, &category, value);
+            p.set_global_elem(&format!("{key}Status"), row as usize, Value::Int(status));
         }
     }
 
@@ -745,6 +785,94 @@ fn dimension(id: &str, category: &str) -> Option<(usize, u8)> {
     }
 }
 
+/// The movie arrays of a wheel dimension's values.
+fn dimension_key(category: &str) -> Option<&'static str> {
+    Some(match category {
+        "Rim Size" => "RimSize",
+        "Tire Profile" => "TiresProfile",
+        "Tire Width" => "TiresWidth",
+        "Ride Height" => "RideHeight",
+        _ => return None,
+    })
+}
+
+/// The Dimensions menus (ids 0x25, 0x26 and 0x27).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Axles { Both, Front, Rear }
+
+impl Axles {
+    fn parse(menu: &str) -> Option<Self> {
+        Some(match menu {
+            "Front-Rear Dimensions" => Self::Both,
+            "Front Dimensions" => Self::Front,
+            "Rear Dimensions" => Self::Rear,
+            _ => return None,
+        })
+    }
+}
+
+/// `SuspensionState0` (config +0x5B, FUN_004AE568 category 2) in the performance levels.
+const SUSPENSION: usize = 9;
+/// The vehicle record's class (+8) that FUN_004B2158 tests.
+const MUSCLE: usize = 4;
+
+fn shown_class(app: &App) -> Option<usize> {
+    let list = std::path::Path::new(app.game.tune_dir.as_deref()?).join("vehicle/vehicle.lst");
+    crate::hud::vehicle_classes(&mc3_assets::overlay::read_to_string(list).ok()?).get(&sound::vp_name(app.args.car.as_deref()?)).copied()
+}
+
+/// FUN_0032A098 for slots 0x18, 0x19, 0x1A and 0x1F: a width is 4 when fitted; a rim size, profile or height that
+/// FUN_00329430 refuses is 6, with either axle under Front-Rear, and so is every height without a suspension level.
+/// All others are 1. FUN_00329430 under Rear Dimensions, muscle cars apart: no profile, a rim within 2 steps of the
+/// front's and a height within 5.
+fn dimension_status(g: &crate::carsim::upgrade::Geometry, fit: &crate::garage::Fitment, axles: Axles, muscle: bool, suspension: u8, category: &str, value: u8) -> i32 {
+    let [ride, width, rim, profile] = [2, 4, 6, 8].map(|base| [fit.dimensions[base], fit.dimensions[base + 1]]);
+    // FUN_004AF280 names an unset profile `Profile_4`.
+    let profile = profile.map(|p| if p == 0xFF { 4 } else { p });
+    let own = usize::from(axles == Axles::Rear);
+    if category == "Tire Width" {
+        return if value == width[own] { 4 } else { 1 };
+    }
+    if category == "Ride Height" && suspension == 0 {
+        return 6;
+    }
+    if axles == Axles::Rear && !muscle {
+        let refused = match category {
+            "Tire Profile" => true,
+            "Rim Size" => 2 < value.abs_diff(rim[0]),
+            _ => 5 < value.abs_diff(ride[0]),
+        };
+        if refused {
+            return 6;
+        }
+    }
+    let fits = |a: usize| {
+        let (r, p, h) = match category {
+            "Rim Size" => (value, profile[a], ride[a]),
+            "Tire Profile" => (rim[a], value, ride[a]),
+            _ => (rim[a], profile[a], value),
+        };
+        crate::carsim::carcfg::tyre_fits(g, a, r, p, h)
+    };
+    if fits(own) && (axles != Axles::Both || fits(1)) { 1 } else { 6 }
+}
+
+#[test]
+fn dimensions_that_do_not_fit_are_greyed() {
+    // Radii 0.28..0.40, both axles; rim_18 / Profile_4 is 0.404 and rim_17 0.385.
+    let g = crate::carsim::upgrade::Geometry { g0c: 0.40, g10: 0.40, g14: 0.0, g18: 0.0, g1c: 0.0, g20: 0.0, g24: 0.27, g28: 0.27, g2c: 0.0, g30: 0.01 };
+    let mut fit = crate::garage::Fitment::default();
+    fit.dimensions = [0, 0, 0, 0, 2, 3, 17, 14, 4, 0xFF];
+    let of = |axles, muscle, suspension, category, value| dimension_status(&g, &fit, axles, muscle, suspension, category, value);
+    assert_eq!([17, 18].map(|v| of(Axles::Front, false, 0, "Rim Size", v)), [1, 6]);
+    // The rear's rim stays within 2 steps of the front's 17, except on a muscle car.
+    assert_eq!([14, 15].map(|v| of(Axles::Rear, false, 0, "Rim Size", v)), [6, 1]);
+    assert_eq!(of(Axles::Rear, true, 0, "Rim Size", 14), 1);
+    assert_eq!([false, true].map(|m| of(Axles::Rear, m, 0, "Tire Profile", 4)), [6, 1]);
+    assert_eq!([0, 1].map(|s| of(Axles::Front, false, s, "Ride Height", 0)), [6, 1]);
+    assert_eq!([2, 3].map(|v| of(Axles::Rear, false, 0, "Tire Width", v)), [1, 4]);
+}
+
 fn wheel_selection(p: &flash::Player, mut fit: crate::garage::Fitment)
     -> (String, bool, Option<crate::garage::Fitment>)
 {
@@ -763,13 +891,7 @@ fn wheel_selection(p: &flash::Player, mut fit: crate::garage::Fitment)
     let kind = n("choice3");
     let row = if kind == 0 { n("selected3") } else { kind };
     let category = field("WheelDimension", "Names", row);
-    let key = match category.as_str() {
-        "Rim Size" => "RimSize",
-        "Tire Profile" => "TiresProfile",
-        "Tire Width" => "TiresWidth",
-        "Ride Height" => "RideHeight",
-        _ => return (category, false, None),
-    };
+    let Some(key) = dimension_key(&category) else { return (category, false, None) };
     if kind == 0 { return (category, field("WheelDimension", "Status", row) != "6", None); }
     let row = n("selected4");
     let id = field(key, "Names", row);

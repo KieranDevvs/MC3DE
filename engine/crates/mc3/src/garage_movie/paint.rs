@@ -159,9 +159,28 @@ impl Catalog {
         }
     }
 
+    /// FUN_00323C18: the shown configuration's HUD colour in the Hud menu, None outside it. The custom row shows the
+    /// wheel once it is entered, `installed` before.
+    pub(super) fn hud_color(&self, p: &flash::Player, installed: [f32; 4]) -> Option<[f32; 4]> {
+        if menu(p) != 8 || p.get_global("choice1").int() == 0 {
+            return None;
+        }
+        let Some(f) = self.pending.filter(|f| f.slot == 5) else { return Some(installed) };
+        if f.index != 255 {
+            return Some(self.lists[5].colors.get(usize::from(f.index)).map_or(installed, |c| c.0));
+        }
+        if p.get_global("choice2").int() == 0 {
+            return Some(installed);
+        }
+        let [x, y, a] = Self::wheel(p);
+        let c = mc3_assets::vinyl::color_wheel(x.into(), y.into(), 1.0, true);
+        Some([c[0], c[1], c[2], f32::from(a) / 100.0 * 0.5 + 0.5])
+    }
+
     /// The rows of the menu just opened (FUN_00329128): 1, no label, for the free colours and 2, the price, for the
     /// custom one, as the movies hold them. Nothing marks the fitted colour. Neon other than `none` reads 2, or 3 once
-    /// one was bought (set 0 bit 0x12). Pearlescent and ColorShift paint are shut (5) until their rewards are won.
+    /// one was bought (set 0 bit 0x12). Pearlescent and ColorShift paint are shut (5) until their rewards are won;
+    /// ColorShift's opens both.
     /// FUN_00328158: the neon's Flashing row is open (1) while the car has neon, else shut (6).
     fn sync_rows(&self, app: &App, p: &mut flash::Player, menu: i32, nested: i32) {
         let Some(cfg) = crate::player_carcfg(&app.args) else { return };
@@ -171,8 +190,9 @@ impl Catalog {
         }
         if (menu, nested) == (1, 0) {
             let unlocks = app.visual_unlocks();
-            for (row, reward) in [(3, "Pearlescent_reward"), (4, "ColorShift_reward")] {
-                p.set_global_elem("PaintTypeStatus", row, Value::Int(if unlocks.named(reward) { 1 } else { 5 }));
+            let [pearl, shift] = ["Pearlescent_reward", "ColorShift_reward"].map(|r| unlocks.named(r));
+            for (row, open) in [(3, pearl || shift), (4, shift)] {
+                p.set_global_elem("PaintTypeStatus", row, Value::Int(if open { 1 } else { 5 }));
             }
         }
         if let (Some(save), Some(car)) = (&app.game.save, &app.args.car) {

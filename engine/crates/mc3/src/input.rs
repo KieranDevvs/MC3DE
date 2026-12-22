@@ -11,7 +11,65 @@ use crate::vehicle::Controls;
 use std::collections::HashSet;
 use winit::keyboard::KeyCode;
 
+/// The menus' reader (hudKeyboardInput) between updates: which buttons were down and when each last counted.
+/// FUN_00421408: a button counts when it goes down, again after 0.5 s (DAT_00618CF4) and then every 0.15 s
+/// (DAT_00618CF0) while held. All twelve menu buttons repeat, confirm and back included (DAT_007142E0).
+#[derive(Default)]
+pub struct MenuRepeat {
+    held: u32,
+    /// Down since before the menu opened: these wait for a release (the port's choice, GU-188).
+    blocked: u32,
+    /// The buttons whose last count was the press itself.
+    first: u32,
+    at: [f64; 16],
+    updated: f64,
+}
+
+/// The reader's twelve buttons: all but L3 and R3 (DAT_00714280).
+const MENU_BUTTONS: u32 = 0xFFFF & !0x600;
+
+impl MenuRepeat {
+    /// The buttons that count at `now` (seconds) with `word` held: new presses, and repeats. A quarter second without
+    /// an update means that no menu was open.
+    pub fn update(&mut self, word: u32, now: f64) -> (u32, u32) {
+        if 0.25 < now - self.updated {
+            (self.held, self.blocked) = (word, word);
+        }
+        self.updated = now;
+        self.blocked &= word;
+        let new = word & !self.held;
+        self.held = word;
+        self.first |= new;
+        let mut repeats = 0;
+        for i in 0..16 {
+            let bit = 1 << i;
+            if new & bit != 0 {
+                self.at[i] = now;
+            } else if word & MENU_BUTTONS & !self.blocked & bit != 0 && (if self.first & bit != 0 { 0.5 } else { 0.15 }) < now - self.at[i] {
+                self.at[i] = now;
+                self.first &= !bit;
+                repeats |= bit;
+            }
+        }
+        (new, repeats)
+    }
+
+    /// Everything held waits for its release.
+    pub fn block(&mut self) {
+        self.updated = f64::NEG_INFINITY;
+    }
+}
+
+/// FUN_00421798: a left stick past 0.7 of its way (DAT_00618CF8) is the direction pad.
+fn stick_buttons([x, y, ..]: [u8; 4]) -> u32 {
+    let v = |b: u8| (f32::from(b) - 127.5) * 0.007843138;
+    let bit = |on: bool, b: u32| if on { b } else { 0 };
+    bit(v(y) < -0.7, 0x1000) | bit(0.7 < v(y), 0x4000) | bit(v(x) < -0.7, 0x8000) | bit(0.7 < v(x), 0x2000)
+}
+
 pub struct Input {
+    menu_repeat: MenuRepeat,
+    menu_clock: std::time::Instant,
     gilrs: Option<gilrs::Gilrs>,
     keyboard_steer: f32,
     map: KeyboardMap,
@@ -134,7 +192,7 @@ impl Input {
                 None
             }
         });
-        Input { gilrs, keyboard_steer: 0.0, map: map.unwrap_or_default(), pad_map, pad2_map: None, mouse_map, mouse: MouseState { x: 0.5, y: 0.5, buttons: 0 }, manual, sensitivity, shift_held: (false, false), cam_held: false, skip_held: 0, pan_held: false, pad_cam_held: [false; 4], pad_pan_held: [false; 4], pad_edges_held: [[false; 4]; 4], zone_held: false, music_held: (false, false), ff: None, motors: [0, 0], hydraulics_on: [false; 4], hydraulics_map: PadMap::from_bindings(&crate::controlmap::hydraulics_bindings()), script_pad: None, agent_sticks: None, agent_drive: None }
+        Input { menu_repeat: MenuRepeat::default(), menu_clock: std::time::Instant::now(), gilrs, keyboard_steer: 0.0, map: map.unwrap_or_default(), pad_map, pad2_map: None, mouse_map, mouse: MouseState { x: 0.5, y: 0.5, buttons: 0 }, manual, sensitivity, shift_held: (false, false), cam_held: false, skip_held: 0, pan_held: false, pad_cam_held: [false; 4], pad_pan_held: [false; 4], pad_edges_held: [[false; 4]; 4], zone_held: false, music_held: (false, false), ff: None, motors: [0, 0], hydraulics_on: [false; 4], hydraulics_map: PadMap::from_bindings(&crate::controlmap::hydraulics_bindings()), script_pad: None, agent_sticks: None, agent_drive: None }
     }
 
     /// Drives the first gamepad's motors with the game's act-direct bytes (rumble.rs): motor 0 (the small motor,
@@ -181,9 +239,25 @@ impl Input {
     }
 
     /// The front-end menus' reader (hudKeyboardInput, FUN_00421550): the buttons of every port its mask +0x48 takes,
-    /// all four by default (0x33331): the first four gamepads' words or-ed.
+    /// all four by default (0x33331): the first four gamepads' words or-ed, with their left sticks.
     pub fn menu_pad_buttons(&mut self) -> u32 {
-        (0..4).filter_map(|n| self.pad_state_of(n)).fold(0, |a, p| a | p.buttons)
+        (0..4).filter_map(|n| self.pad_state_of(n)).fold(0, |a, p| a | p.buttons | stick_buttons(p.sticks))
+    }
+
+    /// The directions the left sticks stand for.
+    pub fn menu_stick_buttons(&mut self) -> u32 {
+        (0..4).filter_map(|n| self.pad_state_of(n)).fold(0, |a, p| a | stick_buttons(p.sticks))
+    }
+
+    /// The menu buttons that count this update, new presses and repeats, over every pad and the menu keys.
+    pub fn menu_presses(&mut self, keys: &HashSet<KeyCode>) -> (u32, u32) {
+        let word = self.menu_pad_buttons() | self.menu_keys(keys);
+        let now = self.menu_clock.elapsed().as_secs_f64();
+        self.menu_repeat.update(word, now)
+    }
+
+    pub fn block_menu_presses(&mut self) {
+        self.menu_repeat.block();
     }
 
     /// The connected gamepads (gilrs order: player n + 1 on pad n).
@@ -473,4 +547,26 @@ mod agent_merge_tests {
         merge_drive(&mut c, [2.0, -0.5, 0.0]);
         assert_eq!((c.throttle, c.steer), (1.0, 0.9));
     }
+}
+
+#[test]
+fn held_menu_buttons_repeat() {
+    let mut r = MenuRepeat::default();
+    r.update(0x40, 10.0);
+    assert_eq!(r.update(0x40, 10.2), (0, 0), "held since before the menu");
+    r.update(0, 10.3);
+    assert_eq!(r.update(0x4000, 10.4), (0x4000, 0));
+    let mut fired = Vec::new();
+    r.update(0, 10.45);
+    r.update(0x4000, 10.5);
+    for i in 1..=64 {
+        let t = 10.5 + f64::from(i) / 64.0;
+        if r.update(0x4400, t).1 != 0 {
+            fired.push(i);
+        }
+    }
+    assert_eq!(fired, [33, 43, 53, 63], "after 0.5 s, then every 0.15 s; R3 never");
+    // 0.7 of the way is byte 217 (0.702), not 216 (0.694).
+    assert_eq!([216, 217].map(|y| stick_buttons([128, y, 0, 0])), [0, 0x4000]);
+    assert_eq!(stick_buttons([0, 128, 0, 0]), 0x8000);
 }

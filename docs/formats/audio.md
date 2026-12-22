@@ -802,7 +802,9 @@ city table DAT_00619D4C, 0x4C bytes per city, at DAT_00619B10) and the list name
 +0x1C) and FUN_001AD728: a random pick (FUN_00209430) into +0x14, queued on channel 0 (FUN_00205740, +6 = 1, no
 title), which the update FUN_001ADEC8 starts (FUN_00205848, +6 = 0) once the channel is idle; later songs come from
 FUN_001AD628 as in a race. The leave handlers FUN_001ADD38 / FUN_001ADE80 clear +7, +0x18 and +4 / +5 and release
-+0x1C; the leaving state's sound calls end the song. Every city's `frontend` is the one song `music\HipHop\MFresh_FrontEnd`,
++0x1C; the leaving state's sound calls end the song. Leaving a race, FUN_001AD3F8 clears the list and sets +8 = 0.5 s;
+FUN_001A5048 then steps the update every 30 ms with volume 2 · (+8) until it runs out, and the song stops. Ported
+2026-12-22 (`Music::fade_out` / `fade_step`, GU-196): the port steps it under the loading screen, where the game waits. Every city's `frontend` is the one song `music\HipHop\MFresh_FrontEnd`,
 `garage` 7 `music\Instrumental\…` songs and `raceeditor` the 113 of the race list. Ported for the
 front end (`GameAudio::music_front_end` / `music_leave_list`; the port's front end is the title and its menus while no
 movie plays and nothing loads, `App::sync_menu_music`; the music update runs there too). The garage's

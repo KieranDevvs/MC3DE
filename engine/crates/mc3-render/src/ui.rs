@@ -233,8 +233,7 @@ impl UiLayer {
         self.add_texture_sampled(device, queue, width, height, rgba, UiSampling::default())
     }
 
-    /// Uploads an RGBA8 texture sampled as `sampling` says.
-    pub fn add_texture_sampled(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u32, rgba: &[u8], sampling: UiSampling) -> UiTexture {
+    fn make_sampler(&mut self, device: &wgpu::Device, sampling: UiSampling) {
         if sampling != UiSampling::default() && !self.samplers.iter().any(|(s, _)| *s == sampling) {
             let wrap = |r: bool| if r { wgpu::AddressMode::Repeat } else { wgpu::AddressMode::ClampToEdge };
             let filter = if sampling.bilinear { wgpu::FilterMode::Linear } else { wgpu::FilterMode::Nearest };
@@ -248,6 +247,11 @@ impl UiLayer {
             });
             self.samplers.push((sampling, sampler));
         }
+    }
+
+    /// Uploads an RGBA8 texture sampled as `sampling` says.
+    pub fn add_texture_sampled(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u32, rgba: &[u8], sampling: UiSampling) -> UiTexture {
+        self.make_sampler(device, sampling);
         let sampler = self.samplers.iter().find(|(s, _)| *s == sampling).map_or(&self.sampler, |(_, s)| s);
         let view = device
             .create_texture_with_data(
@@ -281,6 +285,13 @@ impl UiLayer {
 
     /// A texture whose pixels can be replaced with `update_texture` (movie frames, R-25).
     pub fn add_dynamic_texture(&mut self, device: &wgpu::Device, width: u32, height: u32) -> UiTexture {
+        self.add_dynamic_texture_sampled(device, width, height, UiSampling::default())
+    }
+
+    /// `add_dynamic_texture` sampled as `sampling` says.
+    pub fn add_dynamic_texture_sampled(&mut self, device: &wgpu::Device, width: u32, height: u32, sampling: UiSampling) -> UiTexture {
+        self.make_sampler(device, sampling);
+        let sampler = self.samplers.iter().find(|(s, _)| *s == sampling).map_or(&self.sampler, |(_, s)| s);
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("ui dynamic texture"),
             size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
@@ -297,11 +308,11 @@ impl UiLayer {
             layout: &self.texture_layout,
             entries: &[
                 wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(sampler) },
             ],
         });
         self.textures.push((group, width, height));
-        self.gs.push(false);
+        self.gs.push(sampling.gs);
         self.dynamic.push((self.textures.len() - 1, texture));
         UiTexture(self.textures.len() - 1)
     }
