@@ -33,19 +33,42 @@
   through FUN_002674F0 with the gearbox +0x1C zeroed. Otherwise FUN_00417C10 brakes at the goal. A normal frame
   (FUN_003FA988) clears +0x134, +0x15C and +0x150.
 - In every other state, the racer update runs.
-- A finished racer stops (corrected 2026-12-22): the checkpoint-race path's vt+0x34 (FUN_005C8170) returns path +0x1C4,
-  set from the race record's finished byte by FUN_00414C40, and the path update FUN_003FA988 then calls FUN_003FB2B8:
-  full brake, full handbrake and the steering locked to one side, away from the nearest local player within 30 m
-  (FUN_003FB0A8) or else the nearest racer within 15 m (FUN_003FAE50), both no more than 15 m behind; with nobody near
-  the sign of the current steering. The cop, flag, tag and paint paths return 0. Ported: `ai_driver::finish_steer`.
+- A finished racer stops (corrected 2026-12-22; this had read "there is no finish test"): the race path (vtable
+  0x631470) latches +0x1C4 in vt+0x4C FUN_00414C40 once its race record's finished byte (+0) is set, vt+0x34
+  FUN_005C8170 returns it, and on the next step vt+0x44 FUN_00414BF0 → FUN_003FC3D8(path, 0, 0) makes behaviour 0
+  current (vtable 0x6310C0; its goal FUN_0040CEB8 is the car itself, speed 0). FUN_003FA988 then ends in FUN_003FB2B8:
+  driver +0x13C = 1 with the steer +0x140, so FUN_00417C10 ends with brake 1, handbrake 1 and that steer: full lock
+  away from the nearest player within 30 m (FUN_003FB0A8), else the nearest racer within 15 m (FUN_003FAE50), both only
+  above −15 m along the car's forward, else the sign of the current steer. The reset FUN_004149D0 clears the latch.
+  Observed in PCSX2 (rival_icons, San Diego): the switch comes at the line and the car stands about 15 m on.
+  Ported: `OpponentCar::finished`, `ai_driver::finish_steer`. The opponents' lap handler FUN_003F3878 counts it (race +0x12C4) and calls race vt+0x70 (base FUN_005C7230 empty; the class slot FUN_003F5568 queries the route FUN_004089D0 without using it, shows the players the "finished" message FUN_003F4C20 and may end the race through vt+0x100).
+  A user race's path has its own flag, +0x1C1 (FUN_005C8178: no target left); the cop, hookman, flag, tag and paint
+  paths' slots return 0, so those racers drive on.
+  Behaviour 0 has no stall test (that is the race route's vt+0x1C, FUN_0040E178), so a finished racer is not respawned.
 - Grip: FUN_00402E30 gives every AI car its tune's +0x1C (0.7) as the wheels' grip scale (car +0x144; players 1.0), so
   a surface grip g acts as g + 0.3 · (1 − g). It also scales the static and sliding friction (+0x20, +0x24), which the
   race reset's tune blend (FUN_00402038 → FUN_002C2FF0) overwrites before the start (read, not measured). Ported: `Car::grip`.
 - `CarAiInfo` in a race's opponent (FUN_003D7910, FUN_00402700) replaces the AI tune's fields where its value is ≥ 0:
   TurnConst, HandbrakeEarlyTime, HandbrakeSteerMultiplier, MaxBrakeDeceleration, SteerScalar, CarFrictionHandling,
   FrictionMultiplier, SlidingFrictionFactor. 73 opponents in 11 Detroit races have it. Ported: `AiTune::apply_info`.
-- The opponents' lap handler FUN_003F3878 counts it (race +0x12C4) and calls race vt+0x70 (base FUN_005C7230 empty; the class slot FUN_003F5568 queries the route FUN_004089D0 without using it, shows the players the "finished" message FUN_003F4C20 (race.md "Finished message") and may end the race through vt+0x100). Each lap also tops the racer's nitro up (FUN_002DA470; ported).
 - The cursor +0xC cycles over the racers.
+
+### Rivals that do not finish
+
+Found by running every race (`mc3 --race-check`, G-11) and compared with the PS2 game under PCSX2 on 2026-12-22, five
+rivals each, the player parked at the start:
+
+- A route ends at its last intersection, which can lie some 20 m before the finish checkpoint. The window is then empty,
+  the path has no goal and the racer brakes (FUN_003FB670): the leaders roll over the line, later ones slowed by the
+  cars round the last waypoint (FUN_003FBC90) can stop short of it. Iguana (`ordered_easy04_iguana_race01`): on the PS2
+  three finish and two stop at (899, -968) and (898, -965); the port's stop at (898, -968) and (898, -965).
+- A racer facing back along its road picks a turn to one side, then the other, and weaves the wrong way at about 15 m/s
+  without completing the turn. Haul (`ordered_easy04_haul_race01`): the five PS2 rivals, each turned round by writing
+  its body's rotation near (-1050, 22), wove back along the road, most until the stall respawn (FUN_0040E2B8) put them at
+  the second waypoint, (-1333, -122), past the last checkpoint, and none finished. The port's do it after a crash there.
+- The stall respawn waits while a player is within 150 m of the racer or of its second waypoint, so a rival stuck near a
+  parked player stays stuck. One respawned beside a waypoint it must reach first (its stop flag) can stay there.
+- A racer that rejoins its route past a checkpoint gets no credit for it and its route runs out with a lap to go.
 
 ## Racer update FUN_00403450
 
@@ -683,6 +706,24 @@ orientation), the second facing away from the first (two), or the second facing 
 found by a ray from 100 m down to −30 m (the waypoint's y = 0 without a hit), 1 m above it; with path +0x34 set it
 uses the matrix stored at path +0x40 instead (and clears +0x34). FUN_003FC5B0 places the car with FUN_002DD2B8, moves
 its collision instance (collision vt+0x94) and sets the linear velocity (zero); the AI driver is not reset.
+
+**Reset point** (car +0x80, the angles +0x8C): FUN_004198F0 also moves it. On each advance, before the last waypoint
+goes and with a passed waypoint kept (+0x114) that is an intersection (its kind +0x21 = 0, 0x419B5C), unless the path is a hookman's (type 2): the point takes the one stored at
++0x144 (FUN_005611D8, y 0; the angles 0 through FUN_005611F8) when +0x140 is set, then +0x144 = the last passed one
+and +0x140 = 1. So it is the intersection before the last one passed, which on a route of long shortcuts can be a
+kilometre or more back. The car goes
+there, as it is (no look for the ground), when a wreck ends in fluid and when the recovery monitor gives up (both
+FUN_0025D978). Checked on the PS2 (Sumida Bridges, 2026-12-22): each racer's point went from its grid place to the first
+waypoint (496.1, 0, −465.0) between 8.1 and 9.4 s, and the sunk ones came back there. In Super Joy
+(`ordered_easy02_superjoy_race01`) it moved three times in 250 s: (16, 260) at 21.5 s, (−580, 500) at 74 s, (−1761, −342) at 171 s. Until 2026-12-22 the port left the car
+where it was in both cases.
+
+**Missed checkpoints:** FUN_004033A0 adds 1 to racer +0x100 when the route's respawn count +0x160 (kept at racer +0xFC)
+changes. In an ordered race (FUN_003F4590) a racer hits any checkpoint at most +0x100 past its next one; the ones between
+count as passed (FUN_003F3A40) and +0x100 goes to 0. In an unordered race (FUN_003F47D8, FUN_003F3B28) the last checkpoint
+opens once at most +0xFC others are missing, and taking it passes them all (FUN_003F3B70).
+`RaceProgress::opponent_ordered` / `opponent_unordered`.
+
 The route planner (0x160 bytes, FUN_0040EEA8 on the base FUN_00419FC0, vtable 0x631218 at +0x158) holds the `.rac`
 `Route` (record +0x50, FUN_00408050) and is not traced yet.
 
@@ -718,7 +759,10 @@ of 0x58 bytes):
 - The walk starts on the route's start node when it has edges (FUN_00407D80). A start / end node has road −1, so
   FUN_00408A00 gives no road and the step is roadless (FUN_00419E98: a segment with no waypoints). With two slots
   filled (+0x13C == 2), FUN_0041A258 skips a roadless segment 0 (FUN_0041A6C8 + FUN_00419F78, twice when needed), so
-  the cursor starts on the next step's first waypoint. Of the shipped races' 3801 routes, 780 start on an edged node.
+  the cursor starts on the next step's first waypoint. The end node is roadless too: FUN_0041A258 first appends the
+  taken edge's shortcut segment (FUN_00419EC8), then the roadless one, so an edge to the end with a shortcut (the run
+  back to the finish on most circuits) is driven. (Fixed 2026-12-22: the port had dropped that shortcut, and on the
+  last lap the racers stopped at the last intersection.) Of the shipped races' 3801 routes, 780 start on an edged node.
 
 **Lap shortcut** (FUN_004086A0, from the race set-up 0x3D554C, laps > 1 only):
 - The lap's last node is the last of 0..n with no edges or whose first edge leads to the end node (n + 1); the lap's
@@ -732,11 +776,13 @@ of 0x58 bytes):
 - Each segment emits waypoints into a 200-entry ring (+0x154) through FUN_0041A9C8. A waypoint within 8 m of the
   previous one is dropped. One more than 1000 m away first gets a midpoint, with radius the smaller of the two, the
   previous one's scale and speed, and the new one's kind.
-- Intersection (road kind 1 / 5, FUN_0041B5A8): one waypoint at the road's centre +0x08, with radius and half width
+- Intersection (road kind 1 / 5, FUN_0041B5A8; waypoint kind 0, the route node's +2 as its stop flag, set on 23 of the
+  shipped nodes): one waypoint at the road's centre +0x08, with radius and half width
   road +0x18 / +0x1C and direction road +0x10 / +0x14 (FUN_00419DC8 copies road +0x08..+0x1C into the slot, and
-  FUN_0040F210 copies those 24 bytes into the waypoint). The direction is always (1, 0): the road constructor
-  FUN_00504090 sets +0x10 = 1, +0x14 = 0 and the file record (FUN_005042F8) does not include it. Corrected 2026-12-22:
-  it is (1, 0) only without an `.override` entry (roadgraph.md "Intersection overrides").
+  FUN_0040F210 copies those 24 bytes into the waypoint). The road constructor FUN_00504090 sets the
+  direction to (1, 0) and the file record (FUN_005042F8) has none, but the city's `.override` (locations.md) replaces
+  centre, direction and radii of most intersections (corrected 2026-12-22; the port had used the graph's radii, 45 m
+  where the game has 19, and cut corners past checkpoints). Checked: all 382 San Diego roads equal the game's memory.
 - Road (kind 0 / 4, FUN_0041C098 → FUN_0041BC90 → FUN_0041B760):
   - The junction sets are the vertices shared by an edge of the previous road and an edge of this one, and likewise
     with the next road (FUN_0041B0D0: vertex 0 excluded, at most 12).
@@ -786,21 +832,24 @@ one is nearer, compared in 3-D). Ported (`NavView::side_push`, `main.rs` drive).
 
 **Second spline +0xB04 (traced and ported 2026-12-06; GU-54).** It plans the corner *beyond* the corridor's
 current reach and is what makes a racer brake for it:
-- Set up by FUN_00408FE0. A new waypoint list clears +0xB08 and sets +0x384 (the spline object itself is kept). While
-  +0x384 holds, the first frame the car is inside its current cell (FUN_005A8E78) runs the main corridor's vt+0x88
-  and clears +0x384; +0xB0A = whether vt+0x88 found a start. Before that frame, an active second spline (+0x24) runs
-  its vt+0x0C each frame.
+- Set up by FUN_00408FE0. A new waypoint list runs FUN_00408F28, which clears +0xB08, +0xB09 and +0xB0A, sets +0x384
+  and resets both splines (vt+0x0C FUN_00409FE8 → FUN_005B3F18 → FUN_005B3990, which clears the active flag +0x24).
+  While +0x384 holds, the first frame the car is inside its current cell (FUN_005A8E78) runs the main corridor's
+  vt+0x88 and clears +0x384; +0xB0A = whether vt+0x88 found a start. Before that frame, an active second spline is
+  reset again. So nothing is planned from an earlier list's corner (corrected 2026-12-22; the notes had the object
+  kept across lists).
 - vt+0x88 (FUN_005AEA98, `spline::second_start`): vt+0x78 (FUN_005AFE98, snapped to the midline) gives the corner's
   edge point and side, else none. Cell i = the segment nearest that point (FUN_005A9260), + 1 past half way
   (FUN_005A93F8 > 0.5); none unless 0 < i < count − 1. With E(k) cell k's edge point on that side (the second with
-  the side flag, else the first), d1 = unit(E(i) − E(i − 1)) and d2 = unit(E(i + 1) − E(i)), each (1, 0) below
-  1e−12; the direction is unit(d2 − d1). The point is the edge point moved min(0.1·w, 0.5) toward cell i's other
+  the side flag, else the first), d1 = unit(E(i − 1) − E(i)) (back along the edge: 0x5AEB94 / 0x5AEBEC) and d2 =
+  unit(E(i + 1) − E(i)), each (1, 0) below 1e−12; the direction is unit(d2 − d1), so forward along the edge, halfway
+  between its two segments (corrected 2026-12-22: d1's sign was reversed, which faced the plan across the road). The point is the edge point moved min(0.1·w, 0.5) toward cell i's other
   edge point, w = the cell's width.
 - The second spline then starts there (vt+0x2C = FUN_005B4028 → FUN_005B3A48: position (x, 0, z), direction, speed
   +0x40 = 0, two-wheel 0, +0x24 = 1, radius +0x14 = 0). Its cell is FUN_005A9260 of the point (+1 past half way),
   and FUN_005B3B78 gives it that cell and frame.
 - FUN_004092B8 after the main plan resets the goal's +0x20 = −1 and +0x24 = 0. With a main plan (+4 = 1) and the
-  second spline active, it plans that too, once per list (+0xB08; +0xB09 = its +4 = 1). While +0xB08 and +0xB09
+  second spline active, it plans that too, once per list (+0xB08, set only then; +0xB09 = its +4 = 1). While +0xB08 and +0xB09
   hold, even without a main plan, the goal gets +0x20 = the distance between the two splines' positions and +0x24
   = the second spline's radius. Both positions are (x, 0, z), so the distance is the x / z distance; the radius
   comes from FUN_005B3C40, which returns +0x08 (side point), +0x14 (radius) and +0x18.
@@ -830,6 +879,16 @@ current reach and is what makes a racer brake for it:
   - Before this was ported, the funnel's bounds crossed on its first step and it found no corner: no second
     spline, no target arcs. With it, the Bucktown racers' second spline starts at each list, and the cap counts
     down to each corner (`Corridor::orient`).
+- Checked against the PS2 (PCSX2, 2026-12-22; Super Joy, ordered_easy02_superjoy_race01, five SRT-4 rivals at upgrade
+  0.01, midnight, clear). 142 second plans were read with their inputs (the corridor +0x744's cells, the spline's
+  position +0x28, direction +0x34, cell +0x44) and results (+0x14, the candidates +0x5F..+0xD8). The port's `plan` gives
+  the same radius within 2 % for 139; the other three are each the first reading after a list change, and other
+  readings at the same places agree. This found that the plan's own queries of the turn side (vt+0x44 / vt+0x48)
+  must read +0x388 after the vt+0x0C update at its start (73 of 142 agreed before), and the three corrections above.
+  Driving the race in the port then gives the same radius at 90 of the 92 starts both games used.
+- Effect: every racer had braked for a corner that was not there (a planned radius of 8..35 m where the game has
+  60..3000 m). With the same cars the port's five racers pass (−1777, −334) at 77..80 s (PS2 68..79 s; 83..85 s
+  before) and (186, −964) at 145..149 s (PS2 130..145 s in two runs; 158..162 s before).
 
 **Powerup use** (corrected and ported 2026-12-08, `powerups::ai_roll` / `ai_stuck`, `Game::ai_powerups`). The racer
 step FUN_003FC940 (its param the path object; +0xC the racer) works on the vehicle record's powerup holder (+0x44;
@@ -877,10 +936,12 @@ the type and +0xC `Shootable`):
   is the wrong way round (0x40F8D4), so it never holds.
 - The racer update FUN_00403450 for path types 2 / 3 checks give-up first (FUN_0040F760). If it is set,
   FUN_00403118 runs and the frame ends:
-  - the car reset FUN_0025D978;
+  - the car reset FUN_0025D978, which moves it to its reset point;
   - the path's vt+0x20, FUN_00414A88. While the route is the current behaviour, FUN_0040CA58 restarts it:
     1. FUN_00407EA8 moves the walk to the nearest of the last 10 walked nodes (route +0x18, pushed by FUN_00407E58 in
-       each advance FUN_00408AE0).
+       each advance FUN_00408AE0). It does not give a lap back when the walk is moved back over the route's end, so a
+       racer that gives up just past the line counts one lap too many in its walk and runs out of route before the
+       finish. That is the game's own; the port does the same (seen on the San Diego bay race).
     2. FUN_0041A178 resets the planner, and planner vt+0x20 FUN_0040F040(1) replans.
     3. FUN_004191B0 refills the window.
   - FUN_003FA048 re-arms the racer;

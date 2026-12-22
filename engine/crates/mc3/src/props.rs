@@ -626,8 +626,11 @@ struct Body {
     sleep: Option<Sleep>,
     /// While frozen: the pose it is held at after each step (`Props::hold`).
     held: Option<Pose>,
-    /// Trees: never activated.
+    /// The level's static objects (never activated), and the kind-3 archetypes with +0x92 = 1: the trees and the
+    /// windows, which leave the level right after the hit that activates them (`hand_back`).
     stays: bool,
+    /// Such a tree: its one hit takes it out of the world and the picture.
+    tree: bool,
     /// K · √mass, the pair impulse (N·s) that activates it.
     threshold: f32,
     /// The archetype (prop type) index.
@@ -697,9 +700,9 @@ impl Body {
         self.hits = hits;
     }
 
-    /// Inactive props that a pair can activate (not the trees' `stays`, but the window; not broken or out of the level).
+    /// Inactive props that a pair can activate (not the level's static ones; not broken or out of the level).
     fn can_activate(&self) -> bool {
-        !self.active && (!self.stays || self.window) && !self.broken && !self.out
+        !self.active && (!self.stays || self.window || self.tree) && !self.broken && !self.out
     }
 }
 
@@ -1405,6 +1408,7 @@ impl Props {
                 // archetype has +0x92 = 1, but the post-solve FUN_003889D0 hands back only classes 9..12 / 23..26
                 // (type +0x4D), so the logo activates.
                 stays: (arch.fixed && b.logo.is_none()) || matches!(b.class, 5 | 19 | 20) || b.stays,
+                tree: arch.fixed && b.logo.is_none() && !arch.type_frame && !matches!(b.class, 5 | 19 | 20) && !b.stays,
                 threshold: arch.activation * arch.mass.max(0.0).sqrt(),
                 ty: b.archetype,
                 sound: arch.sounds.iter().find(|s| s.slot == 0).cloned(),
@@ -1498,12 +1502,25 @@ impl Props {
         std::mem::take(&mut self.fx)
     }
 
-    /// FUN_003889D0's tail for the windows (after the solve): a kind-3 archetype with +0x92 = 1 (here the window; the
-    /// trees never activate, GU-30) sets its state +0x2F = 2, clears its enabled bit and leaves the level (vt+0x20
-    /// FUN_004E2288: unlinked, its active record freed at once by FUN_004E24D8, state 6, its id −1). Nothing meets it
-    /// then until the props' reset adds it again (FUN_00388318 → vt+0x88).
+    /// FUN_003889D0's tail (after the solve): a kind-3 archetype with +0x92 = 1 (the trees and the windows) sets its
+    /// state +0x2F = 2, clears its enabled bit and leaves the level (vt+0x20 FUN_004E2288: unlinked, its active record
+    /// freed at once by FUN_004E24D8, state 6, its id −1). Nothing meets it then until the props' reset adds it again
+    /// (FUN_00388318 → vt+0x88). A tree is no longer drawn either (PCSX2, 2026-12-22: a Jetta at 20 m/s loses about
+    /// 1.3 m/s to a San Diego tree, which is gone; a second pass meets nothing).
     pub fn hand_back(&mut self, world: &mut World) {
         let mut level = self.level.lock().unwrap();
+        for b in self.bodies.iter_mut().filter(|b| b.tree && b.active && !b.broken) {
+            b.last_at = world.physics.bodies.get(b.handle).map_or(b.last_at, |body| body.translation());
+            world.physics.remove_body(b.handle);
+            if let Some(r) = b.record.take() {
+                level.leave(r);
+            }
+            b.active = false;
+            b.sleep = None;
+            b.held = None;
+            b.broken = true;
+            self.dirty = true;
+        }
         for b in self.bodies.iter_mut().filter(|b| b.window && b.stays && b.active && !b.out) {
             let (t, r) = pose_of(b.placement_inv.inverse());
             if let Some(body) = world.physics.bodies.get_mut(b.handle) {
@@ -1883,8 +1900,7 @@ impl Props {
     /// FUN_004DFC80; no active record, no sound), unless its type's +0x60 is set.
     pub fn activate(&mut self, world: &mut World, players: &[Vec3]) -> bool {
         let mut any = false;
-        // A kind-3 archetype with +0x92 = 1 (`stays`) is handed back after each activation (`hand_back`); only the
-        // window's activation is ported (its shatter and sound), the trees keep the GU-30 interim of never activating.
+        // A tree or window activated here leaves the level after the step (`hand_back`).
         for i in 0..self.bodies.len() {
             let b = &self.bodies[i];
             if !b.can_activate() {
@@ -2274,6 +2290,7 @@ impl Props {
                     sleep: Some(Sleep::new(Sleep::pose(pb))),
                     held: None,
                     stays: false,
+                    tree: false,
                     threshold: arch.activation * arch.mass.max(0.0).sqrt(),
                     ty: part.archetype,
                     sound: arch.sounds.iter().find(|s| s.slot == 0).cloned(),
@@ -2775,6 +2792,33 @@ mod tests {
         }
         assert!(props.moved(&world).is_empty());
         assert!(world.physics.bodies[ball].linvel().x < 5.0, "the ball is stopped by it");
+    }
+
+    #[test]
+    fn a_hit_tree_leaves_the_world_until_the_reset() {
+        let mut world = World::flat();
+        // `s_prop_alpha_tree_01x`: kind 3, +0x92 = 1 (`fixed`).
+        let json = serde_json::json!({"archetypes":[{"name":"s_prop_alpha_tree_01x","kind":3,"mass":100,"fixed":true,"activation":30,"gravity":2,
+            "inertia":[534.7,26.7,534.7],"shapes":[{"type":1,"matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,2,0,1],"radius":0.2,"length":3.6}]}],
+            "bodies":[{"archetype":0,"class":9,"index":3,"matrix":[1,0,0,0,0,1,0,0,0,0,1,0,10,0,0,1]}]});
+        let mut props = Props::from_json(json, &mut world, &Scene::default()).unwrap();
+        let ball = world.physics.insert_body(RigidBodyBuilder::dynamic().translation(Vec3::new(8.0, 0.5, 0.0)).linvel(Vec3::new(10.0, 0.0, 0.0)));
+        world.physics.insert_collider(ColliderBuilder::ball(0.5).mass(1000.0), Some(ball));
+        for _ in 0..60 {
+            let bodies = saved(&world);
+            world.physics.step();
+            if props.activate(&mut world, &[Vec3::ZERO]) {
+                bodies.restore(&mut world);
+                world.physics.step();
+            }
+            props.hand_back(&mut world);
+        }
+        let tree = &props.bodies[0];
+        assert!(tree.broken && tree.record.is_none() && world.physics.bodies.get(tree.handle).is_none());
+        assert!(world.physics.bodies[ball].translation().x > 12.0, "the ball went through: {:?}", world.physics.bodies[ball].translation());
+        props.reset_library(&mut world);
+        let tree = &props.bodies[0];
+        assert!(!tree.broken && tree.can_activate() && world.physics.bodies[tree.handle].is_fixed());
     }
 
     #[test]

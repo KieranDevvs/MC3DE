@@ -1689,8 +1689,8 @@ impl CityTraffic {
     /// not (r + R)² < d² (the region's vt+0x18, FUN_00501200).
     fn road_overlaps(&self, road: usize, c: Vec3, r: f32) -> bool {
         let rd = &self.graph.roads[road];
-        let (dx, dz) = (c.x - rd.unknown_08[0], c.z - rd.unknown_08[1]);
-        (r + rd.unknown_18).powi(2) >= dx * dx + dz * dz
+        let (dx, dz) = (c.x - rd.centre[0], c.z - rd.centre[1]);
+        (r + rd.radius).powi(2) >= dx * dx + dz * dz
     }
 
     /// The list filter FUN_00500070 for the graph's object (+0 = 0): road kinds 0, 4 and 5.

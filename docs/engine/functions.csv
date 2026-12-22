@@ -2060,10 +2060,10 @@ address,status,purpose,where
 00263378,replaced,Fluid object construction,carsim/car.rs
 00263440,ported,Same body as FUN_00308F98,FUN_00308F98
 00263468,replaced,Fluid object construction,carsim/car.rs
-00263480,ported,4x4x4 damage lattice points,car damage deformation set-up (damage.md)
+00263480,ported,4x4x4 grid of points over a car's box for the lift in fluid,carsim/buoyancy.rs
 00263598,helper,Accessor,its callers
 002635C0,unused,"No call, pointer or table reaches it",
-002635C8,unused,Drive-shaft bone part,no vehicle pack has the bones
+002635C8,ported,lift and drag at the grid points of a car in fluid,carsim/buoyancy.rs
 00263A90,ported,builds and links the car simulation parts,vehicle.rs set-up (vehicle-setup.md)
 00263AD0,ported,Same body as FUN_00262470,FUN_00262470
 00263B20,replaced,car simulation part constructor / destructor / list,"Rust ownership (vehicle.rs, carsim)"
@@ -3532,13 +3532,13 @@ address,status,purpose,where
 0030C5D0,replaced,Water buoyancy object constructor,see 30c668
 0030C608,ported,Same body as FUN_00308F98,FUN_00308F98
 0030C630,helper,Accessor,its callers
-0030C638,open,Water entry: buoyancy reset and one-second grace,GU-198
-0030C668,open,Water entry: buoyancy reset and one-second grace,GU-198
-0030C6B8,open,"push a car in fluid up, decaying buoyancy strength",GU-198
-0030C788,replaced,"Buoyancy tune: defaults, blend, field registration",not exported; see 30c668
-0030C7F8,replaced,"Buoyancy tune: defaults, blend, field registration",not exported; see 30c668
-0030C818,replaced,"Buoyancy tune: defaults, blend, field registration",not exported; see 30c668
-0030C898,replaced,"Buoyancy tune: defaults, blend, field registration",not exported; see 30c668
+0030C638,ported,Fluid object: out of fluid and a second before it can enter again,carsim/buoyancy.rs
+0030C668,ported,Fluid object: enter fluid with the full lift,carsim/buoyancy.rs
+0030C6B8,ported,Fluid object's step: forces and falling lift,carsim/buoyancy.rs
+0030C788,replaced,"Buoyancy tune: defaults, blend, field registration",the exported Fluid block; carsim/tune.rs
+0030C7F8,replaced,"Buoyancy tune: defaults, blend, field registration",the exported Fluid block; carsim/tune.rs
+0030C818,replaced,"Buoyancy tune: defaults, blend, field registration",the exported Fluid block; carsim/tune.rs
+0030C898,replaced,"Buoyancy tune: defaults, blend, field registration",the exported Fluid block; carsim/tune.rs
 0030C968,helper,Accessor,its callers
 0030CA48,ported,"Performance upgrade rows: defaults, registration and lists","upgrade.rs, VehiclePhysics.cs"
 0030CAA0,ported,"Performance upgrade rows: defaults, registration and lists","upgrade.rs, VehiclePhysics.cs"

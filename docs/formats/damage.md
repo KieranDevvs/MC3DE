@@ -38,7 +38,9 @@ taken into car space (the inverse of the car matrix, FUN_00240B20) and every zon
 The dent amount starts as `after − before`; for a zone whose dent is below `after` it becomes
 `(after − dent) × (after < 0.5 ? 0.5 : after)`, and that value carries over to the next zones and points.
 
-**Death surfaces** (FUN_001BB508, a world contact handler, vtable entry 0x623DEC): when the pair's first contact
+**Death surfaces** (FUN_001BB508, a world contact handler, vtable entry 0x623DEC): the handler always empties the pair
+(count +0 = 0, 0x1BBAFC), so nothing rests on deep water: a car sinks through it (vehicle-physics.md "Fluid"; ported 2026-12-22,
+the port had kept it solid). When the pair's first contact
 material (FUN_004DCD90(pair, 0, 1)) has `depth` +0x40 ≥ 1 (FUN_001BBB20; only `death.physicst`) and the other side is
 a vehicle (type 8) whose buoyancy (car +0x0C) is not in fluid: the level (+0x10) = the contacts' mean point
 (FUN_004A3168, its y), the buoyancy vt+0x18 sets the fluid flag; then, unless the car's player is a remote one, for
@@ -401,7 +403,8 @@ too; its sub-objects reset; +0x16C kept), the nitro reset FUN_002DA428 with the 
 slipstream (+0x184), hydraulics (+0x188) and +0x18C / owner +0x48 resets, and for the player the look-back warper
 (player +0x284, FUN_0051C150) and the ability component (+0xEC, FUN_00510200). In fluid the car is not righted:
 outside network play with one local player (and further conditions on the race and player) the game state is set
-to 1 and FUN_003460A0 runs, else FUN_0025D978(car); the stat `gDIP` (0x64819D) is recorded. Ported in
+to 1 and FUN_003460A0 runs, else FUN_0025D978(car) puts it back at its reset point, car +0x80 (a player's last
+respawn checkpoint, an AI racer's route: opponent-ai.md "Reset point"; else the start grid); the stat `gDIP` (0x64819D) is recorded. Ported in
 `Car::update_wreck` (the engine, arcade, nitro and `CarSim::car_reset` parts; the resets of objects the port lacks are noted with their items, GU-64: the
 stuck watch owner +0x24 is ported ("Stuck watch" below), the powerup holder owner +0x44 G-10, the rider V-09, owner +0x48 (abilities.md "Zone handling"), the player's
 camera X-17). So a wreck holds the

@@ -230,9 +230,8 @@ car's matrix position (FUN_0051B808 → +0x34) and the racer records (race +0x98
   FUN_003DE548: +2 = 1, +0x5D = 0, +8 = 0, then the finish vtable +0x6C), a finished one is held at 0; AI opponents
   count down too (clamped at 0). Ported in `race::RaceProgress` (`tick_time`).
 - The AI opponents (DAT_00618B68, 0x60-byte records at race +0x5B8) run the same tests with the wide flag set
-  (e = 4.5 for non-last checkpoints): unordered FUN_003F47D8, ordered FUN_003F4590 (which also lets an opponent
-  skip ahead when its route index FUN_003F39A0 is at most its +0x100 + 1, crediting the skipped checkpoints through
-  FUN_003F3A40).
+  (e = 4.5 for non-last checkpoints): unordered FUN_003F47D8, ordered FUN_003F4590. Both let an
+  opponent that respawned miss checkpoints (opponent-ai.md "Missed checkpoints"; ported 2026-12-22).
 
 Random races (packed checkpoints DAT_006C2D20, 6 bytes each, set by FUN_003161F0 from FUN_003D3A68): a = byte 5,
 b = a + a/3 (a + 5 when a ≥ 15), c = byte 6, position from the road graph (byte 4 / 255 along road ushort 2,
@@ -1798,6 +1797,14 @@ Records of 0x90 bytes (plus 0x60-byte AI state, FUN_003D1060 / FUN_003D1690). Pe
   whose reader drops them, so how the route resolves them is still to trace),
   `numEdges n` and n × `edge <from> <to> <weight> <flag>` (waypoint indices, -1 = start / end).
 - then `[PreRacePath …]` (FUN_003D1238).
+- Shipped data that does not fit the city (found 2026-12-22 by racing every event, `mc3 --race-check`): six Tokyo races
+  (`bridgestobabylon_race01`, `cruisindahood_race01`, `highroad`, `rotsaruck`, `spicyroll`, `handroll`) name
+  intersection ids that the shipped `tokyo` road graph gives to other places, so their rivals drive to the wrong
+  crossings and get stuck. Bridges to Babylon, Spicy Roll and Hand Roll were run on the PS2 too (PCSX2): no rival
+  finishes there either (0 of 5 each), stopping at the same places as the port's. Nothing is changed in the port.
+  `ordered_easy06_air_race01`'s one rival stops after 12 of 23 checkpoints at (-1579, 33) on the PS2, (-1575, 42) in the
+  port. Atlanta's `atl_ordered_med_fearless_race01` has a shortcut (36 to 137) whose nodes go straight from (219, 426) to
+  (26, 424), across a sunken road's wall and a building: rivals that draw it stop at the wall until the stall respawn.
 
 ## Shortcuts (`NumShortcut`, FUN_003D8288; also the whole of `.srac`)
 
@@ -2500,3 +2507,10 @@ press lasts at least a frame (0.12 s used) with a gap after it. The left stick: 
 `lbu v0, 0x1BF(s0)` (0x920201BF) at 0x23843C (Y) take its bytes from the same word's upper half (127 centre); the button read is then
 `lhu` (0x960201BC). A save state taken afterwards
 keeps the patch. Observed driving the pause menu, the arcade menus into a race, and L3 / cross in the race.
+
+**Any race on demand** (2026-12-22): from a San Diego race's pause menu, press Next Race while writing the race's `.loc`
+name over +0x68 of the three set-ups (the pointers at DAT_00619B10 / B14 / B18). Another city needs the pending set-up's +0 changed as the load
+starts, not before (the menu writes it): a stub that stores the city index into *(DAT_00619B14) and jumps on to
+FUN_0052A2B0, written at 0x81000 (unused memory; not into the loader's space at 0x1004C0) and called in place of the
+`jal 0x52A2B0` at 0x1A67CC in the race load FUN_001A6798. Who has finished: race = *(DAT_00618AE0 + 4), records *(race +
+0x5B8) + 0x60 · racer, byte +0; the clock is *(DAT_00619DB8) + 0xC.

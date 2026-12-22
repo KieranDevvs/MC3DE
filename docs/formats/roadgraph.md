@@ -74,10 +74,10 @@ The next edge along a path is the end vertex's first outgoing edge (FUN_00501840
 ### Road (0x34 in memory)
 
 File record (FUN_005042F8): `s16 n`, name (`n + 1` bytes, with its zero), `u8 kind` → +0x01, the road's centre (x, z) → +0x08 (it matches the centroid of the road's edge starts),
-`f32` → +0x18 (copied to +0x1C; 18-23 for Atlanta's intersections, larger for roads; not read by the planner), `s16 count` → +0x04 (byte) then that many u16 edge indices → +0x2C, `s16 count`
+`f32` → +0x18 (copied to +0x1C; both and the centre and direction are replaced for the intersections of the city's `.override`, locations.md), `s16 count` → +0x04 (byte) then that many u16 edge indices → +0x2C, `s16 count`
 → +0x03 (byte) then that many u16 linked-road indices → +0x30. +0x20 is set to 0.08 (FUN_005041F0). The constructor FUN_00504090 (run on every slot of the
 array, graph +0x2C) zeroes the record except +0x00 = 0xFF and +0x10 = 1.0: +0x10 / +0x14 = (1, 0) is the direction an
-intersection waypoint takes (opponent-ai.md), not read from the file. +0x00 is
+intersection waypoint takes (opponent-ai.md), not read from this file but from the `.override`. +0x00 is
 looked up from the name's first two `_`-separated parts in a table (FUN_00504668 → FUN_004B79C0; 0 when not
 found).
 

@@ -461,7 +461,7 @@ pub fn chase_fallback(g: &RoadGraph, cop: Vec3, z_row: Vec3, target: Vec3, remem
     let (point, dir) = if roads.len() < 2 {
         ((a + b) * 0.5, u)
     } else {
-        let (c0, c1) = (g.roads[roads[0] as usize].unknown_08, g.roads[roads[1] as usize].unknown_08);
+        let (c0, c1) = (g.roads[roads[0] as usize].centre, g.roads[roads[1] as usize].centre);
         let d = Vec3::new(c1[0] - c0[0], 0.0, c1[1] - c0[1]).normalize_or_zero();
         if 0.707107 < along.x * d.x + along.z * d.z { (b, along) } else { (a, (a - b).normalize_or_zero()) }
     };
@@ -659,7 +659,7 @@ impl ChasePlanner {
         // FUN_0040B960 then fills the window with FUN_004191B0's first-plan test (`chase_fill`).
         let mut route = AiRoute::planned(chase_route(&self.plan), 1, Vec::new(), graph);
         route.chase_fill(graph, cop);
-        log::debug!("chase plan from ({:.0}, {:.0}) to ({:.0}, {:.0}): {:?}, window {}", cop.x, cop.z, target.x, target.z, self.plan.iter().map(|r| graph.roads[*r as usize].unknown_08.map(|v| v as i32)).collect::<Vec<_>>(), route.window.waypoints.len());
+        log::debug!("chase plan from ({:.0}, {:.0}) to ({:.0}, {:.0}): {:?}, window {}", cop.x, cop.z, target.x, target.z, self.plan.iter().map(|r| graph.roads[*r as usize].centre.map(|v| v as i32)).collect::<Vec<_>>(), route.window.waypoints.len());
         self.route = Some(route);
         true
     }
@@ -857,7 +857,7 @@ pub fn route_point(g: &RoadGraph, state: u8, walk: Option<&RouteWalk>) -> Option
     }
     let walk = walk?;
     let node = walk.route.nodes.get(walk.current()?)?;
-    let c = g.roads.get(node.road as usize)?.unknown_08;
+    let c = g.roads.get(node.road as usize)?.centre;
     Some(Vec3::new(c[0], 0.0, c[1]))
 }
 
@@ -1616,7 +1616,7 @@ mod tests {
         assert_eq!((r.nodes.len(), r.start(), r.nodes[0].edges.clone(), r.nodes[2].edges.len()), (5, 3, vec![(1.0, -1, 1)], 0));
         // Two intersections' centres a few hundred metres apart: a plan and a drivable route between them.
         let n = g.routing.intersections;
-        let centre = |i: usize| Vec3::new(g.roads[i].unknown_08[0], g.vertices[g.edges[g.roads[i].edges[0] as usize].from as usize].position.y, g.roads[i].unknown_08[1]);
+        let centre = |i: usize| Vec3::new(g.roads[i].centre[0], g.vertices[g.edges[g.roads[i].edges[0] as usize].from as usize].position.y, g.roads[i].centre[1]);
         let (a, b) = (0..n).flat_map(|i| (0..n).map(move |j| (i, j))).find(|&(i, j)| {
             let d = (centre(i) - centre(j)).length();
             !g.roads[i].edges.is_empty() && !g.roads[j].edges.is_empty() && 300.0 < d && d < 500.0

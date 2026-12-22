@@ -3,6 +3,7 @@
 //! (checklist V-01).
 #![allow(dead_code)]
 
+pub mod buoyancy;
 pub mod engine;
 pub mod transmission;
 pub mod tune;

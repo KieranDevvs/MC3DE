@@ -8,20 +8,12 @@ Functions: 17395; unaccounted for: 0; gaps: 0.
 
 | Status | Functions | Code bytes | Meaning |
 |---|---|---|---|
-| cited | 5082 | 2200728 | the port's source names the function's address |
-| ported | 2302 | 368356 | its effect is in the port, found by reading it; no citation of its own |
+| cited | 5098 | 2205684 | the port's source names the function's address |
+| ported | 2291 | 365156 | its effect is in the port, found by reading it; no citation of its own |
 | helper | 510 | 8020 | accessor, constant, wrapper or empty function with no behaviour of its own |
-| replaced | 5844 | 1231396 | platform or engine plumbing the PC port does another way |
+| replaced | 5843 | 1231192 | platform or engine plumbing the PC port does another way |
 | network | 1927 | 399832 | online / LAN play only (M-04, deferred) |
-| unused | 1727 | 188260 | nothing in the shipped game reaches it |
+| unused | 1726 | 187040 | nothing in the shipped game reaches it |
 | gap | 0 | 0 | game behaviour the port lacks; see its checklist item |
-| open | 3 | 332 | read, but not settled whether the shipped game runs it; see its checklist item |
+| open | 0 | 0 | read, but not settled whether the shipped game runs it; see its checklist item |
 | unaccounted | 0 | 0 | no citation and no verdict |
-
-## Gaps and open questions
-
-| Function | What it does | Item |
-|---|---|---|
-| `FUN_0030C638` | Water entry: buoyancy reset and one-second grace | GU-198 |
-| `FUN_0030C668` | Water entry: buoyancy reset and one-second grace | GU-198 |
-| `FUN_0030C6B8` | push a car in fluid up, decaying buoyancy strength | GU-198 |

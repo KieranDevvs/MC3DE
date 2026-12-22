@@ -87,6 +87,8 @@ pub struct CarSim {
     /// car +0x154: time airborne (the wrapper's vtable +0x38 returns it; −1 on the landing frame).
     /// The bound's CG offset in model space: (ModelOffset x, y, axle-midpoint z); the rigid body's position.
     pub cg_offset: Vec3,
+    /// The fluid object (car +0x0C); its in-fluid flag is `Car::in_fluid`.
+    pub buoyancy: super::buoyancy::Buoyancy,
     pub airtime: f32,
     /// car +0x170..+0x178: the take-off point, the phInst's position (owner +0x18 → +0x34..+0x3C) stored on every
     /// frame on the ground that is not a landing (FUN_002DF0C8, 0x2DF500..0x2DF520); zeroed by the car reset.
@@ -272,7 +274,7 @@ impl CarSim {
             [tune.aero.ang_c_damp[1], tune.aero.ang_vel2_damp[1]],
         ];
         let tracks = crate::tyre_tracks::CarTracks::new(&wheels);
-        CarSim { grip_base, tune, tracks, wheels, engine, trans, driven, free, hold: 0.0, mid_z: origin_z, drive_type, burnout_held: false, burnout_brakes: false, speed: 0.0, inputs: Inputs::default(), cog, com_lean_shift: 0.0, base_wheels, base_com, com_drop, damper: Damper::default(), surfaces, wheel_surfaces: Vec::new(), grounds: Vec::new(), rand: Default::default(), airtime: 0.0, takeoff: Vec3::ZERO, landing: None, idle_time: 0.0, aero_scale: 1.0, tuck: false, extra_drag: 0.0, cg_offset }
+        CarSim { grip_base, tune, tracks, wheels, engine, trans, driven, free, hold: 0.0, mid_z: origin_z, drive_type, burnout_held: false, burnout_brakes: false, speed: 0.0, inputs: Inputs::default(), cog, com_lean_shift: 0.0, base_wheels, base_com, com_drop, damper: Damper::default(), surfaces, wheel_surfaces: Vec::new(), grounds: Vec::new(), rand: Default::default(), airtime: 0.0, takeoff: Vec3::ZERO, landing: None, idle_time: 0.0, aero_scale: 1.0, tuck: false, extra_drag: 0.0, cg_offset, buoyancy: Default::default() }
     }
 
     /// Rapier mass properties: mass, the centre of mass, and the box inertia of InertiaBox (FUN_00579280 →
@@ -658,6 +660,31 @@ impl CarSim {
         }
     }
 
+    /// The fluid object's step (FUN_0030C6B8): the force and torque join the body's before [`CarSim::integrate`].
+    pub fn fluid_step(&mut self, body: &mut RigidBody, in_fluid: bool) {
+        let (Some(t), Some(b)) = (&self.tune.fluid, &self.tune.bound) else { return };
+        if b.vertices.is_empty() {
+            return;
+        }
+        let (min, max) = b.vertices.iter().fold((Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)), |(lo, hi), v| (lo.min(Vec3::from(*v)), hi.max(Vec3::from(*v))));
+        let (pos, rot): (Vec3, Quat) = (body.translation(), *body.rotation());
+        let at = super::buoyancy::Floating {
+            mass: self.tune.mass,
+            pos,
+            rot,
+            centre: body.center_of_mass(),
+            lin: body.linvel(),
+            ang: body.angvel(),
+            com: pos + rot * self.cog,
+            min,
+            max,
+        };
+        if let Some((force, torque)) = self.buoyancy.step(t, in_fluid, &at, DT) {
+            body.add_force(force, true);
+            body.add_torque(torque, true);
+        }
+    }
+
     /// The gravity force m · 9.8 · BoundGravity (FUN_004DB7C8).
     fn gravity(&self) -> Vec3 {
         Vec3::new(0.0, -GRAVITY * self.tune.bound_gravity * self.tune.mass, 0.0)
@@ -799,6 +826,10 @@ impl CarSim {
         self.tune.wheel_back = r;
         self.tune.center_of_mass = com;
         self.set_com_and_loads(Vec3::from(com) + Vec3::X * self.com_lean_shift);
+        // The set-up's fluid slot +0x0C (FUN_00263570, from 0x25EEAC).
+        if let Some(t) = &self.tune.fluid {
+            self.buoyancy.setup(t);
+        }
     }
 
     /// The carcfg multipliers' re-apply (MenuIGTune sets the config bit 0x80; FUN_002C35F8 then runs FUN_002E2300

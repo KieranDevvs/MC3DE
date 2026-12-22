@@ -383,6 +383,11 @@ pub struct RaceProgress {
     pub racer: Racer,
     /// The AI opponents' tests pass the wide flag (race.md: e = 4.5 for non-last checkpoints); the player's do not.
     pub wide: bool,
+    /// An AI racer's +0x100: its route respawns (FUN_004033A0 counts each change of the route's +0x160) since the last
+    /// checkpoint it hit. Each lets it miss one more checkpoint.
+    pub skips: usize,
+    /// Its +0xFC: every respawn so far. An unordered race lets it take the finish with that many checkpoints missed.
+    pub respawns: usize,
     /// FUN_003F5870's record fields: +0x3C the distance from the next checkpoint to the finish, +0x38 the distance
     /// remaining (+0x3C + √(+0x34)), and the next checkpoint they were computed for (−1 forces a recompute).
     pub to_finish: f32,
@@ -436,6 +441,8 @@ impl RaceProgress {
                 eliminated: false,
             },
             wide: false,
+            skips: 0,
+            respawns: 0,
             to_finish: 0.0,
             remaining: -1.0,
             remaining_for: None,
@@ -614,8 +621,10 @@ impl RaceProgress {
             return events;
         }
         if self.ordered() {
-            // FUN_003F4180: the next checkpoint (< 64) when not yet passed and hit.
-            if let Some(k) = self.racer.next.filter(|&k| k < 64 && n > 0) {
+            if self.wide {
+                self.opponent_ordered(time, car, &mut events);
+            } else if let Some(k) = self.racer.next.filter(|&k| k < 64 && n > 0) {
+                // FUN_003F4180: the next checkpoint (< 64) when not yet passed and hit.
                 if self.racer.bits & (1 << k) == 0 && hit(&self.checkpoints[k], car, self.wide, k == n - 1).0 {
                     self.pass(time, k, &mut events);
                 }
@@ -631,6 +640,8 @@ impl RaceProgress {
                     self.racer.next_d2 = 0.0;
                 }
             }
+        } else if self.unordered() && self.wide && n > 0 {
+            self.opponent_unordered(time, car, &mut events);
         } else if self.unordered() && n > 0 {
             // FUN_003F4310: all but the last until n − 1 are passed, then only the last; the nearest untested one
             // becomes `next` (FUN_003F4A38).
@@ -662,6 +673,51 @@ impl RaceProgress {
             });
         }
         events
+    }
+
+    /// FUN_003F4590's loop over the checkpoints: an AI racer hits any one not passed yet that is at most `skips` past
+    /// its next (FUN_003F39A0 ≤ +0x100 + 1); those between count as passed too (FUN_003F3A40), and `skips` is used up.
+    fn opponent_ordered(&mut self, time: f32, car: Vec3, events: &mut Vec<Event>) {
+        let n = self.checkpoints.len();
+        for k in 0..n {
+            let next = self.racer.passed;
+            if self.racer.bits & (1 << k) != 0 || k < next || self.skips < k - next || !hit(&self.checkpoints[k], car, true, k == n - 1).0 {
+                continue;
+            }
+            for j in next..=k {
+                self.pass(time, j, events);
+            }
+            self.skips = 0;
+            if self.racer.finished.is_some() {
+                return;
+            }
+        }
+    }
+
+    /// FUN_003F47D8 for an AI racer: every checkpoint not passed yet, the last one only when at most `respawns` others
+    /// are missing (FUN_003F3B28), which then count as passed too (FUN_003F3B70).
+    fn opponent_unordered(&mut self, time: f32, car: Vec3, events: &mut Vec<Event>) {
+        let n = self.checkpoints.len();
+        let open = n - self.racer.passed <= self.respawns + 1;
+        let (mut best, mut nearest) = (f32::MAX, None);
+        for k in 0..if open { n } else { n - 1 } {
+            if self.racer.bits & (1 << k) != 0 {
+                continue;
+            }
+            let (h, d2) = hit(&self.checkpoints[k], car, true, k == n - 1);
+            if h {
+                for j in if k == n - 1 { 0 } else { k }..=k {
+                    self.pass(time, j, events);
+                }
+                if self.racer.finished.is_some() {
+                    return;
+                }
+            } else if d2 < best {
+                (best, nearest) = (d2, Some(k));
+            }
+        }
+        self.racer.next = nearest;
+        self.racer.next_d2 = nearest.map_or(0.0, |_| best);
     }
 
     /// FUN_003F3DC8: mark the checkpoint, count it, and end the lap when all are passed.
@@ -1245,6 +1301,24 @@ mod camera_tests {
     }
 
     /// The cruise, the flag races and frenzy have no lead: their racers drive at the throttle limit.
+    /// Four checkpoints 100 m apart: a respawn lets an AI racer miss one, and it counts; the player has no such luck.
+    #[test]
+    fn a_respawned_opponent_may_miss_a_checkpoint() {
+        let race = |t: &str| Race { race_type: t.into(), checkpoints: (0..4).map(|k| [100.0 * k as f32, 0.0, 0.0, 5.0, 5.0, 10.0, 0.0]).collect(), ..Default::default() };
+        for t in ["cp_ordered", "cp_unordered"] {
+            let mut p = RaceProgress::new(&race(t));
+            p.wide = true;
+            let at = |k: usize| Vec3::X * 100.0 * k as f32;
+            p.update(1.0, at(0));
+            p.update(2.0, at(3));
+            assert_eq!((p.racer.passed, p.racer.finished), (1, None), "{t}");
+            p.update(3.0, at(1));
+            (p.skips, p.respawns) = (1, 1);
+            p.update(4.0, at(3));
+            assert_eq!(p.racer.finished, Some(4.0), "{t}");
+        }
+    }
+
     #[test]
     fn only_the_checkpoint_races_have_leads() {
         let without: Vec<usize> = (0..=22).filter(|&t| !has_leads(t)).collect();

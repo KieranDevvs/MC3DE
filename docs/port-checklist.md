@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 445 / 454 items checked (98%)**
+**Progress: 447 / 454 items checked (98%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -686,10 +686,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       props are not grid members in the game, so the avoidance cannot help. Traced further: at (−580, 363) the route
       runs along road 178 (4 edges, two lanes each way, straight from (−606, 337) to (−507, 437)); FUN_0041B760 averages
       the lanes of both directions, so the game's own waypoints follow the centre line, where the median trees stand
-      (`a_prop_alpha_tree_01x` at (−578.6, 364.6), 0.6 m off it; a 0.2 m trunk, fixed). The stalls are not from the
-      props: inactive props are static level objects for every car (GU-30, resolved 2026-12-07), and a struck tree is
-      handed back inactive (FUN_003889D0), so the trees are solid for the AI in the game too and the racers' lateral
-      line (corridor / spline) is what differs (the give-up recovery backs a stalled racer out and relaunches it) (the blocked test FUN_00403938 is ported, 2026-12-07); the +0xD4 / +0xD8 speed scale is 1 / 0 for the race route (its vt+0x1C FUN_0040E178 → FUN_0040CB68 writes 1.0; resolved 2026-12-07, the Disruptor ·0.75 re-homed to G-10); stalls at a few Bucktown spots from the interim goal (diagnosed 2026-12-06: e.g. racers aiming at the window's
+      (`a_prop_alpha_tree_01x` at (−578.6, 364.6), 0.6 m off it; a 0.2 m trunk). Corrected 2026-12-22: the stalls
+      were from the trees. A tree hit past its threshold leaves the level (FUN_003889D0, GU-30), so the game's racers
+      drive through them; the port had kept them solid (the give-up recovery backs a stalled racer out and relaunches it) (the blocked test FUN_00403938 is ported, 2026-12-07); the +0xD4 / +0xD8 speed scale is 1 / 0 for the race route (its vt+0x1C FUN_0040E178 → FUN_0040CB68 writes 1.0; resolved 2026-12-07, the Disruptor ·0.75 re-homed to G-10); stalls at a few Bucktown spots from the interim goal (diagnosed 2026-12-06: e.g. racers aiming at the window's
       first waypoint (−507, 437) from about 100 m away fail the turn near (−580, 365), spin at full lock and miss the
       ~9 s timeout, 0.09 s per metre), which the ported stall respawn (FUN_0040E2B8 /
       FUN_004193F0) resolves out of the player's sight (placed by FUN_002DD2B8, `Car::place_on_ground`, through FUN_003FC5B0, which
@@ -698,7 +697,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       where the port had missed it until 2026-12-07); cop-car records (type 2) stay parked in their watch state (GU-63) and are
       always kept (the drop when DAT_00619B10 +0x14 = 0 is not applied: the session field is 1 at the front end, observed
       live; its writer is not found, re-homed to G-06 with the race setup); a held racer runs the pre-race hold (FUN_003FA660: wiggle, revs from `prerace.data`, launch, stop; ported 2026-12-07, `prerace.rs`, with the launch's career test taken as passed like the `SST` unlock), its pre-race path behaviour (+0x184, when path +0x14 ≠ 0) never applies (no shipped `PreRacePath`), and the wiggle's hydraulics bounce (driver +0x11D → FUN_00417218 on car +0x18C, the hydraulics object the AI
-      setup also builds at 0x416660) is re-homed to V-05; a held cop runs the same hold in its states 0 / 1 (the cop path's vt+0x18 FUN_004112F8; its reset FUN_004111B0 runs FUN_003F9E78 and then FUN_003FA048 again; ported 2026-12-07), in states 3 / 8 it drives its behaviour's goal (FUN_003FA988 runs the path frame; FUN_004031D0 copies the goal and scales the transmission tune's `High` by the goal's +0xE4 / +0xE8; no pursuit step, avoidance or corner speed; ported 2026-12-07, `CopAi::held_step`); state 9 needs a `PreRacePath` (none shipped); a finished racer keeps driving (FUN_00402248 has no finish test and the lap handler's race vt+0x70 changes no AI state, ported 2026-12-07; past its route's end it brakes, the route-less fallback below); the `ModValue`
+      setup also builds at 0x416660) is re-homed to V-05; a held cop runs the same hold in its states 0 / 1 (the cop path's vt+0x18 FUN_004112F8; its reset FUN_004111B0 runs FUN_003F9E78 and then FUN_003FA048 again; ported 2026-12-07), in states 3 / 8 it drives its behaviour's goal (FUN_003FA988 runs the path frame; FUN_004031D0 copies the goal and scales the transmission tune's `High` by the goal's +0xE4 / +0xE8; no pursuit step, avoidance or corner speed; ported 2026-12-07, `CopAi::held_step`); state 9 needs a `PreRacePath` (none shipped); a finished racer stops with a handbrake skid (corrected and ported 2026-12-22: the race path's +0x1C4 latch puts behaviour 0 in place, opponent-ai.md; this had read "keeps driving"); the `ModValue`
       tune blend is ported (the stock carcfg the opponent loads keeps it: +0xDD is not a file field; preset carcfgs re-homed to C-06); the slipstream turbo use is ported (the nitro never fires in this
       build, opponent-ai.md "Boosts"), the forced modes are the pre-race hold above, and the collision slide (driver
       vt+0x14 FUN_00416EB8: only a side hit from the player's car ahead, type flag 8) is ported 2026-12-07.
@@ -3119,8 +3118,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       renders: the four fly scenes pass; the four car scenes differ by the recoloured HUD, and the 4 s drive also by a few
       centimetres because the overrides change the traffic (isolated by switching them off). On the garage streets the exhaust
       tips also move by about a pixel: the engine vibration draws from the seed all cars share (DAT_006D5550), so other
-      traffic shifts it (inferred from the code, not isolated). Open: store the new
-      references on merging; the rest was not compared with the running PS2 game.
+      traffic shifts it (inferred from the code, not isolated). Joined with
+      main (G-11) 2026-12-22: `atlanta_drive_4s` differs from the reference stored there because the cars settle before
+      the start (GU-194) and a contact lowers the centre of mass (GU-198); with both switched off the car ends within 0.1 m
+      of main's place. Eight whole races (`--race-check 600`) finish at least as many rivals as on main. Open: store
+      the new references on merging; the rest was not compared with the running PS2 game.
 - [x] GU-188 Menu input (opened and closed 2026-12-22): a held button repeats after 0.5 s, then every 0.15 s (FUN_004209E0,
       FUN_00421408), the left stick past 0.7 moves the cursor (FUN_00421798), and what is held while a menu opens counts
       (FUN_004210F0). `input::MenuRepeat`, frontend.md "Menu lists"; test `held_menu_buttons_repeat`; timing, stick and held
@@ -3189,11 +3191,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       its memory for the siren. The
       opponents' stunts, the race messages and sounds and the pan were not compared live. The brake models need the shared
       data's `rims` export run again.
-- [ ] GU-198 Unsettled functions. Settled 2026-12-22: FUN_002DCF20 lowers the centre of mass on every contact (caller
+- [x] GU-198 Unsettled functions (closed 2026-12-22): FUN_002DCF20 lowers the centre of mass on every contact (caller
       found and rule measured in PCSX2, vehicle-physics.md), FUN_001A3D50 settles the cars for 60 steps at session start,
       FUN_0031A308 keeps or drops a user race on returning to the front end (frontend.md; unit tests only, not driven
-      through the menus). Left: buoyancy (FUN_0030C6B8, FUN_0030C638, FUN_0030C668), which is not on this branch: the
-      port is in the main checkout's uncommitted `carsim/buoyancy.rs`; closes when the two are joined.
+      through the menus). Buoyancy (FUN_0030C6B8, FUN_0030C638, FUN_0030C668 and FUN_002635C8) came with G-11's work on
+      main (`carsim/buoyancy.rs`, vehicle-physics.md "Fluid", compared on PCSX2 there) and was read against the functions
+      again when the branches were joined. It needs the cars' `Fluid` block from a new `mc3de audio` export.
 - [x] GU-122 Instant Replay interims (`replay.rs`, `Game::run_frame`, `App::start_replay` / `replay_update`, X-22;
       opened 2026-12-13, closed 2026-12-22: every point below is resolved, or PC-only and marked so): the recorder, the stream, the playback, its controls, menus and ends are ported
       (replay.md "Ported"), with these interim choices:
@@ -4398,8 +4401,8 @@ values below are interim placeholders that keep the engine runnable; each must b
         when the pair's summed contact impulse exceeds K · √mass (K from vt+0x68 FUN_00388F00: archetype +0x90 on
         kind 3, 250 on the gas pumps, otherwise the constant DAT_006160A4 = 30), then solves the step again with it
         dynamic (FUN_004EB360); the port re-runs the Rapier step from the saved dynamic bodies (`props::saved`,
-        `Props::activate`). Trees and `breakwin` (+0x92 = 1) are handed back inactive after every hit (FUN_003889D0),
-        so they stay fixed. The online-session flag DAT_00617F50 (network object DAT_00619D5C +0x10 ≥ 0, the local
+        `Props::activate`). Trees and `breakwin` (+0x92 = 1) leave the level after the hit that activates them
+        (FUN_003889D0; the trees corrected 2026-12-22 against PCSX2, they had stayed fixed: city.md). The online-session flag DAT_00617F50 (network object DAT_00619D5C +0x10 ≥ 0, the local
         slot) that freezes props against non-type-4 objects never applies offline;
       - contact materials: FUN_004DD248 combines a pair as friction max(0, μA · μB) and elasticity min(1, eA · eB)
         (contact +0x3C / +0x40); every material collider multiplies (props with `prop.physicst` 1 / 0, the city
@@ -7192,8 +7195,22 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       2026-12-14: the Shield's glow, bubble, deflection and rings, the lightning bolt (`bolt.rs`), the shot draw, Ice's
       cube and the Disruptor's sphere ported (GU-161, GU-162 for the interims and the pending live checks); the bump
       transfer stays with G-02.
-- [ ] G-11 Gameplay parity tests: complete every race in career and arcade (autocross: drive a lap through the splits, the delta flash and the
-      finish, unit-tested only so far, GU-67)
+- [x] G-11 Gameplay parity tests: complete every race in career and arcade (autocross: drive a lap through the splits, the delta flash and the
+      finish, unit-tested only so far, GU-67). Closed 2026-12-22. `mc3 --race <name> --race-check 600` runs a race without
+      a window: a player's car taken through the checkpoints, seven rivals with the player parked, and a player's car
+      driven by the rivals' AI. All 460 shipped races start, run and end without an error. Outside Cruise (no finish)
+      2419 of 2596 rivals finish and the driven car finishes 371 of the 379 races; a run differs from the next, as the
+      rivals draw their routes at random. The rivals that do not finish were followed to a cause: the six Tokyo races
+      with other intersections' ids and Atlanta's Fearless shortcut through a wall (race.md), rivals that stop where
+      their route ends just before the line, and spun rivals that weave back along the road until the stall respawn
+      puts them past the last checkpoint (opponent-ai.md "Rivals that do not finish"). The PS2 game (PCSX2)
+      stops its rivals at the same places in the five Tokyo races where they stop by themselves (Bridges to Babylon,
+      Spicy Roll, Hand Roll, Air, Iguana), and in Haul once they are turned round by hand; in Go Fish all five finish
+      there, against 4 or 7 of 7 in two runs of the port. The other cities' races cannot be forced on it. Fixed on the way: trees knocked out for the rivals, the last
+      lap's route, finished rivals stopping (and no longer put back on the road), intersection sizes, the random route
+      choice, sinking in deep water, the rivals' reset point, checkpoint credit after a respawn, the second spline's
+      direction. Autocross: `tools/autocross_smoke.py` drives the lap. A career played to 100 %:
+      `career_root`'s test. `tools/career_smoke.py` and `tools/arcade_smoke.py` go through the menus
 - [x] G-12 Cheat codes: the `CM_Cheat_Codes` entry, the encoding and all sixteen codes are decoded with the
       globals they set and their consumers (cheats.md): `roadtrip` / `crosscountry` / `urbansprawl` open every city
       and race in the arcade choosers (resolved 2026-12-07), `hyperagro`, the forced abilities, `ontheroad` (no
@@ -7759,6 +7776,13 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       0.59 ms at 4K (frame 4.24 / 4.42 ms), PS2 look at 4K 0.31 + post 0.035 ms. So the frame is CPU-bound (5,862 draw
       calls and the per-frame sync), not GPU-bound. Profiling on a mid-range GPU is R-26)
 - [ ] T-10 Full playthrough QA (career 100%, arcade, split-screen) on Windows and Linux
+      (2026-12-22, what is checked on Windows, by script: the career's own records played to the end (every race of
+      the four cities won, 59 / 60 / 56 / 78, and all 19 series, saved and reloaded every 25 rounds) reach 100 % career, Tokyo and overall
+      (`career_root` test `a_career_played_to_the_end_reaches_100_percent`); a live career from an empty profile
+      (first purchase, first race, results, rewards, cruise, save, reload: `tools/career_smoke.py`); a live arcade
+      race from the menus (results, restart, replay, next race, exit: `tools/arcade_smoke.py`); an autocross
+      (`tools/autocross_smoke.py`); ten race types with 1, 2 and 4 players started, driven, paused, restarted and
+      left. Remaining: a person playing it through on Windows, and Linux (E-10, deferred))
 
 ## 20. Packaging, distribution and legal (`D`)
 

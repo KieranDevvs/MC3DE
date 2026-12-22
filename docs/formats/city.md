@@ -1204,8 +1204,11 @@ post callback FUN_003911F0 driven by the type's +0x5C part object, and no third;
   instance breaks into its parts (see "Break parts" below); types with +0x4C set play the break
   effects past the speed at (type +0x38 / +0x48) +0x0C. Finally a kind-3 archetype with +0x92 == 1 sets its state
   +0x2F = 2, clears +8 bit 7 and leaves the level (vt+0x20 FUN_004E2288: unlinked, its active record freed, state 6,
-  id −1), so trees never get knocked over and a hit window is out of the level until the props' reset adds it again
-  (vt+0x88; corrected 2026-12-21, it had read "handed back as inactive"; `Props::hand_back`).
+  id −1), so a hit tree or window is out of the level and the picture until the props' reset adds it again (vt+0x88;
+  corrected 2026-12-21 and 2026-12-22, it had read "handed back as inactive", so trees stayed solid; `Props::hand_back`).
+  Observed in PCSX2 (San Diego, the capture-the-flag state, 2026-12-22; the player's Jetta placed 12 m from the
+  `s_prop_alpha_tree_01x` at (−947.3, 194.2) and set to 25 m/s): it passes the trunk at 20.1 → 18.8 m/s and drives on,
+  the tree is gone from the picture, and a second pass over the spot meets nothing.
 
 **Break parts (traced and ported 2026-12-07).** A class 9 / 10 / 11 / 23 / 24 instance holds its parts at +0x14
 (0x10-byte entries, count byte +0x2E): +0x00 → a prop type of its own (`<type>_breakpart01`, …, with its model),

@@ -54,30 +54,6 @@ impl AiTune {
     }
 }
 
-/// FUN_003FB2B8: a finished racer's locked steering (driver +0x140; the brake and handbrake go to 1). Away from the
-/// nearest local player within 30 m (FUN_003FB0A8), else from the nearest other AI racer within 15 m (FUN_003FAE50),
-/// neither more than 15 m behind it; with nobody near, the sign of its steering (`steer`, driver +0x18).
-pub fn finish_steer(pose: glam::Mat4, steer: f32, players: impl Iterator<Item = Vec3>, racers: impl Iterator<Item = Vec3>) -> f32 {
-    let at = pose.w_axis.truncate();
-    let forward = -pose.z_axis.truncate();
-    fn nearest(at: Vec3, forward: Vec3, limit: f32, list: impl Iterator<Item = Vec3>) -> Option<Vec3> {
-        let mut best = (limit * limit, None);
-        for p in list {
-            let d = p - at;
-            if -15.0 < d.dot(forward) && d.length_squared() < best.0 {
-                best = (d.length_squared(), Some(d));
-            }
-        }
-        best.1
-    }
-    match nearest(at, forward, 30.0, players).or_else(|| nearest(at, forward, 15.0, racers)) {
-        // The z row's level perpendicular (z, −x) points right.
-        Some(d) => if 0.0 < pose.z_axis.z * d.x - pose.z_axis.x * d.z { -1.0 } else { 1.0 },
-        None if steer == 0.0 => 0.0,
-        None => steer.signum(),
-    }
-}
-
 /// The driver globals (DAT_00618C04..C50; only read, never written).
 const SLIDE_DECAY: f32 = 2.0; // DAT_00618C08
 const SLIDE_RISE: f32 = 10.0; // DAT_00618C04
@@ -181,6 +157,8 @@ pub struct Driver {
     /// +0x11F / +0x120 (path +0x15F / +0x15E, FUN_003FDA50): this rider wheelies / tucks.
     pub wheelies: bool,
     pub tucks: bool,
+    /// +0x13C / +0x140: a full handbrake stop with this steer, for the next FUN_00417C10 (FUN_003FB2B8).
+    skid: Option<f32>,
 }
 
 impl Default for Driver {
@@ -211,7 +189,14 @@ impl Driver {
             stunt: false,
             wheelies: false,
             tucks: false,
+            skid: None,
         }
+    }
+
+    /// FUN_003FB2B8 (a finished racer, after every path frame): the next FUN_00417C10 ends with brake and handbrake 1
+    /// and this steer.
+    pub fn skid(&mut self, steer: f32) {
+        self.skid = Some(steer);
     }
 
     /// The reset FUN_00416DC8 alone (driver vt+0x0C, run by the owner reset FUN_0059AE78): the fields of its table;
@@ -469,7 +454,60 @@ impl Driver {
         self.handbrake = approach(self.handbrake, handbrake, HANDBRAKE_RATE * dt);
         self.throttle = approach(self.throttle, throttle, THROTTLE_RATE * dt);
         self.state = state;
+        if let Some(steer) = self.skid.take() {
+            self.brake = 1.0;
+            self.steer = steer;
+            self.handbrake = 1.0;
+        }
     }
+}
+
+/// FUN_003FB2B8's steer for a finished racer's handbrake stop: full lock away from the nearest player within 30 m
+/// (FUN_003FB0A8), else the nearest other racer within 15 m (FUN_003FAE50), both more than −15 m along the car's forward
+/// (−z row); −1 when it is to the right. With neither, the sign of the current steer (0 for none).
+pub fn finish_steer(pos: Vec3, z_row: Vec3, steer: f32, players: &[Vec3], racers: &[Vec3]) -> f32 {
+    let l2 = z_row.length_squared();
+    let f = if 1e-5 < l2 { -z_row / l2.sqrt() } else { Vec3::X };
+    let nearest = |list: &[Vec3], limit: f32| {
+        list.iter().map(|p| *p - pos).filter(|d| -15.0 < d.dot(f)).fold((limit, None), |b, d| if d.length_squared() < b.0 { (d.length_squared(), Some(d)) } else { b }).1
+    };
+    match nearest(players, 900.0).or_else(|| nearest(racers, 225.0)) {
+        Some(d) if 0.0 < z_row.z * d.x - z_row.x * d.z => -1.0,
+        Some(_) => 1.0,
+        None if 0.0 < steer => 1.0,
+        None if steer < 0.0 => -1.0,
+        None => 0.0,
+    }
+}
+
+/// FUN_003FBC90: at the end of the route the goal moves sideways clear of the cars parked round the last waypoint.
+/// `cars`: every player's and other racer's position; those within min(`radius`, `half_width`) + 6 m (x / z) of the
+/// waypoint `last` count. Each one ahead of the car has a sideways offset from its line to the goal; the goal takes the
+/// nearer of the first free places to the left and to the right, 3.02 m from each car in the way (one behind the car
+/// counts at −100).
+pub fn park_goal(pos: Vec3, goal: Vec3, last: (f32, f32), radius: f32, half_width: f32, cars: &[Vec3]) -> Vec3 {
+    let r = radius.min(half_width) + 6.0;
+    let to = goal - pos;
+    let u = if 1e-5 < to.length_squared() { to.normalize() } else { Vec3::X };
+    let side = Vec3::new(-u.z, 0.0, u.x);
+    let offsets: Vec<f32> = cars
+        .iter()
+        .filter(|c| (c.x - last.0).powi(2) + (c.z - last.1).powi(2) < r * r)
+        .map(|c| {
+            let d = *c - pos;
+            if d.x * u.x + d.z * u.z < 0.0 { -100.0 } else { d.dot(side) }
+        })
+        .collect();
+    let free = |step: f32| {
+        let mut at = 0.0f32;
+        while let Some(o) = offsets.iter().find(|&&o| o - 3.0 < at && at < o + 3.0) {
+            at = o + step;
+        }
+        at
+    };
+    let (low, high) = (free(-3.02), free(3.02));
+    let shift = if low.abs() < high.abs() { low } else { high };
+    goal + side * shift
 }
 
 /// The racer path's rubber band (path +0x24 throttle limit, +0x7C..+0x94; set from the `.rac` record by FUN_00402700,
@@ -726,23 +764,46 @@ mod tests {
         assert_eq!((t.a04, t.a08, t.a0c, t.a10, t.a14, t.a1c, t.a24), (17.0, 0.0, 1.0, 6.0, 14.0, 0.7, 0.85));
     }
 
-    #[test]
-    fn a_finished_racer_locks_its_wheels_away_from_the_nearest_car() {
-        use std::iter::{empty, once};
-        // At the origin, facing −z: right is +x.
-        let pose = glam::Mat4::IDENTITY;
-        let steer = |s, p: Option<Vec3>, r: Option<Vec3>| finish_steer(pose, s, p.into_iter(), r.into_iter());
-        assert_eq!(steer(0.3, Some(Vec3::new(5.0, 0.0, -20.0)), None), -1.0);
-        assert_eq!(steer(0.3, Some(Vec3::new(-5.0, 0.0, -20.0)), None), 1.0);
-        // A player goes before a nearer racer; out of 30 m or more than 15 m behind it does not count.
-        assert_eq!(steer(0.3, Some(Vec3::new(5.0, 0.0, -20.0)), Some(Vec3::new(-3.0, 0.0, 0.0))), -1.0);
-        assert_eq!(steer(0.3, Some(Vec3::new(5.0, 0.0, 20.0)), Some(Vec3::new(-3.0, 0.0, 0.0))), 1.0);
-        assert_eq!(steer(0.0, Some(Vec3::new(5.0, 0.0, -30.0)), Some(Vec3::new(3.0, 0.0, -15.0))), 0.0);
-        assert_eq!(finish_steer(pose, -0.2, empty(), once(Vec3::new(0.0, 0.0, 16.0))), -1.0);
-    }
-
     fn tune() -> AiTune {
         AiTune { a04: 16.0, a0c: 1.0, a10: 15.0, a14: 15.5, a18: 1.0, a1c: 0.7, a20: 1.1, a24: 0.85, a28: 0.5, ..Default::default() }
+    }
+
+    #[test]
+    fn a_finished_racer_skids_away_from_the_nearest_car() {
+        // Forward is −z, so +x is to the right.
+        let steer = |s: f32, p: &[Vec3], r: &[Vec3]| finish_steer(Vec3::ZERO, Vec3::Z, s, p, r);
+        let (right, left) = (Vec3::new(5.0, 0.0, -5.0), Vec3::new(-5.0, 0.0, -5.0));
+        assert_eq!(steer(0.0, &[], &[right]), -1.0);
+        assert_eq!(steer(0.0, &[], &[left]), 1.0);
+        // A player within 30 m counts before a nearer racer; past 30 m, 15 m for a racer, or 15 m behind: neither.
+        assert_eq!(steer(0.0, &[left * 3.0], &[right]), 1.0);
+        assert_eq!(steer(0.2, &[left * 5.0], &[right * 3.0]), 1.0);
+        assert_eq!(steer(-0.2, &[Vec3::new(1.0, 0.0, 16.0)], &[]), -1.0);
+        assert_eq!(steer(0.0, &[], &[]), 0.0);
+        let mut d = Driver::new();
+        d.handbrake = 0.0;
+        d.skid(-1.0);
+        let out = d.update(&view(30.0), &tune(), 1.0 / 60.0);
+        assert_eq!((out.brake, out.handbrake, out.steer), (1.0, 1.0, -1.0));
+        // For one step only.
+        let out = d.update(&view(30.0), &tune(), 1.0 / 60.0);
+        assert!(out.handbrake < 1.0);
+    }
+
+    #[test]
+    fn the_last_goal_moves_clear_of_parked_cars() {
+        let goal = Vec3::new(0.0, 0.0, 10.0);
+        let park = |cars: &[Vec3]| park_goal(Vec3::ZERO, goal, (0.0, 12.0), 10.0, 6.0, cars);
+        assert_eq!(park(&[]), goal);
+        // Too far from the waypoint (12 m), or already 3 m to the side: unchanged.
+        assert_eq!(park(&[Vec3::new(0.0, 0.0, 25.0)]), goal);
+        assert_eq!(park(&[Vec3::new(4.0, 0.0, 12.0)]), goal);
+        // Driving to +z, sideways is −x: a car 1 m to that side sends it the other way.
+        let g = park(&[Vec3::new(-1.0, 0.0, 12.0)]);
+        assert!((g - Vec3::new(2.02, 0.0, 10.0)).length() < 1e-4, "{g}");
+        // A second car there: past it too, or past the first on the other side, whichever is nearer.
+        let g = park(&[Vec3::new(-1.0, 0.0, 12.0), Vec3::new(3.0, 0.0, 12.0)]);
+        assert!((g - Vec3::new(-4.02, 0.0, 10.0)).length() < 1e-4, "{g}");
     }
 
     #[test]

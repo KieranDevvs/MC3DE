@@ -299,7 +299,7 @@ impl HookmanAi {
                         let first = self.follow.as_ref().and_then(|(r, laps, _)| {
                             let w = RouteWalk::new(r.clone(), *laps);
                             let node = w.route.nodes.get(w.current()?)?;
-                            g?.roads.get(node.road as usize).map(|road| (Vec3::new(road.unknown_08[0], 0.0, road.unknown_08[1]), road.unknown_18))
+                            g?.roads.get(node.road as usize).map(|road| (Vec3::new(road.centre[0], 0.0, road.centre[1]), road.radius))
                         });
                         match (self.cruise.is_some(), first) {
                             (true, Some((point, radius))) => {
@@ -359,7 +359,7 @@ impl HookmanAi {
     fn walk_point(&self, g: &RoadGraph) -> Option<Vec3> {
         let w = self.walk.as_ref()?;
         let node = w.route.nodes.get(w.current()?)?;
-        let c = g.roads.get(node.road as usize)?.unknown_08;
+        let c = g.roads.get(node.road as usize)?.centre;
         Some(Vec3::new(c[0], 0.0, c[1]))
     }
 

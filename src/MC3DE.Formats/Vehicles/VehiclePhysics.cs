@@ -94,6 +94,10 @@ public static class VehiclePhysics
     private static readonly (string Name, int Offset, int Count)[] Aero =
         [("AngCDamp", 0x04, 3), ("AngVelDamp", 0x10, 3), ("AngVel2Damp", 0x1C, 3), ("Drag", 0x3C, 1), ("DragSlipstream", 0x38, 1), ("Down", 0x2C, 1)];
 
+    // The fluid tune (vehBuoyancy, registration 0x30C89C; read by FUN_00263570, FUN_0030C668 and FUN_0030C6B8).
+    private static readonly (string Name, int Offset, int Count)[] Fluid =
+        [("Damp", 0x00, 1), ("Current", 0x08, 1), ("Buoyancy", 0x10, 1), ("MinBuoyancy", 0x14, 1), ("SinkRate", 0x18, 1)];
+
     private static readonly (string Name, int Offset, int Count)[] Arcade =
     [
         ("Turn", 0x0C, 1), ("Drift", 0x10, 1), ("Spin180", 0x14, 1), ("Reverse180", 0x18, 1), ("Yaw", 0x1C, 1), ("Pitch", 0x20, 1),
@@ -156,6 +160,7 @@ public static class VehiclePhysics
             Sub("AxleFront", 0x6C, Axle);
             Sub("AxleBack", 0x70, Axle);
             Sub("Aero", 0x74, Aero);
+            Sub("Fluid", 0x78, Fluid);
             // The nitro tune (vehZone; car-sim tune +0x80, blended into the car's copy by FUN_002E2290): NitrosMax is the
             // s16 at +0x00 (read by the reset FUN_002DA428), then the floats FUN_002DA5C0 reads (abilities.md).
             int n = Ptr(car + 0x80);
