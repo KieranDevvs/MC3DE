@@ -22,8 +22,20 @@ pub struct Settings {
     pub height: u32,
     pub window_mode: WindowMode,
     pub vsync: bool,
-    /// Multisample anti-aliasing: 1 (off, as on the PS2) or 4 (the count every wgpu backend supports).
+    /// Multisample anti-aliasing: 1 (off, as on the PS2), 2, 4 or 8; the GPU's next lower count where it lacks one
+    /// (every wgpu backend has 4).
     pub msaa: u32,
+    /// Anisotropic texture filtering: 1 (off, as on the PS2), 2, 4, 8 or 16. PC-only, as are the next four
+    /// (`mc3_render::enhance`), all off by default and left out of the PS2 look.
+    pub texture_filtering: u16,
+    /// Ambient occlusion: 0 off, 1 low, 2 high.
+    pub ambient_occlusion: u8,
+    /// Reflections in the road: 0 off, 1 low, 2 high.
+    pub road_reflections: u8,
+    /// Bloom: 0 off, 1 low, 2 high.
+    pub bloom: u8,
+    /// Sharpening, 0 (off)..1.
+    pub sharpening: f32,
     /// Scene resolution relative to the window, 0.25..2 (1 = native).
     pub render_scale: f32,
     /// FXAA post filter.
@@ -144,6 +156,19 @@ pub struct Settings {
 /// shadows and the effects quality, their defaults until set.
 static GRAPHICS: std::sync::Mutex<(f32, f32, bool, u8)> = std::sync::Mutex::new((1.0, 1.0, true, 2));
 
+/// The MSAA counts the GPU draws the scene's formats with, as a bit set (`set_msaa_counts`); 1 and 4 always.
+static MSAA_COUNTS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1 | 4);
+
+pub fn set_msaa_counts(counts: u32) {
+    MSAA_COUNTS.store(counts | 1 | 4, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The largest count the GPU has up to `wanted`.
+pub fn supported_samples(wanted: u32) -> u32 {
+    let has = MSAA_COUNTS.load(std::sync::atomic::Ordering::Relaxed);
+    [8, 4, 2, 1].into_iter().find(|&n| n <= wanted && has & n != 0).unwrap_or(1)
+}
+
 /// The game's audio option defaults (FUN_004BC790): SFX 0.8, Voice 1, Music 1, Player Vehicle 0.6.
 pub const GAME_VOLUMES: [f32; 4] = [0.8, 1.0, 1.0, 0.6];
 
@@ -222,6 +247,11 @@ impl Default for Settings {
             window_mode: WindowMode::Windowed,
             vsync: true,
             msaa: 1,
+            texture_filtering: 1,
+            ambient_occlusion: 0,
+            road_reflections: 0,
+            bloom: 0,
+            sharpening: 0.0,
             render_scale: 1.0,
             fxaa: false,
             ps2_look: false,
@@ -314,6 +344,11 @@ impl Settings {
         self.height = self.height.clamp(240, 16384);
         self.render_scale = if self.render_scale.is_finite() { self.render_scale.clamp(0.25, 2.0) } else { 1.0 };
         self.effects_quality = self.effects_quality.min(2);
+        self.texture_filtering = self.texture_filtering.clamp(1, mc3_render::MAX_ANISOTROPY);
+        for v in [&mut self.ambient_occlusion, &mut self.road_reflections, &mut self.bloom] {
+            *v = (*v).min(2);
+        }
+        self.sharpening = if self.sharpening.is_finite() { self.sharpening.clamp(0.0, 1.0) } else { 0.0 };
         self.lod_bias = if self.lod_bias.is_finite() { self.lod_bias.clamp(0.25, 8.0) } else { 1.0 };
         self.draw_distance = if self.draw_distance.is_finite() { self.draw_distance.clamp(0.25, 8.0) } else { 1.0 };
         for v in [&mut self.volume_master, &mut self.volume_music, &mut self.volume_effects] {
@@ -381,7 +416,15 @@ impl Settings {
 
     /// The MSAA sample count to use: 4 for any value above 1, else 1.
     pub fn msaa_samples(&self) -> u32 {
-        if self.msaa > 1 && !self.ps2_look { 4 } else { 1 }
+        if self.ps2_look { 1 } else { supported_samples(self.msaa) }
+    }
+
+    /// The renderer's picture options (none in the PS2 look).
+    pub fn enhance(&self) -> mc3_render::enhance::Enhance {
+        if self.ps2_look {
+            return Default::default();
+        }
+        mc3_render::enhance::Enhance { ambient_occlusion: self.ambient_occlusion, reflections: self.road_reflections, bloom: self.bloom, sharpening: self.sharpening }
     }
 
     /// The fixed scene size in PS2-look mode: the game's frame, display mode 2 of FUN_004BF418 (512 x 448, set by

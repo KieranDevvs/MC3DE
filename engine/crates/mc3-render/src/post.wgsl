@@ -8,11 +8,14 @@ struct Post {
     fxaa: u32,
     ps2: u32,           // 1: the PS2 look's display-buffer copy (see `ps2_texel`)
     level: f32,         // the present's vertex colour / 128 (`fs_level`)
+    bloom: f32,         // the bloom's weight (enhance.rs; 0: off)
+    sharpen: f32,       // the sharpening, 0..1 (0: off)
 };
 
 @group(0) @binding(0) var src: texture_2d<f32>;
 @group(0) @binding(1) var samp: sampler;
 @group(0) @binding(2) var<uniform> post: Post;
+@group(0) @binding(4) var bloom_tex: texture_2d<f32>;
 
 struct VOut {
     @builtin(position) pos: vec4<f32>,
@@ -90,15 +93,37 @@ fn fs_post(in: VOut) -> @location(0) vec4<f32> {
         return vec4<f32>(mix(top, bottom, w.y), 1.0);
     }
     // The scene's alpha is the frame alpha (the glow's source weight), not coverage: the output is opaque.
-    let centre = vec4<f32>(textureSampleLevel(src, samp, in.uv, 0.0).rgb, 1.0);
+    var c = scene_color(in.uv).rgb;
+    if (post.sharpen > 0.0) {
+        // An unsharp mask kept within the neighbours' range, so that edges get no halo.
+        let t = post.texel;
+        let n = tap(in.uv - vec2<f32>(0.0, t.y));
+        let s = tap(in.uv + vec2<f32>(0.0, t.y));
+        let w = tap(in.uv - vec2<f32>(t.x, 0.0));
+        let e = tap(in.uv + vec2<f32>(t.x, 0.0));
+        let lo = min(c, min(min(n, s), min(w, e)));
+        let hi = max(c, max(max(n, s), max(w, e)));
+        c = clamp(c + (c - 0.25 * (n + s + w + e)) * post.sharpen * 1.5, lo, hi);
+    }
+    if (post.bloom > 0.0) {
+        // Screen: light adds without cutting off at white.
+        let b = min(textureSampleLevel(bloom_tex, samp, in.uv, 0.0).rgb * post.bloom, vec3<f32>(1.0));
+        c = 1.0 - (1.0 - c) * (1.0 - b);
+    }
+    return vec4<f32>(c, 1.0);
+}
+
+// The frame at `uv`, through FXAA when it is on.
+fn scene_color(uv: vec2<f32>) -> vec4<f32> {
+    let centre = vec4<f32>(textureSampleLevel(src, samp, uv, 0.0).rgb, 1.0);
     if (post.fxaa == 0u) {
         return centre;
     }
     let t = post.texel;
-    let l_nw = luma(tap(in.uv + vec2<f32>(-1.0, -1.0) * t));
-    let l_ne = luma(tap(in.uv + vec2<f32>(1.0, -1.0) * t));
-    let l_sw = luma(tap(in.uv + vec2<f32>(-1.0, 1.0) * t));
-    let l_se = luma(tap(in.uv + vec2<f32>(1.0, 1.0) * t));
+    let l_nw = luma(tap(uv + vec2<f32>(-1.0, -1.0) * t));
+    let l_ne = luma(tap(uv + vec2<f32>(1.0, -1.0) * t));
+    let l_sw = luma(tap(uv + vec2<f32>(-1.0, 1.0) * t));
+    let l_se = luma(tap(uv + vec2<f32>(1.0, 1.0) * t));
     let l_m = luma(centre.rgb);
     let l_min = min(l_m, min(min(l_nw, l_ne), min(l_sw, l_se)));
     let l_max = max(l_m, max(max(l_nw, l_ne), max(l_sw, l_se)));
@@ -108,8 +133,8 @@ fn fs_post(in: VOut) -> @location(0) vec4<f32> {
     let rcp_min = 1.0 / (min(abs(dir.x), abs(dir.y)) + reduce);
     dir = clamp(dir * rcp_min, vec2<f32>(-8.0), vec2<f32>(8.0)) * t;
 
-    let two = 0.5 * (tap(in.uv + dir * (1.0 / 3.0 - 0.5)) + tap(in.uv + dir * (2.0 / 3.0 - 0.5)));
-    let four = two * 0.5 + 0.25 * (tap(in.uv - dir * 0.5) + tap(in.uv + dir * 0.5));
+    let two = 0.5 * (tap(uv + dir * (1.0 / 3.0 - 0.5)) + tap(uv + dir * (2.0 / 3.0 - 0.5)));
+    let four = two * 0.5 + 0.25 * (tap(uv - dir * 0.5) + tap(uv + dir * 0.5));
     let l_four = luma(four);
     if (l_four < l_min || l_four > l_max) {
         return vec4<f32>(two, centre.a);

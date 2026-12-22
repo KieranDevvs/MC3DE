@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 448 / 455 items checked (98%)**
+**Progress: 449 / 456 items checked (98%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -6108,7 +6108,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       each view's clear colour fills its rectangle, the rest is black, GU-76), `--split MODE` draws a shot in a layout. The second player's
       car, camera and input are M-01 / I-05, its HUD variants U-06)
 - [x] R-22 Render scale, MSAA/FXAA, widescreen FOV, uncapped frame rate, V-sync options (partial: v-sync on/off
-      (off = uncapped frame rate), resolution, MSAA 1/4 (`msaa`, `--msaa`), render scale 0.25..2 (`render_scale`) and FXAA (`fxaa`) through
+      (off = uncapped frame rate), resolution, MSAA 1/2/4/8 (`msaa`, `--msaa`; more: PC-07), render scale 0.25..2 (`render_scale`) and FXAA (`fxaa`) through
       a post pass (post.wgsl), all in settings.json (E-07); widescreen: the game keeps the vertical FOV and uses the
       display aspect (16:9 option, FUN_00527DE0), which the engine does with any window aspect)
 - [x] R-23 PS2 look parity mode vs enhanced mode (filtering, resolution of effects) (closed 2026-12-07: `ps2_look`
@@ -7721,7 +7721,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       once-per-game-frame tyre-sound and impact logic now runs from a 1/60 s accumulator (`GameAudio::frame_step`),
       and the HUD map's per-draw auto-zoom smoothing s becomes s^(60·dt), identical at 60 fps)
 - [x] PC-03 Graphics options: draw distance, LOD bias, shadows, effects quality, PS2-faithful preset (
-      `settings.json` has `msaa` (1 = off, as on the PS2, or 4), `render_scale` 0.25 – 2, `fxaa`, `vsync`, window
+      `settings.json` has `msaa` (1 = off, as on the PS2, 2, 4 or 8), `render_scale` 0.25 – 2, `fxaa`, `vsync`, window
       mode and backend, so the defaults are the PS2-faithful look. 2026-12-07: `lod_bias` scales the traced car LOD
       switch distances (F-16) and `draw_distance` the camera tunes' far plane (`CameraFar`, 1600 m), both 0.25 – 8 with
       1 = the PS2 (`settings::set_graphics`). The settings file now also controls traffic
@@ -7745,6 +7745,21 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       folder to the first mod folder holding the same relative path. Files are replaced, not added: folder listings
       (car lists, sound banks) read the exported folder. Checked: a mod `atlanta_midnight_clear.glb` replaces the
       exported scene
+- [x] PC-07 PC-only: modern picture options, all off by default (2026-12-22, asked for by Kieran; not PS2 behaviour)
+      - Texture filtering up to 16x anisotropic (`Renderer::use_anisotropy`). It was always on at 16x with no setting;
+        the PS2 has none (R-23), so it is now off until chosen. MSAA also takes 2x and 8x where the GPU has them.
+      - Ambient occlusion and road reflections (`mc3-render/src/enhance.rs`) read the frame's 16-bit depth after the
+        scene and the cars, and are drawn before the game's own frame-buffer glow, so its lamps' glow, the light
+        trails, the sun, the HUD and the 3D arrow are not touched. They leave the frame alpha (the glow's weight) alone.
+        Reflections show only what is on screen, in surfaces facing up below the camera; stronger in the rainy cities.
+      - Bloom and sharpening are in the post pass (post.wgsl), before the HUD. The PS2 look leaves all of them out.
+      - Settings `texture_filtering`, `ambient_occlusion`, `road_reflections`, `bloom`, `sharpening`, the flags of the
+        same names, and lines in PC Options that apply at once. The strengths are chosen by eye, not traced.
+      - Checked: with them off and 16x filtering, the eight golden scenes are pixel-identical to the build before; the
+        PS2 look's picture is the same with all of them set; each stepped in the running game, then a race; two-player
+        split-screen; MSAA 2x and 8x. At 2560 x 1440 on an RTX 4080 SUPER everything at its highest with 4x MSAA took
+        9.9 ms a frame against 7.2 ms (`--bench`, Tokyo in rain; runs vary by about 1 ms). Slower GPUs and other backends
+        than Vulkan are not measured.
 
 ## 19. Tooling, testing and QA (`T`)
 

@@ -9,7 +9,7 @@
 //! Settings: settings.json in the user config folder (settings.rs); options here override it.
 //! Data:   [--data <dir>] engine data (default: MC3_DATA, else the nearest out/engine; see data.rs)
 //!             [--spawn x,z,heading]
-//! Common: [--backend vulkan|dx12|gl|metal] [--size 1280x720] [--msaa 1|4] [--render-scale 0.25..2] [--fxaa]
+//! Common: [--backend vulkan|dx12|gl|metal] [--size 1280x720] [--msaa 1|2|4|8] [--render-scale 0.25..2] [--fxaa]
 //!         [--shot out.png]
 //!         [--simulate steps --throttle -1..1 --steer -1..1]   headless physics run (with --shot)
 //!         [--script "secs:throttle:steer[:hsn[:stick_y]];..."] scripted controls for --simulate (h handbrake, s stunt, n nitro,
@@ -611,7 +611,7 @@ fn floats(s: &str) -> Result<Vec<f32>> {
 /// The flags that keep the default start (no scene): settings, the control channel and the start mode, not a developer
 /// run.
 const FRONT_END_FLAGS: &[&str] = &[
-    "--mute", "--hidden", "--control", "--data", "--backend", "--size", "--msaa", "--render-scale", "--fxaa", "--ps2-look", "--hud-aspect",
+    "--mute", "--hidden", "--control", "--data", "--backend", "--size", "--msaa", "--render-scale", "--fxaa", "--texture-filtering", "--ambient-occlusion", "--road-reflections", "--bloom", "--sharpening", "--ps2-look", "--hud-aspect",
     "--language", "--music-channel", "--rear-mirror", "--overlay", "--profile", "--no-intro", "--intro",
 ];
 
@@ -932,6 +932,11 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
             "--msaa" => out.settings.msaa = value()?.parse()?,
             "--render-scale" => out.settings.render_scale = value()?.parse()?,
             "--fxaa" => out.settings.fxaa = true,
+            "--texture-filtering" => out.settings.texture_filtering = value()?.parse()?,
+            "--ambient-occlusion" => out.settings.ambient_occlusion = value()?.parse()?,
+            "--road-reflections" => out.settings.road_reflections = value()?.parse()?,
+            "--bloom" => out.settings.bloom = value()?.parse()?,
+            "--sharpening" => out.settings.sharpening = value()?.parse()?,
             "--ps2-look" => out.settings.ps2_look = true,
             "--hud-aspect" => out.settings.hud_aspect = value()?,
             "--language" => out.forced_language = Some(value()?),
@@ -13945,7 +13950,15 @@ async fn gpu(instance: &wgpu::Instance, surface: Option<&wgpu::Surface<'_>>) -> 
     let info = adapter.get_info();
     log::info!("adapter: {} ({:?})", info.name, info.backend);
     // Timestamp queries when the adapter has them (T-09: `--bench` per-pass GPU timings).
-    let features = adapter.features() & wgpu::Features::TIMESTAMP_QUERY;
+    // Adapter-specific formats: the MSAA counts besides 1 and 4 (`settings::supported_samples`).
+    let features = adapter.features() & (wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES);
+    if features.contains(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES) {
+        use wgpu::TextureFormat as F;
+        let counts = [F::Rgba8Unorm, F::Bgra8Unorm, F::R8Unorm, mc3_render::zbuf::DEPTH_FORMAT].into_iter().fold(!0, |has, f| {
+            adapter.get_texture_format_features(f).flags.supported_sample_counts().into_iter().fold(0, |b, n| b | n) & has
+        });
+        settings::set_msaa_counts(counts);
+    }
     let (device, queue) = adapter.request_device(&wgpu::DeviceDescriptor { required_features: features, ..Default::default() }).await?;
     Ok((adapter, device, queue))
 }
@@ -14061,16 +14074,28 @@ fn replay_check(args: &Args, frames: u32) -> Result<ReplayCheck> {
     Ok(ReplayCheck { frames: frames as usize, checks: (frames / 30) as usize, bytes, desync: r.desync_at, exhausted, drift })
 }
 
+/// The settings' picture options that `create_targets` takes up.
+fn set_picture(renderer: &mut Renderer, s: &settings::Settings) {
+    renderer.render_scale = s.render_scale;
+    renderer.fxaa = s.post_fxaa();
+    renderer.fixed_size = s.fixed_scene_size();
+    renderer.enhance = s.enhance();
+}
+
+/// A new renderer's settings, before any model is uploaded.
+fn set_up_renderer(renderer: &mut Renderer, device: &wgpu::Device, s: &settings::Settings) {
+    set_picture(renderer, s);
+    renderer.use_anisotropy(device, s.texture_filtering);
+    if s.ps2_look {
+        renderer.use_ps2_filtering(device);
+    }
+}
+
 fn screenshot(args: &Args, mut game: Game) -> Result<()> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor { backends: args.backends, ..wgpu::InstanceDescriptor::new_without_display_handle() });
     let (adapter, device, queue) = pollster::block_on(gpu(&instance, None))?;
     let mut renderer = Renderer::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm, args.settings.msaa_samples());
-    renderer.render_scale = args.settings.render_scale;
-    renderer.fxaa = args.settings.post_fxaa();
-    renderer.fixed_size = args.settings.fixed_scene_size();
-    if args.settings.ps2_look {
-        renderer.use_ps2_filtering(&device);
-    }
+    set_up_renderer(&mut renderer, &device, &args.settings);
     game.upload(&mut renderer, &device, &queue);
     if let Some(chase) = &mut game.chase {
         chase.aspect = args.size.0 as f32 / args.size.1.max(1) as f32;
@@ -20912,12 +20937,7 @@ impl App {
     fn init_graphics(&mut self, display: DisplayTarget, device: wgpu::Device,
         queue: wgpu::Queue, config: wgpu::SurfaceConfiguration) -> Result<()> {
         let mut renderer = Renderer::new(&device, &queue, config.format, self.args.settings.msaa_samples());
-        renderer.render_scale = self.args.settings.render_scale;
-        renderer.fxaa = self.args.settings.post_fxaa();
-        renderer.fixed_size = self.args.settings.fixed_scene_size();
-        if self.args.settings.ps2_look {
-            renderer.use_ps2_filtering(&device);
-        }
+        set_up_renderer(&mut renderer, &device, &self.args.settings);
         self.game.upload(&mut renderer, &device, &queue);
         let targets = renderer.create_targets(&device, config.width, config.height);
         let mut ui = mc3_render::ui::UiLayer::with_white(&device, &queue, config.format);
@@ -22161,7 +22181,7 @@ impl App {
         let s = &self.args.settings;
         settings::set_graphics(s);
         self.input.set_manual(s.manual_transmission);
-        if line == 10 {
+        if line == 15 {
             let map = mouse_map(&self.args);
             self.input.set_mouse_map(map);
         }
@@ -22190,12 +22210,10 @@ impl App {
                 g.config.present_mode = present_mode(s);
                 g.configure();
             }
-            3..=6 => {
-                g.renderer.render_scale = s.render_scale;
-                g.renderer.fxaa = s.post_fxaa();
-                g.renderer.fixed_size = s.fixed_scene_size();
+            3..=11 => {
+                set_picture(&mut g.renderer, s);
                 let samples = s.msaa_samples();
-                if (line == 6 || g.renderer.samples != samples) && g.renderer.reconfigure(&g.device, &g.queue, samples, s.ps2_look) {
+                if (line == 6 || line == 11 || g.renderer.samples != samples) && g.renderer.reconfigure(&g.device, &g.queue, samples, s.ps2_look, s.texture_filtering) {
                     self.game.forget_models();
                     self.game.upload(&mut g.renderer, &g.device, &g.queue);
                 }

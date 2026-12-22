@@ -116,7 +116,12 @@ reset. Command-line options override it.
 | `width`, `height` | 1280, 720 | Window size |
 | `window_mode` | `windowed` | `windowed` or `borderless` |
 | `vsync` | true | Vertical sync |
-| `msaa` | 1 | 1 (off, as on the PS2) or 4 |
+| `msaa` | 1 | 1 (off, as on the PS2), 2, 4 or 8; a count the GPU lacks becomes its next lower one |
+| `texture_filtering` | 1 | Anisotropic filtering, 1 (off, as on the PS2) – 16: roads and walls stay sharp into the distance |
+| `ambient_occlusion` | 0 | Darker corners and creases, and under cars: 0 off, 1 low, 2 high |
+| `road_reflections` | 0 | Signs, lights and buildings on screen mirrored in the road, stronger in rain: 0 off, 1 low, 2 high |
+| `bloom` | 0 | Light spreading around bright signs and lamps, on top of the game's own glow: 0 off, 1 low, 2 high |
+| `sharpening` | 0.0 | Sharpening, 0 – 1 |
 | `render_scale` | 1.0 | Scene resolution, 0.25 – 2 |
 | `fxaa` | false | FXAA post filter |
 | `backend` | `auto` | `vulkan`, `dx12`, `metal` or `gl` |

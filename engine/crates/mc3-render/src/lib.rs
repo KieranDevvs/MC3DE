@@ -21,6 +21,7 @@ pub mod fbglow;
 pub mod lighting;
 pub mod panel;
 pub mod rider;
+pub mod enhance;
 pub mod headlight;
 pub mod sos;
 pub mod sun;
@@ -1606,6 +1607,8 @@ impl DynLayer {
 /// model's, `Renderer::set_model_dent`) and the light rig (0: the frame's car rig, k: object rig k − 1,
 /// `Renderer::set_object_rigs`).
 const INSTANCE_STRIDE: u64 = 104;
+/// The most samples of the textures' anisotropic filtering.
+pub const MAX_ANISOTROPY: u16 = 16;
 /// The views with a prop fade of their own (`Renderer::set_view_fades`).
 pub const FADE_VIEWS: usize = 4;
 /// The fades' place in an instance's data, in floats.
@@ -1655,6 +1658,11 @@ pub struct Renderer {
     drawn: std::cell::Cell<usize>,
     /// FXAA in the post pass.
     pub fxaa: bool,
+    /// The PC-only picture options (`enhance`), taken up by `create_targets`.
+    pub enhance: enhance::Enhance,
+    /// The textures' anisotropic filtering, 1 (off)..16 (`use_anisotropy`; the PS2 look has none).
+    anisotropy: u16,
+    enhance_pipelines: enhance::EnhancePipelines,
     post_pipeline: wgpu::RenderPipeline,
     level_pipeline: wgpu::RenderPipeline,
     /// The present's vertex colour ([`display_level`]) for the frames drawn from now on.
@@ -2118,6 +2126,9 @@ struct ReflectTarget {
 /// Per-size render targets: depth and, with MSAA, the multisampled colour buffer; with a render scale or FXAA, the
 /// scene texture the post pass reads.
 pub struct Targets {
+    enhance: enhance::EnhanceTargets,
+    /// The picture options these targets were made for.
+    options: enhance::Enhance,
     depth: wgpu::TextureView,
     msaa: Option<wgpu::TextureView>,
     scene: Option<(wgpu::TextureView, wgpu::BindGroup)>,
@@ -2156,7 +2167,9 @@ struct PostUniform {
     fxaa: u32,
     ps2: u32,
     level: f32,
-    pad: [f32; 3],
+    bloom: f32,
+    sharpen: f32,
+    pad: f32,
 }
 
 /// The vertex colour of the present's copy to the display buffer, 128 being the frame as drawn. Over a view the copy is
@@ -2502,7 +2515,7 @@ impl Renderer {
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
-            anisotropy_clamp: 16,
+            anisotropy_clamp: MAX_ANISOTROPY,
             ..Default::default()
         });
         let stealth_group = {
@@ -2750,6 +2763,7 @@ impl Renderer {
                     count: None,
                 },
                 uniform_entry(2, wgpu::ShaderStages::FRAGMENT),
+                texture_entry(4),
             ],
         });
         let post_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -2835,7 +2849,11 @@ impl Renderer {
         let sos = sos::SosPipelines::new(device, color_format, samples);
         let cone = headlight::ConePipelines::new(device, color_format, samples);
         let trails = trails::TrailPipelines::new(device, color_format, samples);
+        let enhance_pipelines = enhance::EnhancePipelines::new(device, queue, color_format, samples);
         Self {
+            enhance: Default::default(),
+            anisotropy: MAX_ANISOTROPY,
+            enhance_pipelines,
             glow,
             sun,
             sos,
@@ -3003,12 +3021,28 @@ impl Renderer {
         })
     }
 
-    /// Changes the MSAA sample count and the PS2 look's texture filtering of a renderer in use (PC options, U-09): the
+    /// Texture filtering at a grazing angle, up to `level` samples. Call before uploading models (their bind groups
+    /// take the sampler), and before `use_ps2_filtering`, which has none.
+    pub fn use_anisotropy(&mut self, device: &wgpu::Device, level: u16) {
+        self.anisotropy = level.clamp(1, MAX_ANISOTROPY);
+        self.sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            anisotropy_clamp: self.anisotropy,
+            ..Default::default()
+        });
+    }
+
+    /// Changes the MSAA sample count and the texture filtering (the PS2 look's, or the anisotropy) of a renderer in use (PC options, U-09): the
     /// pipelines are made again. The dynamic layers and the sun's texture keep their ids. The models stay while the
     /// filtering does; a change of it needs their textures uploaded again, so they are dropped and true is returned:
     /// the caller adds them anew. The render targets have to be created again either way (`create_targets`).
-    pub fn reconfigure(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, samples: u32, ps2_look: bool) -> bool {
+    pub fn reconfigure(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, samples: u32, ps2_look: bool, anisotropy: u16) -> bool {
         let mut new = Renderer::new(device, queue, self.color_format, samples);
+        new.use_anisotropy(device, anisotropy);
         if ps2_look {
             new.use_ps2_filtering(device);
         }
@@ -3016,6 +3050,7 @@ impl Renderer {
         self.render_scale = old.render_scale;
         self.fixed_size = old.fixed_size;
         self.fxaa = old.fxaa;
+        self.enhance = old.enhance;
         self.gpu_timer = old.gpu_timer;
         self.display_level = old.display_level;
         self.object_rigs = old.object_rigs;
@@ -3025,7 +3060,7 @@ impl Renderer {
             self.dynamic[i].group = self.dynamic_group(device, &self.dynamic[i].params, &self.dynamic[i].texture);
         }
         self.sun_glow = old.sun_glow.map(|(_, view)| (self.sun_group(device, &view), view));
-        if ps2_look != old.ps2_mips {
+        if ps2_look != old.ps2_mips || self.anisotropy != old.anisotropy {
             return true;
         }
         self.models = old.models;
@@ -3448,7 +3483,10 @@ impl Renderer {
             Some((w, h)) => (w.max(1), h.max(1)),
             None => (((width.max(1) as f32) * scale).round().max(1.0) as u32, ((height.max(1) as f32) * scale).round().max(1.0) as u32),
         };
+        let options = if self.ps2_mips { enhance::Enhance::default() } else { self.enhance };
+        let depth = create_depth(device, width, height, self.samples);
         // The cloak's copy and the frame-buffer glow read the frame, so the scene target always exists.
+        let enhance;
         let post_uniform;
         let scene = Some({
             let view = device
@@ -3463,7 +3501,8 @@ impl Renderer {
                     view_formats: &[],
                 })
                 .create_view(&Default::default());
-            let uniform = PostUniform { texel: [1.0 / width as f32, 1.0 / height as f32], fxaa: self.fxaa as u32, ps2: self.ps2_mips as u32, level: 1.0, pad: [0.0; 3] };
+            let uniform = PostUniform { texel: [1.0 / width as f32, 1.0 / height as f32], fxaa: self.fxaa as u32, ps2: self.ps2_mips as u32, level: 1.0, bloom: options.bloom_weight(), sharpen: options.sharpening, pad: 0.0 };
+            enhance = self.enhance_pipelines.targets(device, &options, &view, &depth, (width, height));
             let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("post"),
                 contents: bytemuck::bytes_of(&uniform),
@@ -3476,6 +3515,7 @@ impl Renderer {
                     wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
                     wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.post_sampler) },
                     wgpu::BindGroupEntry { binding: 2, resource: buffer.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(enhance.bloom().unwrap_or(&self.enhance_pipelines.black)) },
                 ],
             });
             post_uniform = Some(buffer);
@@ -3541,13 +3581,12 @@ impl Renderer {
         let cloak = CloakTargets { texture, resolve, grab_group, late_grab_group, rect, frame_copy: (copy, copy_group) };
         let glow = self.glow.targets(device, &scene.as_ref().expect("the scene target").0, &self.reflect.view, (width, height));
         let sun = self.sun.targets(device, &scene.as_ref().expect("the scene target").0, (width, height));
-        let depth = create_depth(device, width, height, self.samples);
         let scene_view = &scene.as_ref().expect("the scene target").0;
         let frames: Vec<&wgpu::TextureView> = std::iter::once(scene_view).chain(cloak.resolve.as_ref()).collect();
         let sos = self.sos.targets(device, &frames, &depth, (width, height));
         let trails = self.trails.targets(device, &depth, (width, height));
         let cone = self.cone.targets(device, (width, height));
-        Targets { depth, msaa, scene, post_uniform, size: (width, height), cloak, glow, sun, sos, cone, trails }
+        Targets { enhance, options, depth, msaa, scene, post_uniform, size: (width, height), cloak, glow, sun, sos, cone, trails }
     }
 
     /// The present's modulate over the finished picture, the interface included ([`display_level`]).
@@ -3620,6 +3659,7 @@ impl Renderer {
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("post") });
         if let Some((view, group)) = &targets.scene {
             frame_layer(view, targets.size.0, targets.size.1);
+            self.enhance_pipelines.run_bloom(&mut encoder, &targets.enhance);
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("post"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -4231,7 +4271,8 @@ impl Renderer {
         // With the sun the pass ends before its chain reads the frame and a last pass resumes it.
         let final_store = if sun.is_some() || trail.is_some() { wgpu::StoreOp::Store } else { end_store };
         // With the glow the scene pass ends before it and a second pass resumes the multisampled buffer.
-        let scene_store = if glow.is_some() { wgpu::StoreOp::Store } else { final_store };
+        let enhance = targets.options.scene();
+        let scene_store = if glow.is_some() || enhance { wgpu::StoreOp::Store } else { final_store };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("scene"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -4246,7 +4287,7 @@ impl Renderer {
                     load: if first { wgpu::LoadOp::Clear(wgpu::Color { r: cr as f64, g: cg as f64, b: cb as f64, a: 0.0 }) } else { wgpu::LoadOp::Load },
                     // The multisampled buffer is only needed until it is resolved (or the overlay pass or the
                     // next view loads it).
-                    store: if cloaked || phase4 || glow.is_some() || sos_draw.is_some() || cone_draw.is_some() { wgpu::StoreOp::Store } else { scene_store },
+                    store: if cloaked || phase4 || glow.is_some() || enhance || sos_draw.is_some() || cone_draw.is_some() { wgpu::StoreOp::Store } else { scene_store },
                 },
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
@@ -4428,6 +4469,36 @@ impl Renderer {
                 drawn += draw_distort(&mut pass, model, d);
             }
             draw_steps(&mut pass, &steps[split..], &mut drawn);
+        }
+        if enhance {
+            // PC-only: the occlusion and the reflections read the resolved frame and its depth, then go over it.
+            drop(pass);
+            self.enhance_pipelines.run(queue, &mut encoder, &targets.enhance, &targets.options, zbuf::frame_depth(frame.view_proj), frame.camera_pos, viewport, frame.sky_base < 1.0);
+            pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("scene (after the picture options)"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: color,
+                    depth_slice: None,
+                    resolve_target,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: if glow.is_some() { wgpu::StoreOp::Store } else { final_store } },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: depth,
+                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            if let Some([x, y, w, h]) = viewport {
+                pass.set_scissor_rect(x as u32, y as u32, w as u32, h as u32);
+            }
+            self.enhance_pipelines.composite(&mut pass, &targets.enhance);
+            if let Some([x, y, w, h]) = viewport {
+                pass.set_viewport(x, y, w, h, 0.0, 1.0);
+            }
+            pass.set_bind_group(0, &self.camera_group, &[]);
         }
         if let Some(g) = &glow {
             // The chain reads the resolved frame: end the scene pass, run steps 1..5, then resume with the composite.
