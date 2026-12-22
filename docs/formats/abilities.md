@@ -546,7 +546,7 @@ the camera FOV offset / distance scale, +0x28 active blend, +0x2C state (0 idle,
   DAT_006145F4; only a positive strength (f14) adds a physics force sphere (FUN_002BF9F0), so Roar's has none.
   The explosion pool is F-17's.
 - **Agro's strike mode** (traced 2026-12-07): FUN_002D2860(damage, 4) sets bit 4 of the damage object's modes +0x4A
-  (FUN_002D2888 clears it) and FUN_002D28B8 recomputes its impact scales +0x10 (static) / +0x14 (per kg, dynamic):
+  (FUN_002D2888 clears it) and FUN_002D28B8 recomputes its impact scales +0x10 (against anything but a racer) / +0x14 (against a racer's car):
   1 each, 0 with bit 4, × 0 with bit 8, × 4.8 / × 10 with bit 1, × 0 with bit 2, × 16 with bit 0x10; the reset
   FUN_002D2A68 clears the modes and sets both to 1. So an active Agro car takes no collision damage.
   FUN_005145B8(1.0, camera) runs the camFX `Rumble` block continuously at scale 1 (FUN_00519488(1.0, camfx, 1)) and

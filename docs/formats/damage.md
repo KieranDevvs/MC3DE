@@ -76,8 +76,12 @@ ImpactThreshold an impact above WeightxferThreshold (tune +0x1C) sets a nonzero 
 then a type-11 instance with its byte +0xFC clear deals no damage at all: type 11 is the blast object of vtable
 0x627418 (constructor FUN_002BF510, +0xFC = 1; a 12-slot pool DAT_006160A8, FUN_002BF768), spawned by FUN_002BF9F0
 from the explosion pool FUN_001C2430 and the vtable method FUN_002F5DF8 (0x627C14), so collisions with blasts are not
-reduced by their upward part, traced 2026-12-06), × the vtable +0x1C scale (FUN_002D4DF8: a dynamic other
-instance's mass × object +0x14, else object +0x10; the reset FUN_002D2A68 sets both to 1) × 0.33333. Above 500
+reduced by their upward part, traced 2026-12-06), × the vtable +0x1C scale (FUN_002D4DF8: against a racer's car, archetype type flags
++0x10 & 0xC, object +0x14 × the other car's own damage object's +0x18 (instance +0x40 → +0x10 → +0x18), else object +0x10;
+the reset FUN_002D2A68 sets all three to 1 and no other writer of +0x18 was found. Corrected 2026-12-22: these notes had
+taken that +0x18 for the other body's mass, for any dynamic body, so a light hit from a car filled the damage. Read from
+the executable at 0x2D4DF8 and from the EE memory of a race state, where it is 1.0 on all six racers' cars of
+1250 to 3800 kg) × 0.33333. Above 500
 with the car upside down (up row y < −0.7) it is tripled and FUN_002C7620(zones, 4) damages zone group 4. Above
 ImpactThreshold the damage (+0x28) grows by the impact (argument 6 = 0 would add MaxDamage / 50); at MaxDamage an
 impact at or below FatalBlow leaves it at MaxDamage − 1, a larger one flags the wreck (+8 / +9 of the result). The

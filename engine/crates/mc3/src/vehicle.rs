@@ -2912,8 +2912,8 @@ impl Car {
     /// FUN_002D41E8 ([`Health::respond`]) with the pair's summed impulse, then the zone selection (0x2D3F38..0x2D4190)
     /// with the pair's contact points in car space, the damage fraction before and after, and the scratch: |s_car² −
     /// s_other²| / 10000 of the contact point speeds in the scrape case (relative speed > 5 m/s and |cos(v_rel, n)|
-    /// below 0.6 / 0.7), else 0. A dynamic other body scales the impact by its mass (FUN_002D4DF8). `racers` are the
-    /// racers' chassis (archetype type flags 8 / 4), for the wipeout branch. Every racer calls this (the AI through FUN_0041C420;
+    /// below 0.6 / 0.7), else 0. `racers` are the
+    /// racers' chassis (archetype type flags 8 / 4), for the impact's scale (FUN_002D4DF8) and the wipeout branch. Every racer calls this (the AI through FUN_0041C420;
     /// the pad effects inside are the local players', owner +0x5E clear). The pair's contact sparks go to [`Self::sparks`]; `shot_kind` is the holder's shot type
     /// (FUN_002DB480: `pickups::NONE` without one).
     ///
@@ -2945,8 +2945,8 @@ impl Car {
                 {
                     s.start(body.center_of_mass());
                 }
-                // FUN_002D4DF8: mass × +0x14 against an active body, else +0x10 (both 0 in Agro's mode 4).
-                let scale = other_body.filter(|b| b.is_dynamic() && 0.0 < b.mass()).map_or(health.static_scale, |b| b.mass() * health.dynamic_scale);
+                let racer = other_handle.is_some_and(|h| racers.contains(&h));
+                let scale = health.scale_against(racer);
                 let Some(co) = world.physics.colliders.get(col) else { continue };
                 let points: Vec<Vec3> = pair
                     .manifolds()
@@ -3016,7 +3016,7 @@ impl Car {
                 }
                 let before = health.fraction();
                 let lean = self.arcade.as_ref().map_or(0, |a| a.lean_state);
-                let blow = crate::carsim::damage::Blow { blast: false, two_wheeler, player, racer: other_handle.is_some_and(|h| racers.contains(&h)) };
+                let blow = crate::carsim::damage::Blow { blast: false, two_wheeler, player, racer };
                 // +0x38: the contact point in the car's frame (the pair's first contact, its own side: list +0x20 / +0x2C, 0x2D2E18).
                 health.last_contact = points[0];
                 let r = health.respond(j, up, scale, lean != 0, blow);

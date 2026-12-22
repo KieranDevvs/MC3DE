@@ -80,8 +80,8 @@ pub struct Health {
     pub damage: f32,
     /// +0x4A: the mode bits FUN_002D2860 sets and FUN_002D2888 clears (4: Agro active).
     pub modes: u8,
-    /// +0x10 / +0x14: the impact scale against static objects and the per-kg one against dynamic bodies
-    /// (FUN_002D4DF8), recomputed from the modes by FUN_002D28B8.
+    /// +0x10 / +0x14: the impact scales against a racer's car (`dynamic_scale`, +0x14) and against anything else
+    /// (`static_scale`, +0x10; [`Self::scale_against`]), recomputed from the modes by FUN_002D28B8.
     pub static_scale: f32,
     pub dynamic_scale: f32,
     /// +0x46: damaged out by an explosion (FUN_002D49D8's explode result), cleared by the reset FUN_002D2A68.
@@ -127,14 +127,20 @@ impl Health {
         (self.static_scale, self.dynamic_scale) = (s, d);
     }
 
+    /// FUN_002D4DF8, the damage object's vt+0x1C: against a racer's car (archetype type flags +0x10 & 0xC) +0x14 × the
+    /// other car's own damage object's +0x18 (its instance +0x40 → +0x10), else (traffic, props, the city) +0x10. That
+    /// +0x18 is 1 from the reset FUN_002D2A68, no other writer found, so it is left out here. No mass is involved.
+    pub fn scale_against(&self, racer: bool) -> f32 {
+        if racer { self.dynamic_scale } else { self.static_scale }
+    }
+
     /// The damage fraction (+0x28 / vehDamage +0x0C) that the zone selection reads.
     pub fn fraction(&self) -> f32 {
         if 0.0 < self.tune.max_damage { self.damage / self.tune.max_damage } else { 0.0 }
     }
 
     /// FUN_002D41E8 for the car's contact callback (argument 6 = 1): `impulse` is the summed contact impulse on the car
-    /// (FUN_004A3B30), `up` the car matrix's up row, `scale` the damage object's vtable +0x1C (FUN_002D4DF8: the other
-    /// body's mass × +0x14 when it is a dynamic instance, else +0x10; both 1.0 from the reset FUN_002D2A68). The
+    /// (FUN_004A3B30), `up` the car matrix's up row, `scale` the damage object's vtable +0x1C ([`Self::scale_against`]). The
     /// impact is |impulse| less its upward part when that is positive, unless the owner's +0x28 record (the arcade
     /// controller V) has its lean state +0x12 or its s16 +0x10 set (`leaning`; +0x10 is never written by the ported
     /// code) or argument 7 is set (a blast object, `explosion`; the death surface's call), × scale × 0.33333, tripled above 500
@@ -478,6 +484,20 @@ impl DamageState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_racer_or_anything_else_scales_the_impact_by_the_modes_alone() {
+        let mut h = Health::new(crate::carsim::tune::DamageTune { max_damage: 250000.0, impact_threshold: 2000.0, fatal_blow: 10000.0, ..Default::default() });
+        assert_eq!((h.scale_against(true), h.scale_against(false)), (1.0, 1.0));
+        // 9000 N·s from another racer: 3000 of 250000, not a wreck.
+        let scale = h.scale_against(true);
+        let r = h.respond(Vec3::new(9000.0, 0.0, 0.0), Vec3::Y, scale, false, Blow { racer: true, ..Default::default() });
+        assert!(!r.wreck && (h.fraction() - 0.012).abs() < 1e-4, "{r:?}");
+        h.set_mode(1, true);
+        assert_eq!((h.scale_against(true), h.scale_against(false)), (10.0, 4.8));
+        h.set_mode(4, true);
+        assert_eq!((h.scale_against(true), h.scale_against(false)), (0.0, 0.0));
+    }
 
     #[test]
     fn collision_response() {

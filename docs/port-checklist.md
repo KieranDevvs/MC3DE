@@ -736,8 +736,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       The upward-part exclusion follows the owner +0x28 record, the arcade controller (+0x12 the lean state, ported
       with its WeightxferThreshold end; +0x10 never written but by its reset, so 0, resolved 2026-12-06) (argument 7
       is set only for blast objects, type 11, which need the unported explosions and powerups: always clear in the
-      port, resolved 2026-12-06, damage.md). The other side's scale (FUN_002D4DF8) is its mass × object +0x14 when
-      its physics instance is active (flags +4 → +0x10 & 0xC), else object +0x10; the only non-fixed prop
+      port, resolved 2026-12-06, damage.md). The scale (FUN_002D4DF8) is object +0x14 against a
+      racer's car (flags +4 → +0x10 & 0xC), else object +0x10 (corrected 2026-12-22: it had been the other body's mass ×
+      +0x14 for every dynamic body, which wrecked a car at a light hit; damage.md); the only non-fixed prop
       archetypes with mass 0 are the animated garage doors (`*_prop_anim_garagedoor_01x`, 27 variants), which the port
       counts as static (scale 1); the game never activates them: class 19 registers as a static level object
       (state 0, FUN_004E3918; GU-30, resolved 2026-12-07).
