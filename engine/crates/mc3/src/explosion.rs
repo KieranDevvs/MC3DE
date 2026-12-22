@@ -137,12 +137,11 @@ pub fn nearest_feature(r: f32, c: Vec3, v: &[Vec3], n: Vec3) -> Option<(u8, Vec3
     Some((0, p, r - dist))
 }
 
-/// FUN_004A07C0 in the default mode (+0x8C = 0, no direction +0x88): the blast's force contacts on a type-3 bound
-/// at `position` with rotation `rotation` (its local axes as columns). For each polygon with the local centre at a
-/// height 0 < h < r over its plane and a nearest feature: with D = |c − P|, q = h / D when h < D, else 1; over the
-/// polygon's vertices g = 1 / |c − v|², w = 1 − h² g; F = q · A · S · Σ w min(g, 1 / m²) / Σ w along the world
-/// normal, at Σ w (P + e) / Σ w in world space, e = v − P (halved on a face) shortened to length h. Returns (point,
-/// force on the blast); the bound's body takes the opposite (FUN_004DDE20).
+/// FUN_004A07C0 in mode 1 (+0x8C, set by FUN_002BF9F0 at 0x2BFB90 for every blast of the pool; no direction +0x88):
+/// the blast's force contacts on a type-3 bound at `position` with rotation `rotation` (its local axes as columns).
+/// For each polygon with the local centre at a height 0 < h < r over its plane and a nearest feature within r: with p
+/// the mean of its vertices, F = max(0, S · A · n · unit(c − p)) along the world normal, at p in world space
+/// (0x4A0F5C..0x4A11B0). Returns (point, force on the blast); the bound's body takes the opposite (FUN_004DDE20).
 pub fn hull_forces(blast: &Blast, position: Vec3, rotation: Mat3, polygons: &[Polygon]) -> Vec<(Vec3, Vec3)> {
     hull_contacts(blast, position, rotation, polygons).into_iter().map(|(at, f, _)| (at, f)).collect()
 }
@@ -152,7 +151,6 @@ pub fn hull_forces(blast: &Blast, position: Vec3, rotation: Mat3, polygons: &[Po
 fn hull_contacts(blast: &Blast, position: Vec3, rotation: Mat3, polygons: &[Polygon]) -> Vec<(Vec3, Vec3, Vec3)> {
     let c = rotation.transpose() * (blast.centre - position);
     let r = blast.radius;
-    let inv_m2 = 1.0 / (blast.floor * blast.floor);
     let mut out = Vec::new();
     for poly in polygons {
         if poly.vertices.len() < 3 {
@@ -163,30 +161,10 @@ fn hull_contacts(blast: &Blast, position: Vec3, rotation: Mat3, polygons: &[Poly
         if !(0.0 < h && h < r) {
             continue;
         }
-        let Some((kind, p, depth)) = nearest_feature(r, c, poly.vertices, n) else { continue };
-        let d = r - depth;
-        let q = if h < d { h / d } else { 1.0 };
-        let (mut sum_w, mut sum_wg, mut at) = (0.0, 0.0, Vec3::ZERO);
-        for &v in poly.vertices {
-            let g = 1.0 / (c - v).length_squared();
-            let w = 1.0 - h * h * g;
-            sum_wg += w * g.min(inv_m2);
-            let mut e = v - p;
-            if kind == 2 {
-                e *= 0.5;
-            }
-            let l2 = e.length_squared();
-            if h * h < l2 {
-                e *= (h * h / l2).sqrt();
-            }
-            sum_w += w;
-            at += (e + p) * w;
-        }
-        if sum_w <= 0.0 {
-            continue;
-        }
-        let f = q * poly.area * sum_wg / sum_w * blast.strength;
-        out.push((rotation * (at / sum_w) + position, rotation * n * f, c - (c - p).normalize_or(n) * r));
+        let Some((_, p, _)) = nearest_feature(r, c, poly.vertices, n) else { continue };
+        let mean = poly.vertices.iter().sum::<Vec3>() / poly.vertices.len() as f32;
+        let f = (blast.strength * poly.area * (c - mean).normalize_or_zero().dot(n)).max(0.0);
+        out.push((rotation * mean + position, rotation * n * f, c - (c - p).normalize_or(n) * r));
     }
     out
 }
@@ -223,20 +201,23 @@ pub enum Target {
     Capsule { origin: Vec3, axis: Vec3, radius: f32, length: f32 },
 }
 
-/// The sphere's contact with d = c − the other's centre (FUN_004A00A8, default mode): none when |d|² is 0; D² =
-/// max(|d|², r_o², m²), n = d / D, F = S · π · r_o² / D² along n at c − r · n.
+/// The sphere's contact with d = c − the other's centre (FUN_004A00A8, mode 1): none when |d|² is 0; D² = max(|d|²,
+/// r_o², m²), n = d / D at c − r · n. F = S · π · (r_o² − (D² − r_o² − r²)² / 4D²) for r < D, the area of the circle the
+/// two spheres meet in, else S · π · r_o² · (1 − r_o² / D²); never below 0.
 fn sphere_contact(blast: &Blast, d: Vec3, r_o: f32) -> Option<(Vec3, Vec3)> {
     let d2 = d.length_squared();
     if d2 <= 0.0 {
         return None;
     }
-    let big = d2.max(r_o * r_o).max(blast.floor * blast.floor);
+    let (r2, o2) = (blast.radius * blast.radius, r_o * r_o);
+    let big = d2.max(o2).max(blast.floor * blast.floor);
     let n = d / big.sqrt();
-    let f = blast.strength * std::f32::consts::PI * r_o * r_o / big;
+    let area = if r2 < big { o2 - (big - o2 - r2).powi(2) / (4.0 * big) } else { o2 * (1.0 - o2 / big) };
+    let f = (blast.strength * std::f32::consts::PI * area).max(0.0);
     Some((blast.centre - n * blast.radius, n * f))
 }
 
-/// The blast's force contacts on `target` in the default mode (+0x8C = 0): (point, force on the blast); the other
+/// The blast's force contacts on `target` in mode 1: (point, force on the blast); the other
 /// body takes the opposite (FUN_004DDE20). The sphere has no overlap test of its own; the capsule takes each end
 /// p₀ / p₁ = origin ∓ y · length / 2 with 0 < |c − p|² < (r + r_o)² as a sphere's contact (index 0 / 1).
 pub fn forces(blast: &Blast, target: &Target) -> Vec<(Vec3, Vec3)> {
@@ -723,20 +704,25 @@ mod tests {
     }
 
     #[test]
-    fn the_sphere_and_capsule_forces_fall_with_the_squared_distance() {
-        let blast = Blast::new(1000.0, 2.0, 5.0, -1.0, -1.0, Vec3::new(10.0, 0.0, 0.0), true);
-        // A unit sphere 10 m away: F = S · π / 100 along +x, at c − r · n.
+    fn the_sphere_and_capsule_forces_take_the_spheres_meeting_circle() {
+        use std::f32::consts::PI;
+        let blast = Blast::new(1000.0, 2.0, 10.0, -1.0, -1.0, Vec3::new(10.0, 0.0, 0.0), true);
+        // A unit sphere 10 m away, r = D = 10: F = S · π · (1 − 1 / 100) along +x, at c − r · n.
         let f = forces(&blast, &Target::Sphere { centre: Vec3::ZERO, radius: 1.0 });
-        let n = Vec3::X;
-        assert!((f[0].1 - n * (1000.0 * std::f32::consts::PI / 100.0)).length() < 1e-3);
-        assert!((f[0].0 - Vec3::new(5.0, 0.0, 0.0)).length() < 1e-5);
+        assert!((f[0].1 - Vec3::X * (1000.0 * PI * 0.99)).length() < 1e-2);
+        assert!(f[0].0.length() < 1e-5);
+        // Not reached far enough: r = 9.5, D² = 100: 1 − (100 − 1 − 90.25)² / 400; not reached at all: 0.
+        let grown = |radius: f32| Blast { radius, ..blast };
+        let f = forces(&grown(9.5), &Target::Sphere { centre: Vec3::ZERO, radius: 1.0 });
+        assert!((f[0].1.x - 1000.0 * PI * (1.0 - 8.75f32.powi(2) / 400.0)).abs() < 1e-1);
+        assert_eq!(forces(&grown(5.0), &Target::Sphere { centre: Vec3::ZERO, radius: 1.0 })[0].1, Vec3::ZERO);
         // Within the floor m = 2: D² = 4, n shorter than unit.
         let f = forces(&blast, &Target::Sphere { centre: Vec3::new(9.0, 0.0, 0.0), radius: 1.0 });
-        assert!((f[0].1 - Vec3::X * 0.5 * (1000.0 * std::f32::consts::PI / 4.0)).length() < 1e-3);
-        // A capsule: only the end within r + r_o (6 m) has a contact.
-        let f = forces(&blast, &Target::Capsule { origin: Vec3::new(10.0, -5.0, 0.0), axis: Vec3::Y, radius: 1.0, length: 6.0 });
+        assert!((f[0].1 - Vec3::X * 0.5 * (1000.0 * PI * 0.75)).length() < 1e-2);
+        // A capsule: only the end within r + r_o has a contact.
+        let f = forces(&grown(5.0), &Target::Capsule { origin: Vec3::new(10.0, -5.0, 0.0), axis: Vec3::Y, radius: 1.0, length: 6.0 });
         assert_eq!(f.len(), 1);
-        assert!((f[0].1 - Vec3::Y * (1000.0 * std::f32::consts::PI / 4.0)).length() < 1e-2);
+        assert!((f[0].1 - Vec3::Y * (1000.0 * PI * 0.75)).length() < 1e-2);
     }
 
     #[test]
@@ -801,8 +787,13 @@ mod tests {
         assert_eq!(f.len(), 1);
         let (at, force) = f[0];
         assert!(at.length() < 1e-5);
-        // h = 2 = D: q = 1; each corner g = 1 / 6, w = 1 − 4 / 6; F = 4 · 1000 · g = 666.67 along +y on the blast.
-        assert!((force - Vec3::Y * (4.0 * 1000.0 / 6.0)).length() < 1e-2);
+        // Over the middle: F = S · A along +y on the blast, whatever the height.
+        assert!((force - Vec3::Y * 4000.0).length() < 1e-2);
+        // 2 m aside: the cosine to the face's middle.
+        b.centre.x = 2.0;
+        let (at, force) = hull_forces(&b, Vec3::ZERO, Mat3::IDENTITY, std::slice::from_ref(&poly))[0];
+        assert!(at.length() < 1e-5 && (force.y - 4000.0 * 0.5f32.sqrt()).abs() < 1e-1);
+        b.centre.x = 0.0;
         // Below the plane, or out of reach, nothing.
         b.centre.y = -2.0;
         assert!(hull_forces(&b, Vec3::ZERO, Mat3::IDENTITY, std::slice::from_ref(&poly)).is_empty());

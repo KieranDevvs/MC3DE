@@ -127,14 +127,17 @@ else while growing r += rate · dt, stopping at r₁ (and it is queued for the n
 
 Against another bound the sphere's pair test goes by the other's type (FUN_0046C8D0, vt+0xA0 with type 12 handled
 by the other): 0 sphere vt+0x84 (FUN_004A00A8), 1 capsule vt+0x88 (FUN_004A0368), 2 box vt+0x90 → vt+0x94, 3
-polygon bound vt+0x94 (FUN_004A07C0), 4 vt+0x98 (the base's), any other none. A car's hull is type 3. FUN_004A07C0 (in
-the default mode +0x8C = 0, and without the direction flag +0x88, which nothing sets) takes the centre c into the
-bound's frame and, for each polygon with 0 < h < r (h = n · (c − v₀), n the stored normal), FUN_002390A8 finds the
-polygon's nearest feature (2 the face, 1 an edge, 0 a vertex, 3 none: skipped) with the nearest point P and depth
-r − |c − P|. With D = |c − P|, q = h / D when h < D, else 1; for each of the polygon's vertices vₖ (3, or 4 when the
-fourth index is not 0), gₖ = 1 / |c − vₖ|² and wₖ = 1 − h² gₖ; the force is F = q · A · S · Σ wₖ min(gₖ, 1 / m²) / Σ
-wₖ along the polygon's normal (A the polygon's stored area word, city.md "Collision"), applied at Σ wₖ (P + eₖ) / Σ
-wₖ, eₖ = vₖ − P (halved on a face hit) shortened to length h when longer, in world space. Each becomes a force
+polygon bound vt+0x94 (FUN_004A07C0), 4 vt+0x98 (the base's), any other none. A car's hull is type 3. Every blast
+runs in **mode 1**: FUN_002BF9F0 writes +0x8C = 1 (`sw s3,140(s0)`, 0x2BFB90), read live as 1, with the direction flag
++0x88 clear (corrected 2026-12-22; these notes had taken mode 0, so the forces were some 36 times too small on a car).
+FUN_004A07C0 takes the centre c into the bound's frame and, for each polygon with 0 < h < r (h = n · (c − v₀), n the
+stored normal), FUN_002390A8 finds the polygon's nearest feature (2 the face, 1 an edge, 0 a vertex, 3 none within r:
+skipped) with the nearest point P and depth r − |c − P|. Mode 1 (0x4A0F5C..0x4A11B0): p = the mean of the polygon's
+vertices, F = max(0, S · A · n · unit(c − p)) along the polygon's normal (A the polygon's stored area word, city.md
+"Collision"), applied at p in world space: it does not fall with the distance. Mode 0 (0x4A0BF8, no user found): with
+D = |c − P|, q = h / D when h < D, else 1, gₖ = 1 / |c − vₖ|² and wₖ = 1 − h² gₖ over the vertices vₖ (3, or 4 when the
+fourth index is not 0), F = q · A · S · Σ wₖ min(gₖ, 1 / m²) / Σ wₖ, at Σ wₖ (P + eₖ) / Σ wₖ, eₖ = vₖ − P (halved on a
+face hit) shortened to length h when longer. Each becomes a force
 contact (FUN_004A1E78: contact +0x44 = 1, +0x48 the force, at most 64 contacts per pair). The pair handler
 FUN_004EACC0 leaves force contacts out of the collision solve (FUN_004EB360, FUN_004DE9B8, FUN_004DD908 skip +0x44)
 and FUN_004DDE20 applies them as forces: +F on the blast, −F on the car at the contact's world point (+0x20) through
@@ -144,8 +147,9 @@ FUN_004DF520) count a force contact as F · dt with dt the frame time DAT_00618E
 FUN_002D2CC8 sees an impulse of Σ F · dt and argument 7 set (the other's type is 11).
 
 **The other pair tests (traced 2026-12-14; ported for the props and traffic, `explosion::forces` / `Part`, `Props::blast`, `TrafficBodies::blast`).** All take the blast's centre c, radius r (+0x38), S (+0x5C)
-and floor m (+0x68), and in the default mode (+0x8C = 0) give F = S · π · r_o² / D² along n; mode 1 and the
-direction flag +0x88 are as in FUN_004A07C0 (nothing sets them). Each contact goes through FUN_004A1E78(list, point,
+and floor m (+0x68). In mode 1, the blasts' (above), F = S · π · (r_o² − (D² − r_o² − r²)² / 4D²) along n for r < D
+(S × the area of the circle the two spheres meet in), else S · π · r_o² · (1 − r_o² / D²), never below 0 (0x4A0228,
+0x4A0634); mode 0 gives S · π · r_o² / D². Each contact goes through FUN_004A1E78(list, point,
 point, n, 1, 0, index, force).
 - Sphere (type 0, FUN_004A00A8): r_o = the other's +0x38, its centre from its matrix (FUN_0046BCD0); no overlap test
   of its own. With d = c − centre and |d|² > 0: D² = max(|d|², r_o², m²), n = d / D (shorter than unit when |d| < D),
@@ -173,7 +177,7 @@ point, n, 1, 0, index, force).
   centre: FUN_002BF9F0 writes the matrix +0x10..+0x3C), v = (prop − centre) / d · 17 · clamp(1 − d / 20, 0, 1)
   turned into W (no × 0.8), +0x38 = 0, +0x44 = 5; a 0x0E bound of another type leaves v = 0.
 
-Ported (2026-12-14): `explosion.rs` (both pools, the blast's growth, FUN_002390A8, FUN_004A07C0's mode 0, the
+Ported (2026-12-14): `explosion.rs` (both pools, the blast's growth, FUN_002390A8, FUN_004A07C0's mode 1, the
 object's clock and light ramp), the gas pumps' explosion (propfx flag bit 1 → `Explosions::start(0.2, 4, 30000, the
 prop's origin, 7)`), the forces on the racers' hulls (`Car::blast_forces`) and the blast pair's damage response with
 its wreck and explode results (`Car::blast_hit`: every zone damaged, +0x46, ExplosionDelay; the response now keeps
@@ -192,6 +196,12 @@ sparks and zones are the contacts' +0x20, which FUN_004A07C0 fills with FUN_0023
 frame (only +0x2C, the force's point, is brought to the world): read as world points they lie by the city's origin, so
 no zone holds one and no spark is seen; the port runs neither. The jolt needs a player's car on the other side. The
 rider's handler (FUN_002C5308, vt+0x1C) gets the pair's own impulse.
+
+**Compared with the PS2 (2026-12-22, PCSX2 over PINE).** San Diego Beach CTF, the Jetta at 18 m/s with the gas held past
+the gas pump at (−874.39, 0.37, 163.30), step cap 1/60. The pump's blast read live: centre 5 m below the pump, S 30000,
+radius 1 to 20 at 160 m/s, floor 1, mode 1. The car (1250 kg) takes a steady ~175 kN upward from the step the radius
+reaches its underside until the blast ends, is flagged wrecked, leaves at 11.0 m/s and rises 3.7 m; the port, by the
+same manoeuvre: 10.8 m/s and 3.6 m (its pitch grows a little: 7.2° at the top; the PS2's spin is −0.3 rad/s there).
 
 **What a blast queries (traced and ported 2026-12-20).** Each update that leaves a blast alive puts it on the world's
 query list (FUN_002BF698 → FUN_004E9718, world +0x28, at most 120), which the next collision phase runs with the mask

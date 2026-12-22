@@ -1383,7 +1383,7 @@ mod switch_tests {
 
     #[test]
     fn the_reverse_and_ability_cameras_are_plain_trackers() {
-        let t = Tune::parse("camTrackCS {\n  CameraFOV 50.0\n  MaxDist 8.0\n  MinDist 7.0\n  ApproachOn 0\n}\n").unwrap();
+        let t = Tune::parse("camTrackCS {\n  CameraFOV 50.0\n  MaxDist 8.0\n  MinDist 7.0\n  ApproachOn 0\n}\n");
         let input = CameraInput { speed: 60.0, ..Default::default() };
         for (mut cam, slot, collide) in [(ChaseCamera::reverse(&t), SLOT_REVERSE, 1), (ChaseCamera::ability(&t, true), SLOT_ABILITY, 0)] {
             // At any speed the file's FOV and distances: no sense-of-speed slot.

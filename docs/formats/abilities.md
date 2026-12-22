@@ -313,12 +313,12 @@ flag, detonate, paint and tag races.
     vtable 0x627418, FUN_002BF510; +0x9C busy) is added to the physics world (DAT_00619EEC +0x18 vt+0x88, list mask
     0xF), with a sphere bound at +0x50 (vtable 0x633750, type 0xE, FUN_0049F7A8): radius +0x38 = r0 (40), +0x5C = S,
     +0x60 = r1 (50), +0x64 = rate (80 m/s), +0x68 = m when positive (else 1), +0x6C growing, +0x74 the time left
-    (r1 − r0) / rate = 0.125 s, +0x78 the strength's per-frame factor 1, +0x8C mode 0. The pool update FUN_002BF8F0
+    (r1 − r0) / rate = 0.125 s, +0x78 the strength's per-frame factor 1, +0x8C mode 1. The pool update FUN_002BF8F0
     (once a frame) → FUN_0049F990: the time runs down, S ·= +0x78, and at < 0 (or S = 0) the blast leaves the world
     (FUN_004E9718); while growing the radius += rate · dt up to r1. Against another bound the sphere records force
     contacts (FUN_004A1E78, the force at contact +0x48): for a sphere of radius R at distance d from the centre
-    (FUN_004A00A8), and for each end of a capsule within r + R (FUN_004A0368), F = S·π·R² / max(d², R², m²) along the
-    line between the centres (mode 1: S·π·(R² − (d² − R² − r²)² / 4d²) outside, S·π·R²(1 − R²/d²) inside). The solver
+    (FUN_004A00A8), and for each end of a capsule within r + R (FUN_004A0368), with D² = max(d², R², m²), F =
+    S·π·(R² − (D² − R² − r²)² / 4D²) for r < D, else S·π·R²(1 − R²/D²), along the line between the centres. The solver
     applies these force contacts as forces on the other body and a car's hull takes the polygon test FUN_004A07C0
     (damage.md "Blasts", 2026-12-14). Ported 2026-12-14 (`powerup_effect` / `powerup_tick`, `powerups::PULSE`): the
     blast (harmful 0, so it pushes and never damages; no `weapons.mcpowerupmgr` block, so the constructor's values)

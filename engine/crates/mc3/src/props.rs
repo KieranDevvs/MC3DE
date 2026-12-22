@@ -2590,13 +2590,13 @@ mod tests {
         let mut props = Props::from_json(json, &mut world, &Scene::default()).unwrap();
         let h = props.bodies[0].handle;
         let mut blasts = crate::explosion::Explosions::default();
-        // A weak blast 2.5 m off the +z face: about 4.4 kN · 1/60 s, under 30 · √50 ≈ 212 N·s.
-        let mut b = crate::explosion::Blast::new(30000.0, -1.0, -1.0, -1.0, -1.0, Vec3::new(10.0, 0.5, 3.0), true);
+        // A weak blast 2.5 m off the +z face (1 m²): S · A / 60 ≈ 167 N·s, under 30 · √50 ≈ 212 N·s.
+        let mut b = crate::explosion::Blast::new(10000.0, -1.0, -1.0, -1.0, -1.0, Vec3::new(10.0, 0.5, 3.0), true);
         b.radius = 5.0;
         blasts.start_blast(b);
         props.blast(&mut world, &blasts, 1.0 / 60.0, &[Vec3::ZERO]);
         assert!(!props.bodies[0].active);
-        // Ten times as strong: activated, pushed along −z.
+        // Thirty times as strong: activated, pushed along −z.
         blasts.blasts[0].as_mut().unwrap().strength = 300000.0;
         props.blast(&mut world, &blasts, 1.0 / 60.0, &[Vec3::ZERO]);
         assert!(props.bodies[0].active);
