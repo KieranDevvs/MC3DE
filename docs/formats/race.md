@@ -2439,7 +2439,7 @@ for the session types 1 / 3) run FUN_003ED608: vt+0xDC FUN_003DF270 advances it 
 or absent, the outro's update FUN_003DF8E8. Ported 2026-12-14 (`Game::finish_cam` / `finishing_camera`, the
 pre-race camera's player; checked on `atl_blitz_easy_thereandback_race01`: `EOR_04_8` for 8 racers). Races with a
 `FinishingCutScene` reach state 9 through the results screen's Accept. Not ported: front-end screen 4 (unreachable for
-the types that get here), the speech events (A-07), the front end's vt+0xD8 and the save message. The rewards are
+the types that get here). The speech events, the front end's vt+0xD8 and the save are (`race_rewards`, `race_over_states`). The rewards are
 not seen live (no follow race reachable from the test profile).
 
 ### Race-end statistics (FUN_003DDC70, traced 2026-12-08)
