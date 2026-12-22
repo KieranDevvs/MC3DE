@@ -5772,6 +5772,22 @@ impl Game {
         self.powerup_fx(fx);
     }
 
+    /// The control channel's `powerup`: the player holds type `kind`, its effect starts on them or their Shield turns
+    /// it back.
+    fn give_powerup(&mut self, kind: u32, how: control::PowerupUse) -> bool {
+        let (Some(held), Some(h)) = (self.held.get_mut(0), self.holders.get_mut(0)) else { return false };
+        match how {
+            control::PowerupUse::Hold => *held = kind,
+            control::PowerupUse::Hit => powerups::apply(0, kind, h, &self.powerup_tunes, &mut self.pending_powerup_fx),
+            control::PowerupUse::Deflect => {
+                let (Some(w), Some(car)) = (self.world.as_ref(), self.car.as_ref()) else { return false };
+                let at = car.pose(w);
+                self.shield.deflect(at.transform_point3(Vec3::new(3.0, 0.0, 5.0)), at, self.clock);
+            }
+        }
+        true
+    }
+
     /// The holders once a frame (game step `dt`): the player's IN_ZONE press fires the held type when it can (the
     /// controller's FUN_0050E578 sets flag 0x10, FUN_0050CE60 → FUN_002DB6A0 with LOOKBACK as the backwards flag),
     /// then every racer's holder update FUN_002DAEC8 (the vehicle update FUN_002C35F8 at 0x2C3734). The AI's use is
@@ -11264,12 +11280,12 @@ impl Game {
                 renderer.set_after_sun(*l, true);
             }
             // The Disruptor's overlay (0x511EC0, after the holders' draws; drawn from the effect list, `set_effects`): ZTST ALWAYS
-            // (FUN_0052EC98(1)), fog and lighting off, FUN_0052ECB8(2, 0x80) additive.
+            // (FUN_0052EC98(1)), fog and lighting off, FUN_0052ECB8(2, 0x80) additive, COLCLAMP 0 (FUN_0052F058(0)).
             // The bolts (FUN_001D2590 under FUN_002F50B8's state: FUN_0052ECB8(2, 0x80) additive, ZMSK 1, depth test).
             // (The per-holder bolt layers are added as the holders need them, `lightning_layers`.)
             self.lightning_layers.clear();
             self.disruptor_layer = self.disruptor_texture.as_ref().map(|(w, h, rgba)| {
-                let l = renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::AdditiveAlways, 0.0, *w, *h, rgba);
+                let l = renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::AdditiveWrap, 0.0, *w, *h, rgba);
                 renderer.set_after_glow(l, true);
                 renderer.set_after_sun(l, true);
                 l
@@ -14101,6 +14117,9 @@ fn hud_input(hud: &hud::Hud, game: &Game, settings: &settings::Settings) -> Opti
     let tag_index = if player == 0 { Some(0) } else { tag_list.iter().position(|v| v.is_some_and(|k| game.opponents[k].local == Some(player))) };
     let tag_view = game.tag.as_ref().map(|_| tag_racers(&tag_list, w, game.car.as_ref().unwrap_or(c), &game.opponents, &game.holders));
     // The flag element's holder +0x31 (vehicle 0, the player): capture the flag's carrier or tag's it car.
+    // The powerup element's holder +0x34: this HUD's own player (racer 0, or the opponent slot they drive).
+    let holder = if player == 0 { Some(0) } else { game.opponents.iter().position(|o| o.local == Some(player)).map(|k| k + 1) };
+    input.powerup = holder.and_then(|k| game.held.get(k).zip(game.holders.get(k))).map(|(&held, h)| (held, if h.shot_kind() != pickups::NONE { h.shot_kind() } else { h.active_kind() }));
     input.carrying = game.ctf.as_ref().is_some_and(|c| c.carried(0).is_some()) || game.tag.as_ref().is_some_and(|t| t.it == Some(0));
     input.flag_team = game.ctf.as_ref().filter(|c| c.teams_on).and_then(|c| c.carried(0)).map_or(0, |k| if k == 1 || k == 2 { k as u8 } else { 0 });
     input.ctf_map = game.ctf.as_ref().map(|c| hud::CtfMap {
@@ -22778,6 +22797,10 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                 control::Command::TpRacer(i, at, heading, park) => {
                     let ok = self.game.teleport_racer(i, Vec3::from(at), heading.to_radians(), park);
                     reply(if ok { "ok".into() } else { "error: tp-racer: no such racer or no ground there".into() });
+                }
+                control::Command::Powerup(kind, how) => {
+                    let ok = self.game.give_powerup(kind, how);
+                    reply(if ok { "ok".into() } else { "error: powerup: no powerups in this race".into() });
                 }
                 control::Command::Quit => {
                     reply("ok".into());

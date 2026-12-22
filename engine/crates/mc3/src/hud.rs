@@ -302,6 +302,125 @@ pub fn flag_fade(fade: f32, carrying: bool, step: f32) -> f32 {
     }
 }
 
+/// The powerup element's state (hudPowerup, FUN_0028BCD8): the held icon's fade +0x3C, the active one's +0x40 and the
+/// types each last showed (+0x44 / +0x48).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PowerupFades {
+    held: f32,
+    active: f32,
+    last_held: u32,
+    last_active: u32,
+}
+
+impl PowerupFades {
+    /// One frame: `held` the holder's type +0x3C, `active` its shot's or else its effect's (16 none). An icon fades in by
+    /// `step` up to 1 and, when its type goes, out as the last one. Returns (type, alpha, slide) for the held icon and
+    /// for the active one: slide is how far it still stands from its own place to the held icon's, which it leaves as
+    /// that one fades out (a fired powerup only, the same type).
+    pub fn step(&mut self, held: u32, active: u32, step: f32) -> [Option<(u32, f32, f32)>; 2] {
+        // The type to show, whether it fades out.
+        let fade = |f: &mut f32, last: u32, kind: u32| {
+            if kind != NO_POWERUP {
+                *f = (*f + step).min(1.0);
+                (kind, false)
+            } else if 0.0 < *f {
+                *f -= step;
+                if 0.0 < *f {
+                    return (last, true);
+                }
+                *f = 0.0;
+                (kind, false)
+            } else {
+                (kind, false)
+            }
+        };
+        let (h, leaving) = fade(&mut self.held, self.last_held, held);
+        let (a, _) = fade(&mut self.active, self.last_active, active);
+        let mut out = [None; 2];
+        if h != NO_POWERUP {
+            self.last_held = h;
+            out[0] = Some((h, self.held, 0.0));
+        }
+        if a != NO_POWERUP {
+            self.last_active = a;
+            out[1] = Some((a, self.active, if leaving && h == a { self.held } else { 0.0 }));
+        }
+        out
+    }
+}
+
+/// No powerup (holder +0x3C, FUN_002DB480 / FUN_002DB4A0).
+const NO_POWERUP: u32 = 16;
+
+/// The powerup element (hudPowerup, manager +0x60, anchor 1 `localMap`; constructor FUN_0028BB48, setup FUN_0028BC80, draw
+/// FUN_0028BCD8): the held type's icon `hud_pu_<icon>` at Pos in the shared tune's `RegularColor`, and the shot's or
+/// effect's at ActivePos in `InvertedColor`, ScreenSize square (the whole texture, V reversed; FUN_00555350, normal
+/// blend), each fading by the race state's step.
+struct PowerupHud {
+    /// The 15 types' icons (DAT_00715CD0), `None` when missing.
+    textures: Vec<Option<UiTexture>>,
+    pos: (f32, f32),
+    active_pos: (f32, f32),
+    size: f32,
+    regular: [f32; 4],
+    inverted: [f32; 4],
+    fades: std::cell::Cell<PowerupFades>,
+}
+
+impl PowerupHud {
+    fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path, slot: Slot) -> Result<PowerupHud> {
+        let dir = tune_dir.join("hud").join("dynamic");
+        let tune = |f: &str| Tune::load(dir.join(f)).with_context(|| format!("hud tune {f}"));
+        let hud = tune(&slot.hud())?;
+        let inst = tune(&slot.inst("powerup", "hudpowerup"))?;
+        let shared = tune("powerup.hudpowerupshared")?;
+        let (ax, ay) = anchor(&hud, "localMap", slot);
+        let color = |n: &str| {
+            let c: Vec<f32> = shared.get(n).map(|x| x.iter().map(|y| y.parse().unwrap_or(1.0)).collect()).unwrap_or_default();
+            std::array::from_fn(|i| c.get(i).copied().unwrap_or(1.0))
+        };
+        let textures = crate::pickups::ICONS
+            .iter()
+            .map(|i| {
+                let img = image::open(mc3_assets::overlay::resolve(&hud_dir.join(format!("hud_pu_{}.png", i.to_ascii_lowercase())))).ok()?.to_rgba8();
+                Some(ui.add_texture_sampled(device, queue, img.width(), img.height(), &img, UiSampling::TEX))
+            })
+            .collect();
+        let at = |x: &str, y: &str| ((ax + inst.f32(x, 0.0)).trunc(), (ay + inst.f32(y, 0.0)).trunc());
+        Ok(PowerupHud {
+            textures,
+            pos: at("PosX", "PosY"),
+            active_pos: at("ActivePosX", "ActivePosY"),
+            size: inst.f32("ScreenSize", 32.0),
+            regular: color("RegularColor"),
+            inverted: color("InvertedColor"),
+            fades: Default::default(),
+        })
+    }
+
+    fn draw(&self, sx: f32, sy: f32, held: u32, active: u32, step: f32, out: &mut Vec<Sprite>) {
+        let mut fades = self.fades.get();
+        let icons = fades.step(held, active, step);
+        self.fades.set(fades);
+        for (icon, (at, color)) in icons.into_iter().zip([(self.pos, self.regular), (self.active_pos, self.inverted)]) {
+            let Some((kind, fade, slide)) = icon else { continue };
+            let Some(&Some(texture)) = self.textures.get(kind as usize) else { continue };
+            // 0x28BEB8..0x28BF14: the active place + (the held one's − it) × the held fade, truncated.
+            let x = (at.0 + (self.pos.0 - at.0) * slide).trunc();
+            let y = (at.1 + (self.pos.1 - at.1) * slide).trunc();
+            let a = ((((color[3] * fade * 255.0) as i32) & 0xFF) + 1) >> 1;
+            out.push(Sprite {
+                texture,
+                dst: [x * sx, y * sy, self.size * sx, self.size * sy],
+                uv: [0.0, 1.0, 1.0, 0.0],
+                color: [color[0], color[1], color[2], a as f32 / 128.0],
+                corners: None,
+                mask: None,
+            });
+        }
+    }
+}
+
 impl FlagHud {
     fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path, slot: Slot) -> Result<FlagHud> {
         let dir = tune_dir.join("hud").join("dynamic");
@@ -2489,6 +2608,8 @@ pub struct HudInput {
     pub ctf_map: Option<CtfMap>,
     /// The player's holder +0x31: carrying the flag (capture the flag / trial / bomb tag) or it (tag).
     pub carrying: bool,
+    /// The player's held powerup type and their shot's, or else their effect's (16 none); `None` without holders.
+    pub powerup: Option<(u32, u32)>,
     /// With a team session: 1 / 2 while the player carries capture the flag's flag 1 / 2 (race +0x132C / +0x1330).
     pub flag_team: u8,
     /// The local map border's colour in a tag race (`tag::Tag::border_tint`; RegularBorderColor's alpha kept).
@@ -2542,6 +2663,7 @@ pub struct Hud {
     turbo_bar: Option<TurboBar>,
     zone_bar: Option<ZoneBar>,
     flag: Option<FlagHud>,
+    powerup: Option<PowerupHud>,
     /// Spread the frame over the whole window instead of keeping its 4:3 proportions (`hud_aspect` "stretch").
     pub stretch: bool,
     /// The player and viewport this HUD belongs to.
@@ -2764,6 +2886,7 @@ impl Hud {
         let nitro_bar = NitroBar::load(ui, device, queue, tune_dir, hud_dir, slot).map_err(|e| log::warn!("nitro bar: {e:#}")).ok();
         let turbo_bar = TurboBar::load(ui, device, queue, tune_dir, hud_dir, slot).map_err(|e| log::warn!("slipstream bar: {e:#}")).ok();
         let zone_bar = ZoneBar::load(ui, device, queue, tune_dir, hud_dir, slot).map_err(|e| log::warn!("zone bar: {e:#}")).ok();
+        let powerup = PowerupHud::load(ui, device, queue, tune_dir, hud_dir, slot).map_err(|e| log::warn!("powerup element: {e:#}")).ok();
         let flag = FlagHud::load(ui, device, queue, tune_dir, hud_dir, slot).map_err(|e| log::warn!("flag element: {e:#}")).ok();
         let dynamic = tune_dir.join("hud").join("dynamic");
         let global_view = Tune::load(dynamic.join(slot.hud())).ok().zip(Tune::load(dynamic.join(slot.inst("map", "hudmapglobal"))).ok()).map(|(hud, t)| {
@@ -2772,7 +2895,7 @@ impl Hud {
         });
         let nav_icons = NavIcons::load(ui, device, queue, tune_dir).map_err(|e| log::warn!("career map icons: {e:#}")).ok();
         Hud { speedometer, tachometer, gear, global_view, nav_icons, global_icons: Tune::load(tune_dir.join("hud/dynamic/map.hudmapglobalshared")).ok(),
-            local_map, race_text, mirror, splashes, map_prompt, classes, damage_ring, nitro_bar, turbo_bar, zone_bar, flag, stretch: false, slot }
+            local_map, race_text, mirror, splashes, map_prompt, classes, damage_ring, nitro_bar, turbo_bar, zone_bar, flag, powerup, stretch: false, slot }
     }
 
     /// Sprites for a `width` x `height` window, in the HUD manager's per-frame draw order (each element's vt+0x30,
@@ -2873,7 +2996,11 @@ impl Hud {
             let (i, k) = if car.trans_high <= 175.0 { (0, 1.0 / 175.0) } else if car.trans_high <= 200.0 { (1, 1.0 / 200.0) } else { (2, 1.0 / 250.0) };
             g.draw(sx, sy, i, (car.speed * 2.237 * k).min(1.0), out);
         }
-        // +0x60 (the powerup element, not here), then the flag element +0x64.
+        // +0x60, then the flag element +0x64.
+        if let Some(p) = &self.powerup {
+            let (held, active) = car.powerup.unwrap_or((NO_POWERUP, NO_POWERUP));
+            p.draw(sx, sy, held, active, car.race_times.as_ref().map_or(0.0, |r| r.step), out);
+        }
         if let Some(f) = &self.flag {
             f.draw(sx, sy, car.carrying, car.flag_team, car.race_times.as_ref().map_or(0.0, |r| r.step), car.hud_color, out);
         }
@@ -3004,6 +3131,23 @@ mod flag_tests {
         // The left side lies at depth 0, the right at 2: half the quad is left, cut at u = 0.5.
         let half = clip_depth(&quad([0.0, 2.0, 2.0, 0.0]), 1.0, 10.0);
         assert_eq!(half, [[0.0, 0.0, 1.0, 0.5, 0.0], [1.0, 0.0, 2.0, 1.0, 0.0], [1.0, 1.0, 2.0, 1.0, 1.0], [0.0, 1.0, 1.0, 0.5, 1.0]]);
+    }
+
+    #[test]
+    fn powerup_icons_fade_and_slide() {
+        let mut f = PowerupFades::default();
+        assert_eq!(f.step(16, 16, 0.25), [None, None]);
+        assert_eq!(f.step(6, 16, 0.25), [Some((6, 0.25, 0.0)), None]);
+        f.step(6, 16, 1.0);
+        // Fired: the held icon fades out as the active one fades in and leaves its place.
+        assert_eq!(f.step(16, 6, 0.25), [Some((6, 0.75, 0.0)), Some((6, 0.25, 0.75))]);
+        assert_eq!(f.step(16, 6, 0.75), [None, Some((6, 1.0, 0.0))]);
+        // Hit by another type: no slide.
+        f.step(6, 16, 1.0);
+        assert_eq!(f.step(16, 1, 0.5)[1], Some((1, 0.5, 0.0)));
+        // The effect ends: the last icon fades out.
+        assert_eq!(f.step(16, 16, 0.25), [Some((6, 0.25, 0.0)), Some((1, 0.25, 0.0))]);
+        assert_eq!(f.step(16, 16, 0.25), [None, None]);
     }
 
     #[test]

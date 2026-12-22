@@ -102,6 +102,22 @@ tachometer +0x2C, +0x30, gear +0x34, speedometer +0x28, +0x60, +0x64, local map 
   FUN_0052AFB0(x, y, x + (int)(ScreenScale · W), y + (int)(ScreenScale · H), u X, v Y + H, u X + W, v Y, colour
   packed with RGB halved). Ported as `hud::FlagHud` (with the team colours since 2026-12-14).
 
+## Powerup icons (hudPowerup, vtable 0x626290)
+
+Traced and ported 2026-12-22 (`hud::PowerupHud`, `PowerupFades`), checked against PCSX2 (GU-162).
+
+- Constructor FUN_0028BB48: the shared tune DAT_00626284 (`powerup.hudpowerupshared`: `RegularColor` +0x10,
+  `InvertedColor` +0x20). Setup FUN_0028BC80 from 0x271BC8, anchor 1 `localMap`: +0x34 = the player's holder. Instance
+  tune (FUN_0028BFE8): PosX / PosY, `ScreenSize` +0x38, `ActivePosX` / `ActivePosY` +0x54 / +0x58, resolved to +0x4C / +0x50 by
+  FUN_0028BF80. vt+0x34 FUN_0028BC68 clears the fades.
+- Draw FUN_0028BCD8 (only while shown, +0x28), by the race state's step DAT_00619DB8 +0x10: the held type (holder +0x3C) fades in
+  on +0x3C up to 1, and with none out as the last type +0x44; the running type (the shot's FUN_002DB480, else the
+  effect's FUN_002DB4A0) likewise on +0x40 with +0x48. The held icon draws at Pos in RegularColor, the running one at
+  ActivePos in InvertedColor, alphas × the fades. While the held icon fades out and both show the same type, the
+  running one stands at Active + (Pos − Active) × the held fade, truncated, so it slides out of the held place.
+- FUN_00555350(x, y, size, type, colour): the texture DAT_00715CD0[type] (`hud_pu_<icon>`), whole, V reversed, z test
+  always, no z write, FUN_0052ECB8(0, 0x80).
+
 ## Speedometer (hudSpeedometer, vtable 0x626690)
 
 - Setup FUN_00294448: the car (+0x440) → transmission (+0x14) → data (+4) → `High` (+0xC, mph) picks the dial

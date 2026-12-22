@@ -1236,6 +1236,8 @@ struct Pipelines {
     /// `flag_icon.shadert`'s passes 0..3 per `mc3_assets::FlagDepth` (Pass::Flag).
     flag: [[wgpu::RenderPipeline; 4]; 3],
     icon_always: wgpu::RenderPipeline,
+    /// [`DynKind::AdditiveWrap`].
+    additive_wrap: wgpu::RenderPipeline,
     blend_pass: wgpu::RenderPipeline,
     /// City props: alpha test GREATER AREF 0x2D (FUN_0038BE98).
     prop_pass: wgpu::RenderPipeline,
@@ -1437,8 +1439,10 @@ pub enum DynKind {
     Additive,
     /// As [`DynKind::Additive`] with the VU fog bit clear (the explosions' flare, FUN_001C2700).
     AdditiveUnfogged,
-    /// Additive blend (Cs·As + Cd), ZTST ALWAYS, no depth write, unfogged (the Disruptor's overlay).
-    AdditiveAlways,
+    /// Additive blend (Cs·As + Cd) with COLCLAMP 0, so each quad's sum wraps past 255 (`fs_additive_wrap`), ZTST ALWAYS,
+    /// no depth write, unfogged: the Disruptor's overlay, under FUN_0052F058(0). Drawn from the effect list only
+    /// (`Renderer::set_effects`), each quad after its own copy of the frame.
+    AdditiveWrap,
     /// The breakable window's pane (FUN_001C4E70 under FUN_001C2FC0's state): fogged, normal blend, alpha test
     /// against `alpha_ref` (passing texels write depth, failing ones colour only, AFAIL RGB_ONLY), frame alpha not
     /// written (FUN_0052EF40(1, 0)).
@@ -1562,6 +1566,9 @@ pub struct Renderer {
     /// The cloak's view copy into its 256 × 256 render texture (`fs_grab`).
     grab_pipeline: wgpu::RenderPipeline,
     grab_layout: wgpu::BindGroupLayout,
+    /// The whole frame copied for [`DynKind::AdditiveWrap`], and the layout its shader reads the copy through.
+    frame_copy_pipeline: wgpu::RenderPipeline,
+    frame_copy_layout: wgpu::BindGroupLayout,
     dynamic: Vec<DynLayer>,
     /// The view draw's effects after the pickups, in order (`set_effects`).
     effects: Vec<Effect>,
@@ -2028,6 +2035,8 @@ struct CloakTargets {
     /// cars' resolves into (or is, without MSAA).
     late_grab_group: wgpu::BindGroup,
     rect: wgpu::Buffer,
+    /// The frame's copy for [`DynKind::AdditiveWrap`] and the group its shader reads it through.
+    frame_copy: (wgpu::TextureView, wgpu::BindGroup),
 }
 
 #[repr(C)]
@@ -2094,6 +2103,14 @@ impl Renderer {
             immediate_size: 0,
         });
 
+        // `fs_additive_wrap`'s copy of the frame.
+        let frame_copy_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("frame copy"), entries: &[texture_entry(0)] });
+        let wrap_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("additive-wrap"),
+            bind_group_layouts: &[Some(&camera_layout), Some(&material_layout), Some(&frame_copy_layout)],
+            immediate_size: 0,
+        });
+
         const VERTEX_ATTRS: [wgpu::VertexAttribute; 6] =
             wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4, 3 => Float32x2, 4 => Float32x2, 10 => Float32x4];
         // Instance: model matrix columns, then a colour multiplier (PS2 scale, 1 = neutral).
@@ -2130,9 +2147,9 @@ impl Renderer {
             color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::SrcAlpha, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
             alpha: wgpu::BlendComponent::REPLACE,
         };
-        let make_depth = |label: &str, vs: &str, entry: &str, blend: Option<wgpu::BlendState>, depth_write: bool, cull: Option<wgpu::Face>, write_mask: wgpu::ColorWrites, compare: wgpu::CompareFunction| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let make_depth_in = |layout: &wgpu::PipelineLayout, label: &str, vs: &str, entry: &str, blend: Option<wgpu::BlendState>, depth_write: bool, cull: Option<wgpu::Face>, write_mask: wgpu::ColorWrites, compare: wgpu::CompareFunction| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(label),
-            layout: Some(&layout),
+            layout: Some(layout),
             vertex: wgpu::VertexState {
                 module: &shader,
                 entry_point: Some(vs),
@@ -2170,6 +2187,7 @@ impl Renderer {
             multiview_mask: None,
             cache: None,
         });
+        let make_depth = |label: &str, vs: &str, entry: &str, blend: Option<wgpu::BlendState>, depth_write: bool, cull: Option<wgpu::Face>, write_mask: wgpu::ColorWrites, compare: wgpu::CompareFunction| make_depth_in(&layout, label, vs, entry, blend, depth_write, cull, write_mask, compare);
         // GU-126 / GU-127: the AA1 edge draw reads its own corners (`GpuEdgeVertex`: the vertex, then the triangle's
         // next and previous corner positions at locations 14 / 15), non-indexed.
         const EDGE_ATTRS: [wgpu::VertexAttribute; 8] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4, 3 => Float32x2, 4 => Float32x2, 10 => Float32x4, 14 => Float32x3, 15 => Float32x3];
@@ -2284,6 +2302,7 @@ impl Renderer {
             // The racers' world icons (FUN_002FF480): Cs·As + Cd, no z write, unfogged; ZTST 2 or 1 (always).
             icon: make_depth("icon", "vs_unfogged", "fs_additive", Some(additive), false, None, wgpu::ColorWrites::ALL, wgpu::CompareFunction::LessEqual),
             icon_always: make_depth("icon-always", "vs_unfogged", "fs_additive", Some(additive), false, None, wgpu::ColorWrites::ALL, wgpu::CompareFunction::Always),
+            additive_wrap: make_depth_in(&wrap_layout, "additive-wrap", "vs_unfogged", "fs_additive_wrap", None, false, None, wgpu::ColorWrites::ALL, wgpu::CompareFunction::Always),
             blend_pass: make("blend-pass", "fs_blend_pass", Some(normal), true),
             prop_pass: make_with("prop-pass", "vs_prop", "fs_prop_pass", Some(normal), true),
             prop_default: make_with("prop-default", "vs_prop_default", "fs_base_color", Some(inverse), true),
@@ -2626,8 +2645,8 @@ impl Renderer {
             bind_group_layouts: &[Some(&grab_layout)],
             immediate_size: 0,
         });
-        let grab_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("grab"),
+        let [grab_pipeline, frame_copy_pipeline] = ["fs_grab", "fs_copy"].map(|entry| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(entry),
             layout: Some(&grab_pipeline_layout),
             vertex: wgpu::VertexState { module: &post_shader, entry_point: Some("vs_post"), compilation_options: Default::default(), buffers: &[] },
             primitive: Default::default(),
@@ -2635,13 +2654,13 @@ impl Renderer {
             multisample: Default::default(),
             fragment: Some(wgpu::FragmentState {
                 module: &post_shader,
-                entry_point: Some("fs_grab"),
+                entry_point: Some(entry),
                 compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState { format: color_format, blend: None, write_mask: wgpu::ColorWrites::ALL })],
             }),
             multiview_mask: None,
             cache: None,
-        });
+        }));
         let glow = GlowPipelines::new(device, color_format, samples);
         let sun = SunPipelines::new(device, color_format, samples);
         let sos = sos::SosPipelines::new(device, color_format, samples);
@@ -2655,7 +2674,7 @@ impl Renderer {
             trail_draw: None,
             sos_movers: None,
             pipelines, camera_buffer, camera_group, overlay_buffer, overlay_group, clear_buffer, clear_group, stealth_group, material_layout, sampler, ps2_mips: false, object_rigs: [[[0.0; 4]; 8]; OBJECT_RIGS], white, models: Vec::new(), color_format, samples,
-            render_scale: 1.0, fixed_size: None, gpu_timer: None, drawn: std::cell::Cell::new(0), fxaa: false, post_pipeline, post_layout, post_sampler, grab_pipeline, grab_layout, dynamic: Vec::new(), effects: Vec::new(), bolt_state: BoltState::default(), traffic: Vec::new(), debris: None, env,
+            render_scale: 1.0, fixed_size: None, gpu_timer: None, drawn: std::cell::Cell::new(0), fxaa: false, post_pipeline, post_layout, post_sampler, grab_pipeline, grab_layout, frame_copy_pipeline, frame_copy_layout, dynamic: Vec::new(), effects: Vec::new(), bolt_state: BoltState::default(), traffic: Vec::new(), debris: None, env,
             reflect,
         }
     }
@@ -3295,7 +3314,13 @@ impl Renderer {
                 wgpu::BindGroupEntry { binding: 3, resource: rect.as_entire_binding() },
             ],
         });
-        let cloak = CloakTargets { texture, resolve, grab_group, late_grab_group, rect };
+        let copy = color("frame copy", width, height);
+        let copy_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("frame copy"),
+            layout: &self.frame_copy_layout,
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&copy) }],
+        });
+        let cloak = CloakTargets { texture, resolve, grab_group, late_grab_group, rect, frame_copy: (copy, copy_group) };
         let glow = self.glow.targets(device, &scene.as_ref().expect("the scene target").0, &self.reflect.view, (width, height));
         let sun = self.sun.targets(device, &scene.as_ref().expect("the scene target").0, (width, height));
         let depth = create_depth(device, width, height, self.samples);
@@ -3596,7 +3621,13 @@ impl Renderer {
             Effect::Distort(id) => self.models.get(id.0).filter(|m| m.visible && !m.overlay && m.cloak.is_some_and(|d| d.site == DistortSite::Effect)),
             Effect::Layer(_) => None,
         };
-        let late_copy = self.effects.iter().any(|e| effect_model(e).is_some());
+        let wrap_layer = |e: &Effect| match *e {
+            Effect::Layer(id) => self.dynamic.get(id.0).filter(|l| l.kind == DynKind::AdditiveWrap && 0 < l.index_count && l.view.is_none_or(|v| v == view)),
+            Effect::Distort(_) => None,
+        };
+        // How often the effects copy the frame (a wrapping layer once a quad).
+        let copies: u32 = self.effects.iter().map(|e| wrap_layer(e).map_or(effect_model(e).is_some() as u32, |l| l.index_count / 6)).sum();
+        let late_copy = 0 < copies;
         let split = if cloaked { steps.iter().position(|s| s.0 == Draws::CarBody).map_or(steps.len(), |i| i + 1) } else { steps.len() };
         // Phase 4 starts with FUN_00562318 binding the target and ends with FUN_00561F18's sprites over the frame,
         // drawn where the additive slot's step was.
@@ -3634,10 +3665,12 @@ impl Renderer {
                         pass.set_pipeline(if fog { &p.sprite_additive } else { &p.icon });
                         pass.draw_indexed(0..layer.index_count, 0, 0..1);
                     }
-                    DynKind::AdditiveAlways | DynKind::AdditiveUnfogged => {
-                        pass.set_pipeline(if layer.kind == DynKind::AdditiveAlways { &p.icon_always } else { &p.icon });
+                    DynKind::AdditiveUnfogged => {
+                        pass.set_pipeline(&p.icon);
                         pass.draw_indexed(0..layer.index_count, 0, 0..1);
                     }
+                    // Reads the frame: the effect list draws it.
+                    DynKind::AdditiveWrap => {}
                     DynKind::WindowPane | DynKind::WindowShard => {
                         pass.set_pipeline(if layer.kind == DynKind::WindowPane { &p.window_pass } else { &p.shard_pass });
                         pass.draw_indexed(0..layer.index_count, 0, 0..1);
@@ -4214,63 +4247,71 @@ impl Renderer {
         draw_layers(&mut pass, 2);
         draw_steps(&mut pass, &post_steps, &mut drawn);
         // The effects after the pickups (`set_effects`): each effect model ends the pass, copies the frame so far into
-        // the 256 × 256 texture (FUN_002F4550 / FUN_0052AFB0: RGB only, its alpha the paint render's 0x80) and resumes.
-        let copies = self.effects.iter().filter(|e| effect_model(e).is_some()).count();
+        // the 256 × 256 texture (FUN_002F4550 / FUN_0052AFB0: RGB only, its alpha the paint render's 0x80) and resumes;
+        // each quad of an `AdditiveWrap` layer does the same with the whole frame.
         let mut copied = 0;
         let bolt_fog = self.bolt_state.fog(view, trail.is_some_and(|t| !t.samples.is_empty()), sun.is_some());
         for e in &self.effects {
-            match *e {
-                Effect::Layer(id) => {
-                    if let Some(layer) = self.dynamic.get(id.0).filter(|l| l.view.is_none_or(|v| v == view)) {
-                        draw_layer(&mut pass, layer, bolt_fog);
-                    }
+            let model = effect_model(e).and_then(|m| Some((m, m.cloak?)));
+            let wrap = wrap_layer(e);
+            if let (Effect::Layer(id), None) = (*e, wrap) {
+                if let Some(layer) = self.dynamic.get(id.0).filter(|l| l.view.is_none_or(|v| v == view)) {
+                    draw_layer(&mut pass, layer, bolt_fog);
                 }
-                Effect::Distort(_) => {
-                    let Some(model) = effect_model(e) else { continue };
-                    let Some(d) = model.cloak else { continue };
-                    drop(pass);
-                    {
-                        let mut grab = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                            label: Some("effect copy"),
-                            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                                view: &targets.cloak.texture,
-                                depth_slice: None,
-                                resolve_target: None,
-                                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
-                            })],
-                            depth_stencil_attachment: None,
-                            timestamp_writes: None,
-                            occlusion_query_set: None,
-                            multiview_mask: None,
-                        });
-                        grab.set_pipeline(&self.grab_pipeline);
-                        grab.set_bind_group(0, &targets.cloak.late_grab_group, &[]);
-                        grab.draw(0..3, 0..1);
-                    }
-                    copied += 1;
-                    pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                        label: Some("scene (after an effect's copy)"),
+            }
+            for quad in 0..wrap.map_or(model.is_some() as u32, |l| l.index_count / 6) {
+                drop(pass);
+                {
+                    let mut grab = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some("effect copy"),
                         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                            view: color,
+                            view: if wrap.is_some() { &targets.cloak.frame_copy.0 } else { &targets.cloak.texture },
                             depth_slice: None,
-                            resolve_target,
-                            ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: if copied < copies { wgpu::StoreOp::Store } else { last_store } },
+                            resolve_target: None,
+                            ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
                         })],
-                        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                            view: depth,
-                            depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }),
-                            stencil_ops: None,
-                        }),
+                        depth_stencil_attachment: None,
                         timestamp_writes: None,
                         occlusion_query_set: None,
                         multiview_mask: None,
                     });
-                    if let Some([x, y, w, h]) = viewport {
-                        pass.set_viewport(x, y, w, h, 0.0, 1.0);
-                        pass.set_scissor_rect(x as u32, y as u32, w as u32, h as u32);
-                    }
-                    pass.set_bind_group(0, &self.camera_group, &[]);
+                    grab.set_pipeline(if wrap.is_some() { &self.frame_copy_pipeline } else { &self.grab_pipeline });
+                    grab.set_bind_group(0, &targets.cloak.late_grab_group, &[]);
+                    grab.draw(0..3, 0..1);
+                }
+                copied += 1;
+                pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("scene (after an effect's copy)"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: color,
+                        depth_slice: None,
+                        resolve_target,
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: if copied < copies { wgpu::StoreOp::Store } else { last_store } },
+                    })],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: depth,
+                        depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }),
+                        stencil_ops: None,
+                    }),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                if let Some([x, y, w, h]) = viewport {
+                    pass.set_viewport(x, y, w, h, 0.0, 1.0);
+                    pass.set_scissor_rect(x as u32, y as u32, w as u32, h as u32);
+                }
+                pass.set_bind_group(0, &self.camera_group, &[]);
+                if let Some((model, d)) = model {
                     drawn += draw_distort(&mut pass, model, d);
+                } else if let Some(DynLayer { group, identity, vertices: Some(v), indices: Some(i), .. }) = wrap {
+                    pass.set_pipeline(&p.additive_wrap);
+                    pass.set_bind_group(1, group, &[]);
+                    pass.set_bind_group(2, &targets.cloak.frame_copy.1, &[]);
+                    pass.set_vertex_buffer(0, v.slice(..));
+                    pass.set_vertex_buffer(1, identity.slice(..));
+                    pass.set_index_buffer(i.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.draw_indexed(quad * 6..quad * 6 + 6, 0, 0..1);
                 }
             }
         }

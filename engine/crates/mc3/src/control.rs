@@ -38,7 +38,18 @@ pub enum Command {
     /// comparison with PCSX2 (GU-94).
     /// Opponent i placed (heading degrees); `park` keeps it braked there (no AI goal) until placed again without it.
     TpRacer(usize, [f32; 3], f32, bool),
+    /// `powerup k [hit | deflect]`: the player holds powerup type `k` (fired by IN_ZONE), or with `hit` its effect starts
+    /// on them, or with `deflect` their Shield turns one back from 5 m behind and 3 m to the right.
+    Powerup(u32, PowerupUse),
     Quit,
+}
+
+/// What the `powerup` command does with the type.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PowerupUse {
+    Hold,
+    Hit,
+    Deflect,
 }
 
 /// The PS2 pad word's bit for a button name (the input script's `pad:` names).
@@ -104,6 +115,15 @@ pub fn parse(line: &str) -> Result<Command, String> {
                 return Err("tp: want x,y,z,heading".into());
             }
             Command::Tp([v[0], v[1], v[2]], v[3])
+        }
+        "powerup" => {
+            let kind = args.first().and_then(|k| k.parse::<u32>().ok()).filter(|&k| k < 13).ok_or("powerup: want 0..12 [hit | deflect]")?;
+            Command::Powerup(kind, match args.get(1).copied() {
+                None => PowerupUse::Hold,
+                Some("hit") => PowerupUse::Hit,
+                Some("deflect") => PowerupUse::Deflect,
+                Some(a) => return Err(format!("powerup: unexpected {a}")),
+            })
         }
         "tp-racer" => {
             let (i, rest) = args.split_first().ok_or("tp-racer: want i x,y,z,heading [park]")?;
@@ -231,6 +251,9 @@ mod tests {
         assert_eq!(parse("tp -150, 7, 208, 90"), Ok(Command::Tp([-150.0, 7.0, 208.0], 90.0)));
         assert_eq!(parse("tp-racer 2 -150,7,208,90"), Ok(Command::TpRacer(2, [-150.0, 7.0, 208.0], 90.0, false)));
         assert_eq!(parse("tp-racer 0 -675.34,0.02,-253.87,104.7 park"), Ok(Command::TpRacer(0, [-675.34, 0.02, -253.87], 104.7, true)));
+        assert_eq!(parse("powerup 6"), Ok(Command::Powerup(6, PowerupUse::Hold)));
+        assert_eq!(parse("powerup 1 hit"), Ok(Command::Powerup(1, PowerupUse::Hit)));
+        assert!(parse("powerup 13").is_err());
         assert!(parse("tp-racer x 1,2,3,4").is_err());
         assert_eq!(parse("quit"), Ok(Command::Quit));
     }

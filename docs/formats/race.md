@@ -2473,3 +2473,14 @@ On reload the Career menu offered Continue Career and Garage. Verify
 both balances against the actual prize (FUN_004CE6F8, progress.md).
 Observed $500 and $700 awards on separate runs with $6,000 after purchase.
 Hookman, side quest and tournament choices remain separate checks.
+
+## Driving the game over PINE (2026-12-22)
+
+PINE has no controller command, but the game's pad reader can be made to take its buttons from memory. Per pad
+(0x6BB400 + 0x1C0 · pad: state +0x174, 4 = connected; button word +0x17C, previous +0x188) the reader builds the word from
+the libpad bytes at 0x238728..0x238744 and stores it at 0x238750. Writing `lw v0, 0x1BC(s0)` (0x8E0201BC) over the
+`andi` at 0x238744 (0x3042FFFF) makes it the word at +0x1BC (0x6BB5BC for pad 0, otherwise unused there). Bits: L2 1, R2 2, L1 4,
+R1 8, triangle 0x10, circle 0x20, cross 0x40, square 0x80, select 0x100, L3 0x200, R3 0x400, start 0x800, up 0x1000,
+right 0x2000, down 0x4000, left 0x8000. PCSX2 picks the code write up at once. Press edges come from the previous word, so a
+press lasts at least a frame (0.12 s used) with a gap after it. The analog sticks are not covered. A save state taken afterwards
+keeps the patch. Observed driving the pause menu, the arcade menus into a race, and L3 / cross in the race.

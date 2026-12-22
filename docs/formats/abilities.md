@@ -334,8 +334,8 @@ flag, detonate, paint and tag races.
     0x1AA1BC): +0 the texture `fx_disrupter_plasma` (FUN_00521ED0), +4 0, byte +8 0, byte +9 1 (FUN_001C70A8 draws
     FUN_001C70E0 when set, else FUN_001C7CE0, not traced), +0xC −0.011, +0x10 −3.237 (the distance along the camera
     z), +0x14 / +0x18 2.33 / 2.33 (the sphere's x / y scales), +0x1C / +0x20 1.653 / 1.26 (the quads' x / y scales),
-    +0x24 1.9, +0x28 0.425; three layers: colours +0x30.. (0.681, 0, 0, 1), (0.534, 0.342, 0, 1), (0.527, 0.237, 0,
-    1), U rates +0x60.. (0.08, 0.14, 0.4), V rates +0x6C.. (0.15, 0.2, 0.159) (DAT_0063C868..), offsets +0x78.. /
+    +0x24 1.9, +0x28 0.425; three layers: colours +0x30.. (0.681, 0, 0, 1), (0.534, 0.342, 0, 1), (0, 0.527, 0.237,
+    1) (the third corrected 2026-12-22 from the live object), U rates +0x60.. (0.08, 0.14, 0.4), V rates +0x6C.. (0.15, 0.2, 0.159) (DAT_0063C868..), offsets +0x78.. /
     +0x84.. 0, U-sine bytes +0x90.. (0, 1, 0), V-sine bytes +0x93.. (0, 0, 1). The draw FUN_001C70E0 (cull off
     ZTST ALWAYS FUN_0052EC98(1), fog off FUN_0052EE00(0), lighting off FUN_0052E8A0(0)): with the camera rows x / y / z and position from the scratch
     camera (0x70000030..0x7000005C), the centre c = position + z · (+0x10) (3.237 m ahead), f = (+0x24 − 1) · ((the
@@ -350,7 +350,8 @@ flag, detonate, paint and tag races.
     layer i the offsets u += U rate · dt · 0.25, v += V rate · dt · 0.25, each kept to its fraction; s = sin(2π u)
     when the U-sine byte is set, else u (t likewise); a strip of four vertices (−1, −1), (−1, 1), (1, −1), (1, 1)
     (z 0) with UV (s, t) + (0 / 1, 0 / 1) and the colour (rgb · 255 halved, alpha (a · 255 + 1) >> 1), FUN_0052F058(0)
-    around them. Then the view is copied into `__metalflake__` (DAT_00616220 through DAT_0061462C, FUN_0052AFB0 0, 0,
+    around them (GS register 0x46 COLCLAMP = 0, then 1: each layer's sum keeps its low byte, so bright pixels wrap round;
+    2026-12-22). Then the view is copied into `__metalflake__` (DAT_00616220 through DAT_0061462C, FUN_0052AFB0 0, 0,
     256, 256 from the frame W × H, blend 0xE) and, with one local player, the Shield's sphere DAT_00622FDC is drawn
     in front of the camera: rows x · (+0x14 · f), y · (+0x18 · f), z (unscaled) at c, turned about its y by
     DAT_00614614 (+= dt, kept in [0, 2π); FUN_0023F2D0 turns the x and z rows: x' = x cos a − z sin a, z' = x sin a +

@@ -172,7 +172,7 @@ pub fn fire(car: usize, held: &mut u32, h: &mut Holder, backward: bool, free: bo
 
 /// FUN_002DB2D0: the type's vt+0x14 (1 for every type), then the effect runs `ActiveTime` and `TargetHit` plays on
 /// voice 0.
-fn apply(car: usize, kind: u32, h: &mut Holder, tunes: &[PowerupTune], out: &mut Vec<Fx>) {
+pub fn apply(car: usize, kind: u32, h: &mut Holder, tunes: &[PowerupTune], out: &mut Vec<Fx>) {
     let Some(t) = tunes.get(kind as usize) else { return };
     out.push(Fx::Start { car, kind });
     h.active = Some(Active { kind, timer: t.active_time });
@@ -425,7 +425,7 @@ impl DisruptorOverlay {
     /// +0x24: the view-angle factor.
     pub const FOV_FACTOR: f32 = 1.9;
     /// +0x30..: the layers' colours.
-    pub const COLORS: [[f32; 4]; 3] = [[0.681, 0.0, 0.0, 1.0], [0.534, 0.342, 0.0, 1.0], [0.527, 0.237, 0.0, 1.0]];
+    pub const COLORS: [[f32; 4]; 3] = [[0.681, 0.0, 0.0, 1.0], [0.534, 0.342, 0.0, 1.0], [0.0, 0.527, 0.237, 1.0]];
     /// +0x60.. / +0x6C..: the layers' U / V rates (DAT_0063C868..).
     pub const RATES: [[f32; 2]; 3] = [[0.08, 0.15], [0.14, 0.2], [0.4, 0.159]];
     /// +0x90.. / +0x93..: whether a layer's U / V offset goes through sin(2π ·).

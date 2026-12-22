@@ -759,6 +759,22 @@ fn fs_additive(in: VertexOut) -> @location(0) vec4<f32> {
     return fogged(in, shade(in));
 }
 
+// GS ALPHA 0x48 (Cs * As >> 7) + Cd with COLCLAMP 0: the sum keeps its low byte, in whole bytes.
+fn wrap_add(d: vec3<f32>, s: vec4<f32>) -> vec3<f32> {
+    let sum = floor(d * 255.0 + 0.5) + floor(floor(s.rgb * 255.0 + 0.5) * floor(s.a * 128.0 + 0.5) / 128.0);
+    return (sum - 256.0 * floor(sum / 256.0)) / 255.0;
+}
+
+// The frame so far, for the draws the hardware blend cannot do.
+@group(2) @binding(0) var frame_copy: texture_2d<f32>;
+
+@fragment
+fn fs_additive_wrap(in: VertexOut) -> @location(0) vec4<f32> {
+    // The Disruptor's overlay (FUN_001C70E0 between FUN_0052F058(0) and (1), GS register 0x46; GU-162).
+    let s = shade(in);
+    return vec4<f32>(wrap_add(textureLoad(frame_copy, vec2<i32>(in.clip.xy), 0).rgb, s), s.a);
+}
+
 @fragment
 fn fs_dest_scaled(in: VertexOut) -> @location(0) vec4<f32> {
     // `ps2blend Cd 0 As Cd` (Cd * As + Cd, pipeline blend Dst, One): the source alpha as the colour.

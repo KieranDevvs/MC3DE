@@ -137,6 +137,27 @@ fn garage_car_modes() {
     assert_eq!(got, [(50.0, 0.25), (99.0, 1.0), (100.0, 0.25), (100.0, 1.0)]);
 }
 
+/// GU-162: the Disruptor's additive layers with COLCLAMP 0 keep the sum's low byte.
+#[test]
+fn unclamped_additive_wraps() {
+    let src = include_str!("../../mc3-render/src/scene.wgsl").replace("\r\n", "\n");
+    let start = src.find("fn wrap_add(").unwrap();
+    let code = src[start..start + src[start..].find("\n}\n").unwrap() + 3].to_string()
+        + r#"
+@group(0) @binding(0) var<storage,read_write> data: array<vec4f>;
+@compute @workgroup_size(1) fn main() {
+    // 200 + (100 * 0x80 >> 7) = 300 -> 44; 155 + 100 = 255 stays; 156 + 100 = 256 -> 0.
+    data[0] = vec4f(wrap_add(vec3f(200, 155, 156) / 255.0, vec4f(vec3f(100) / 255.0, 1)) * 255.0, 0);
+    // 10 + (101 * 0x40 >> 7) = 60.
+    data[1] = vec4f(wrap_add(vec3f(10) / 255.0, vec4f(vec3f(101) / 255.0, 0.5)) * 255.0, 0);
+}"#;
+    let Some(bytes) = compute_samples(code) else {
+        return;
+    };
+    let v: Vec<_> = bytes[..32].chunks_exact(4).map(|x| f32::from_le_bytes(x.try_into().unwrap()).round()).collect();
+    assert_eq!(v, [44.0, 255.0, 0.0, 0.0, 60.0, 60.0, 60.0, 0.0]);
+}
+
 /// GU-184: the GS's MODULATE, (T * C) >> 7 of whole bytes clamped at 255.
 #[test]
 fn modulate_drops_the_fractions_as_the_gs() {

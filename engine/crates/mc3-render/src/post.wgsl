@@ -103,6 +103,12 @@ fn fs_post(in: VOut) -> @location(0) vec4<f32> {
 // fractions of the target) stretched over the 256 × 256 render texture.
 @group(0) @binding(3) var<uniform> grab_rect: vec4<f32>;
 
+// The whole frame, texel for texel (`DynKind::AdditiveWrap`).
+@fragment
+fn fs_copy(in: VOut) -> @location(0) vec4<f32> {
+    return textureLoad(src, vec2<i32>(in.pos.xy), 0);
+}
+
 @fragment
 fn fs_grab(in: VOut) -> @location(0) vec4<f32> {
     return textureSampleLevel(src, samp, grab_rect.xy + in.uv * grab_rect.zw, 0.0);

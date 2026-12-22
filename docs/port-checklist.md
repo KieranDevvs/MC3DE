@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 424 / 438 items checked (97%)**
+**Progress: 425 / 438 items checked (97%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1302,7 +1302,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       occur in subtitles, whose text is widened bytes. The 512 × 448 frame fills the 4:3 picture, as everything 2D does.
       Found on the way and ported: Tokyo's own tutorial movies (FUN_001A99C0, `movie::tokyo_tutorial`). Not compared
       with a running game (pad input); the comparison stays listed in pcsx2-parity.md.
-- [ ] GU-162 The Shield's bubble (G-10, `powerups::ShieldFx`, `mc3_render::Distort`; opened 2026-12-14; abilities.md
+- [x] GU-162 The Shield's bubble (G-10, `powerups::ShieldFx`, `mc3_render::Distort`; opened 2026-12-14; abilities.md
       "Shield's draw", "The Disruptor's overlay"). Resolved 2026-12-21 from the exe (static; unit tests
       `effect_list_order`, `shield_glow_and_bubble`): (1) the Disruptor's sphere takes its own copy after its quads:
       FUN_001C70E0 binds `__metalflake__` (vt+0x70, 0x1C7880), RGB only (FUN_0052EF40(1, 0)), preset 0xE, ZMSK 1, and
@@ -1343,10 +1343,18 @@ values below are interim placeholders that keep the engine runnable; each must b
       the frame's last impact and +0x34 is zeroed after it (the port zeroed it per physics step, losing hits); +0x38 is the
       pair's first contact on the car's own side (0x2D2E18); AI cars' contacts fill both as the player's; Ice's view and
       occlusion tests are ported; the model draw's second argument is the shader parameter array, which `distort`
-      (FUN_003C3A60 → FUN_002B2118) never reads; DAT_00619958 +9 is the game's pause flag (race.md). Live check pending
-      (PCSX2, needs pad input): the bubble's size, place, colour and pulse on a Shield; the Disruptor's sphere; a
-      deflection's bolt and sparks (and whether the hit bolts really sit at the world's origin); a shot's bolts seeking
-      and locked; Ice's cube.
+      (FUN_003C3A60 → FUN_002B2118) never reads; DAT_00619958 +9 is the game's pause flag (race.md). Closed
+      2026-12-22 by a live check on PCSX2 (software renderer, San Diego capture the flag "Beach Map", midnight, 1 player;
+      the pad word forced over PINE, race.md "Driving the game over PINE"; types written to holder +0x3C and fired
+      with L3) against the port's own run of the race: the bubble (size, place, distortion decaying after the start),
+      Ice's cube, seeking and locked bolts with the target's sparks, and a ring record written by hand (a deflection's bolt
+      by the bubble; a plain hit's ring draws nothing near the car, as the world's-origin reading has it) look the same,
+      by eye; the bolts are random per frame. Three faults found and fixed: (a) the Disruptor's third colour is (0,
+      0.527, 0.237) (read at object +0x50), not (0.527, 0.237, 0); (b) FUN_0052F058 sets GS COLCLAMP (register 0x46),
+      0 around the Disruptor's quads and nowhere else, so their sums wrap past 255 (`DynKind::AdditiveWrap`, unit test
+      `unclamped_additive_wraps`); (c) the HUD's powerup element (hudPowerup, manager +0x60) was not ported (hud.md; unit
+      test `powerup_icons_fade_and_slide`). In widescreen the overlay leaves bars at the sides on the PS2 too (checked
+      with DAT_0061C318 = 14/9). The sparks of a deflection were not seen: they are placed at the world's origin.
 - [x] GU-161 The Disruptor's overlay (G-10, `powerups::DisruptorOverlay`; opened 2026-12-14, resolved 2026-12-20 from
       the exe; abilities.md "The Disruptor's overlay"). The quads write no depth: the pickup draw just before them
       (FUN_00551970, and each item's FUN_00553D70) leaves FUN_0052EE80(0), and nothing between turns it on again. The
