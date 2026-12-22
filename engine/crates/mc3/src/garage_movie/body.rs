@@ -286,6 +286,13 @@ pub(super) fn turbo_row(p: &flash::Player) -> Option<u8> {
     u8::try_from(n("selected3") - 1).ok()
 }
 
+/// The level highlighted in the mechanic's Brakes menu, which has no list of parts.
+pub(super) fn brake_row(p: &flash::Player) -> Option<u8> {
+    let n = |k: &str| p.get_global(k).int();
+    (n("choice1") == 5).then_some(())?;
+    u8::try_from(n("selected2") - 1).ok()
+}
+
 fn entry(p: &flash::Player, key: &str, i: usize) -> Value {
     if let Value::Object(o) = p.get_global(key) {
         p.get(o, &i.to_string())
@@ -683,6 +690,58 @@ impl App {
             }
         }
         self.show_body(self.args.body);
+    }
+
+    /// The car's parts with the brakes a level shows (FUN_00330A70, FUN_00331EC8); None on a bike.
+    fn brakes_at(&self, level: u8) -> Option<Body> {
+        if self.game.car.as_ref()?.wheel_count() != 4 {
+            return None;
+        }
+        let mut body = self.args.body;
+        let mut fitment = fitment_of(&body, &crate::player_carcfg(&self.args)?);
+        fitment.models[3] = crate::garage::brake_model(level);
+        body.fitment = Some(fitment);
+        Some(body)
+    }
+
+    /// The Brakes menu puts the highlighted level's discs on the shown car. True: the car is being reloaded.
+    pub(super) fn preview_brakes(&mut self, s: &mut Screen, level: u8) -> bool {
+        let Some(fit) = self.brakes_at(level).and_then(|b| b.fitment) else { return false };
+        self.show_brakes(s, fit)
+    }
+
+    /// Leaving the Brakes menu, and Auto Upgrade: the car keeps the discs of its brake level.
+    pub(super) fn keep_brakes(&mut self, s: &mut Screen) -> bool {
+        let cfg = crate::player_carcfg(&self.args);
+        let level = crate::installed_parts(self.args.performance, cfg.as_ref())[11];
+        let Some(body) = self.brakes_at(level) else { return false };
+        let Some(fit) = body.fitment else { return false };
+        let shown = self.shown_brakes(s);
+        if fitment_of(&self.args.body, &cfg.unwrap_or_default()).models[3] != fit.models[3] {
+            self.args.body = body;
+            if let Some(slot) = self.game.save.as_mut().filter(|_| self.career.is_some()).and_then(|v| current_slot_mut(v, &self.args)) {
+                slot.body.fitment = body.fitment;
+                self.game.save_changed = true;
+            }
+        }
+        shown != Some(fit.models[3]) && self.show_brakes(s, fit)
+    }
+
+    fn shown_brakes(&self, s: &Screen) -> Option<u8> {
+        s.brakes.or_else(|| Some(fitment_of(&self.args.body, &crate::player_carcfg(&self.args)?).models[3]))
+    }
+
+    fn show_brakes(&mut self, s: &mut Screen, fit: crate::garage::Fitment) -> bool {
+        if self.shown_brakes(s) == Some(fit.models[3]) {
+            return false;
+        }
+        s.brakes = Some(fit.models[3]);
+        s.preview_loading = true;
+        s.wait_release = true;
+        let mut args = self.args.clone();
+        args.wheel_preview = Some(fit);
+        self.begin_loading(args, false);
+        true
     }
 
     pub(super) fn buy_body(&mut self, s: &mut Screen) -> Option<()> {

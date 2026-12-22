@@ -786,12 +786,13 @@ pub fn rating(mods: &crate::carsim::upgrade::Mods, state: &[u8; 15]) -> i8 {
     ((p[0] * 6 + c[9] + t[0] + state[12] as i32 * 33 + state[8] as i32 * 50 + b[0]) / 11) as i8
 }
 
-/// The brake model a brake level shows (FUN_0032E710 / FUN_00330A70 for cars, model +0x3814 ≠ 2): slot 9.
-pub fn brake_model(level: u8) -> &'static str {
+/// The `BrakeMdlIdx` a brake level shows (FUN_0032E710 / FUN_00330A70 / FUN_00331EC8 for cars, model +0x3814 ≠ 2: slot
+/// 9 by name): `brake_drilled`, `brake_slotdrill`, else `brake_plain`, by their places in `customwheels.txt`.
+pub fn brake_model(level: u8) -> u8 {
     match level {
-        1 => "brake_drilled",
-        2 => "brake_slotdrill",
-        _ => "brake_plain",
+        1 => 2,
+        2 => 3,
+        _ => 0,
     }
 }
 

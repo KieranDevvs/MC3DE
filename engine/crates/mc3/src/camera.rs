@@ -165,7 +165,7 @@ pub struct PovTune {
     pub pitch_factor: f32,    // PitchFactor +0x1B0
     pub pitch_rate: f32,      // PitchRate +0x1B4 (rad/s; ≤ 0 snaps)
     pub offset: Vec3,         // Offset +0x164 (car space)
-    pub reverse_offset: Vec3, // ReverseOffset +0x170 (look-back, +0x144 == −1; LOOKBACK not ported)
+    pub reverse_offset: Vec3, // ReverseOffset +0x170 (look-back, +0x144 == −1)
     pub pitch: f32,           // Pitch +0x190 (initial)
     pub collide_radius: f32,  // CollideRadius +0x198
 }
@@ -221,6 +221,8 @@ pub struct CameraInput {
     /// VertOffset) and +0x1B4 (added to the goal pitch), written by the player update each frame; None keeps the
     /// tune's VertOffset and no added pitch (a camera on a car no local player drives).
     pub hill: Option<(f32, f32)>,
+    /// The fluid surface's height while the car is in it (car +0x0C → +0x10).
+    pub fluid: Option<f32>,
 }
 
 /// FUN_005A2370: move `cur` toward `target` by |error|·rate (quadratic inside `min`), with AppApp smoothing of
@@ -260,8 +262,7 @@ fn unwrap_near(reference: f32, a: f32) -> f32 {
 }
 
 /// The game's chase camera (camTrackCS over the base tracker FUN_00591C30), for free driving. ReverseOn and
-/// MinMaxOn are 0 in every shipped tune, so those stages never run. The jolt is inert in play (its timer is never started, camera.md). Not ported:
-/// fluid and zone/powerup modifiers (GU-07).
+/// MinMaxOn are 0 in every shipped tune, so those stages never run. The jolt is inert in play (its timer is never started, camera.md).
 #[derive(Clone)]
 pub struct ChaseCamera {
     pub tune: ChaseTune,
@@ -579,7 +580,7 @@ impl ChaseCamera {
     /// - pitch target: with the arcade hold flag, s = asin(mean contacted-wheel slope +0xDC) clamped to ±30°, the
     ///   car pitch p = asin(car z.y) and target = p + (s − p)·PitchFactor; otherwise 0. +0x190 approaches it at
     ///   PitchRate rad/s (stopping at the target, or set directly when PitchRate ≤ 0);
-    /// - FOV +0x88 = SSFov (+ the slipstream turbo term car +0x184 → +0x14, not ported, + the nitro's car +0x180 →
+    /// - FOV +0x88 = SSFov (+ the slipstream turbo term car +0x184 → +0x14, + the nitro's car +0x180 →
     ///   +0x18) + +0x154 (the special ability's FOV offset, `fov_offset`);
     /// - goal = car matrix with the position at car · Offset (Offset.z kept between the first and last wheel mount
     ///   z, FUN_0051AF28), its rows turned (FUN_0023F088, right-handed, rotation part only) by the pitch about the
@@ -788,8 +789,12 @@ impl ChaseCamera {
         let m = car.pose;
         let up = Vec3::Y;
         let side = if self.turned { -1.0 } else { 1.0 };
-        let look = m.transform_point3(Vec3::new(t.track_to.x * side, car.model_offset_y, t.track_to.z * side))
+        let mut look = m.transform_point3(Vec3::new(t.track_to.x * side, car.model_offset_y, t.track_to.z * side))
             + up * (t.track_to.y - car.model_offset_y + car.hill.map_or(t.vert_offset, |h| h.0));
+        // In fluid the look-at stays CollideHeight above the surface once it is below it.
+        if let Some(level) = car.fluid.filter(|l| look.y < *l) {
+            look.y = level + t.collide_height;
+        }
         // After more than 0.5 s airborne at over 10 m/s the camera lines up with the velocity instead.
         let f = if 0.5 < car.airtime && 10.0 < car.speed {
             (-car.velocity).normalize_or_zero()
@@ -1069,6 +1074,19 @@ mod tests {
         cam.turned = true;
         cam.update(&back, 1.0 / 60.0);
         assert_eq!(cam.rate_xz, tune.max_app_xz);
+    }
+
+    #[test]
+    fn a_sunk_car_keeps_the_look_at_above_the_surface() {
+        let t = ChaseTune::default();
+        let look = |fluid| {
+            let mut cam = ChaseCamera::new(t.clone(), 0.0);
+            cam.update(&CameraInput { pose: Mat4::IDENTITY, aero_scale: 1.0, model_offset_y: 0.605, fluid, ..Default::default() }, 1.0 / 60.0);
+            cam.target.y
+        };
+        let dry = look(None);
+        assert_eq!(look(Some(dry - 0.5)), dry);
+        assert!((look(Some(dry + 2.0)) - (dry + 2.0 + t.collide_height)).abs() < 1e-4);
     }
 
     #[test]

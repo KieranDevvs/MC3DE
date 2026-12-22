@@ -132,8 +132,8 @@ impl Slipstream {
         !blocked && free && self.available && 1.0 <= self.charge && !self.firing
     }
 
-    /// FUN_002E12F0: firing, charge 1 (+0x10 = 0, owner +0x0C → +0x44 = 1, the camera shake, stats `gSST` / `nSST` and
-    /// the rumble are not ported).
+    /// FUN_002E12F0: firing, charge 1. Its +0x10 = 0, owner +0x0C → +0x44 = 1, camera shake, rumble and the stats
+    /// `gSST` / `nSST` are the caller's (`vehicle::Car`).
     pub fn fire(&mut self) {
         self.firing = true;
         self.charge = 1.0;

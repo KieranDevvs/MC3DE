@@ -72,7 +72,7 @@ impl RaceClock {
     }
 
     /// FUN_003F4D10 with every local player finished: state 6 (the finish wait; its update counts timer / clock and
-    /// moves on to the results after 3.1 s, FUN_003ECB40, not ported).
+    /// moves on to the results after 3.1 s, FUN_003ECB40, `RaceClock::update`).
     pub fn finish(&mut self) {
         self.state = 6;
         self.timer = 0.0;
@@ -310,6 +310,14 @@ pub fn rank_by_score(scores: &[i32]) -> Vec<i32> {
     place
 }
 
+/// FUN_003F3DC8: a passed checkpoint that does not complete a lap plays HUD_WAYPOINT, but not in race types 21 and 22
+/// (race +0x12D0).
+pub fn checkpoint_sounds(events: &[Event], race_type: usize) -> bool {
+    !matches!(race_type, 21 | 22)
+        && events.iter().any(|e| matches!(e, Event::Checkpoint(_)))
+        && !events.iter().any(|e| matches!(e, Event::Lap(_) | Event::Finished(_)))
+}
+
 /// FUN_004B9F28: the team / score race types, which rank by score.
 pub fn ranks_by_score(race_type: usize) -> bool {
     matches!(race_type, 10..=15 | 18 | 20)
@@ -382,6 +390,9 @@ pub struct RaceProgress {
     remaining_for: Option<Option<usize>>,
     /// Racer +0x5D when the race class sets it itself (frenzy's FUN_003F83C8); None for the base rule.
     pub won: Option<bool>,
+    /// A career autocross's target (FUN_003F24C0, set each frame by `autocross::Autocross::career_target`): a lap that
+    /// leaves the best lap at or below it, or showing the same time, is the last.
+    pub last_lap_at: Option<f32>,
 }
 
 impl RaceProgress {
@@ -429,6 +440,7 @@ impl RaceProgress {
             remaining: -1.0,
             remaining_for: None,
             won: None,
+            last_lap_at: None,
         }
     }
 
@@ -512,7 +524,7 @@ impl RaceProgress {
     /// FUN_003DE380, after the race update each frame while the race state is 4 or 5 and the race is timed (race
     /// +0x690, FUN_003F3100: local or global): time left −= dt; at 0 an unfinished racer times out (race vtable
     /// +0x12C FUN_003DE548: +2 = 1, not winning, time 0, finished through vtable +0x6C), a finished one keeps 0. The
-    /// event 0xD at every 5 s boundary (the countdown voice) is not modelled.
+    /// event 0xD at every 5 s boundary (the countdown voice) does nothing: FUN_001A4C18 has no case for it.
     /// FUN_003F5870 (race vtable slot, per racer): the distance left to the finish. Recomputed when the next
     /// checkpoint changed or the value is negative: ordered races sum the checkpoint legs from the next one to the
     /// last (FUN_003F5AA8, x / z); unordered races FUN_003F5B58 (`unordered_tour`); others 0; plus
@@ -690,6 +702,11 @@ impl RaceProgress {
         }
         let lap = time - r.lap_start;
         r.last_lap = lap;
+        let best = if r.best_lap < 0.0 { lap } else { lap.min(r.best_lap) };
+        if self.last_lap_at.is_some_and(|t| best <= t || crate::autocross::same_shown(best, t)) {
+            self.laps -= r.laps_left - 1;
+            r.laps_left = 1;
+        }
         r.laps_left -= 1;
         r.lap_start = time;
         if lap < r.best_lap || r.best_lap < 0.0 {
@@ -812,6 +829,16 @@ pub fn opponent_name(strings: &crate::strings::Strings, seed: i32, tokyo: bool, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_checkpoint_sounds_unless_it_ends_a_lap() {
+        let passed = [Event::Checkpoint(3)];
+        assert!(checkpoint_sounds(&passed, 4));
+        assert!(!checkpoint_sounds(&passed, 21) && !checkpoint_sounds(&passed, 22));
+        assert!(!checkpoint_sounds(&[Event::Checkpoint(0), Event::Lap(60.0)], 4));
+        assert!(!checkpoint_sounds(&[Event::Checkpoint(0), Event::Finished(60.0)], 4));
+        assert!(!checkpoint_sounds(&[Event::TimeOut], 4));
+    }
 
     #[test]
     fn name_hash_matches_the_game() {
@@ -1049,6 +1076,23 @@ mod tests {
         assert_eq!(p.update(5.0, b), vec![Event::Checkpoint(1), Event::Finished(5.0)]);
         assert_eq!(p.racer.best_lap, 2.0);
         assert_eq!(p.racer.last_lap, 3.0);
+    }
+
+    #[test]
+    fn a_career_autocross_lap_under_the_target_is_the_last() {
+        let (a, b) = (Vec3::new(100.0, 0.0, 0.0), Vec3::new(0.0, 0.0, 100.0));
+        let run = |target| {
+            let mut p = RaceProgress::new(&race("cp_ordered", 3, &[[100.0, 0.0, 0.0], [0.0, 0.0, 100.0]]));
+            p.last_lap_at = target;
+            p.update(0.0, a);
+            p.update(1.0, a);
+            (p.update(2.0, b).pop(), p.racer.laps_left)
+        };
+        assert_eq!(run(None), (Some(Event::Lap(2.0)), 2));
+        assert_eq!(run(Some(1.5)), (Some(Event::Lap(2.0)), 2));
+        assert_eq!(run(Some(2.5)), (Some(Event::Finished(2.0)), 0));
+        // The same shown time will do.
+        assert_eq!(run(Some(1.999)).1, if crate::autocross::same_shown(2.0, 1.999) { 0 } else { 2 });
     }
 
     #[test]

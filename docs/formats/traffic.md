@@ -32,7 +32,7 @@ FUN_00230D20):
    positive), giving per-area probabilities.
 
 Read by `mc3_assets::traffic::Density` (all 12 city files). Every density vehicle has a `.vehicle` tune except
-Tokyo's `va_bus_t` (pool 3). The game does not read the tunes at run time: the manager is packed (below), and
+Tokyo's `va_bus_t` (pool 3). The game reads a tune at run time only for a race's own vehicles; the manager is packed (below), and
 Tokyo's packed `va_bus_t` pool (array index 11) holds its tune fields, e.g. `SpeedCoeff` 1.0 at pool +0x8C (+0x8C
 matches the tune files elsewhere: `va_odessey_sh` 0.9). The pool array is root +0x30 with a u16 count at +0x34,
 indexed by density row (null for pool size 0); the pool's name pointer is at +0x30.
@@ -691,11 +691,22 @@ traced further).
   FUN_0044EA90) is "a tier voice has a sound", which the port reads back from the audio (so with the audio off a
   slot lets its impact go the frame after it played). Its voices were fixed up by FUN_0044AFC0 into the default group
   DAT_0061932C, the `Default` group FUN_002064F8 makes (category 0, SFX; not one of the mix-event groups), so they play
-  at `Default.Volume` × the SFX option with the tier's near / far and the default rolloff 2. Not ported: the
-  manager's +0x18 voice: its list +0x1C
-  is filled by FUN_00216A40 (from 0x223978, a car's set-up) with a car that is not parked, whose pool +0x680 is set
-  and whose pool name (+8) is neither `va_flat` nor `va_life` (0x6406F4 / 0x6406FC); +0x680 is 0 in every packed
-  pool, so only pools built at run time (the race ambients' vehicles, GU-72) could join it.
+  at `Default.Volume` × the SFX option with the tier's near / far and the default rolloff 2.
+- **Emergency vehicles' siren** (the manager's +0x18 voice; traced, checked and ported 2026-12-22, `traffic_sound::Siren`).
+  FUN_00209A80's siren (audio.md "Siren": `Sirens_Helicopt:SIREN`, the bank loaded with every city, FUN_001BDB10), in the
+  `Traffic` group. Its data (+0x14) is packed the same in the four cities: volume 1, `ReverbClosest` 0.2, `ReverbFurthest`
+  0.8, distances 30 / 125; flags 0x108, rolloff 2.
+  - A car's set-up FUN_00223810 puts it on the list +0x1C (count +0x9C, FUN_00216A40) when its pool has police lights
+    (+0x680, the `glow_coplight` tags; 0 in every packed pool, so only a race's own vehicles), it is not `Parked`, and the
+    pool's name contains neither `va_flat` nor `va_life` (0x6406F4 / 0x6406FC). Cars never leave the list until FUN_00216CD0.
+  - FUN_00216DB8: while the voice's gain (+0x60) is below 0.005, +0x10 becomes the listed car nearest the first view, the
+    held one kept unless another is nearer; the voice is switched on and follows that car.
+  - 137 shipped races place such a car. Read from PCSX2 memory in three races (5 listed cars, 2 parked ones not listed; the
+    nearest held; the voice on with these values); the sound itself was not compared by ear.
+- **Voices of a race's own vehicles** (ported 2026-12-22): a pool built at run time reads its `.vehicle` file (FUN_0021F988 →
+  FUN_0055F3D8) and makes its audImpact (+0x6B0), so these cars have drive, horn, skid and impact voices like the packed ones
+  (in PCSX2's memory `va_cop_s` holds `A_VEH_MUSCLE`). `VehicleTune::pool_sounds`; a test compares the files with every packed
+  pool of the four cities.
 
 ## Physical traffic cars (traced 2026-12-07; V-07)
 

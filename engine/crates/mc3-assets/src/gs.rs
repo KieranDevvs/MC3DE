@@ -145,8 +145,8 @@ impl RenderState {
     }
 
     /// The engine pass that draws texels as this state does, when it has one (None: the model keeps its pass).
-    /// The frame alpha write (colorwrite's a bit) is the renderer's (`Batch::rgb_only`); AFAIL FB_ONLY's alpha write
-    /// is not modelled (GU-128).
+    /// The frame alpha write (colorwrite's a bit) is the renderer's (`Batch::rgb_only`), as is AFAIL FB_ONLY's
+    /// (`Batch::frame_alpha`, GU-128).
     pub fn pass(&self) -> Option<Pass> {
         // A test that only drops As = 0 texels: GREATER / NOTEQUAL against AREF 0.
         let drops_zero = matches!(self.atst, GREATER | NOTEQUAL) && self.gs_aref() == 0;

@@ -44,7 +44,7 @@
 - `CarAiInfo` in a race's opponent (FUN_003D7910, FUN_00402700) replaces the AI tune's fields where its value is ≥ 0:
   TurnConst, HandbrakeEarlyTime, HandbrakeSteerMultiplier, MaxBrakeDeceleration, SteerScalar, CarFrictionHandling,
   FrictionMultiplier, SlidingFrictionFactor. 73 opponents in 11 Detroit races have it. Ported: `AiTune::apply_info`.
-- The opponents' lap handler FUN_003F3878 counts it (race +0x12C4) and calls race vt+0x70 (base FUN_005C7230 empty; the class slot FUN_003F5568 queries the route FUN_004089D0 without using it, shows the players the "finished" message FUN_003F4C20 and may end the race through vt+0x100).
+- The opponents' lap handler FUN_003F3878 counts it (race +0x12C4) and calls race vt+0x70 (base FUN_005C7230 empty; the class slot FUN_003F5568 queries the route FUN_004089D0 without using it, shows the players the "finished" message FUN_003F4C20 (race.md "Finished message") and may end the race through vt+0x100). Each lap also tops the racer's nitro up (FUN_002DA470; ported).
 - The cursor +0xC cycles over the racers.
 
 ## Racer update FUN_00403450
@@ -99,7 +99,7 @@ Racer fields:
    | +0x11B | not traced |
    | +0x11C | launch |
    | +0x11E | stop |
-   | +0x11F, +0x120 | not traced |
+   | +0x11F, +0x120 | this rider wheelies / tucks when riding straight (path +0x15F / +0x15E, FUN_003FDA50 from +0x160; ported 2026-12-22) |
    | +0x124, +0x128 | values for the forced modes |
    | +0x11D | the pre-race wiggle (path +0x15D by FUN_004032A8, −1 from the reset 0x416E58; FUN_00417218) |
 
@@ -399,7 +399,8 @@ min(45, edge +4 · 0.1) mph. Then the nearest car of the path's neighbour list (
 inside the lane (|cross| < its half extents mixed by heading + the car's +0x90 + 1) makes the goal the point behind it
 (its length + the car's +0x94 + 5 m), projected onto the lane, at its speed (0 when it faces the other way).
 
-Every piece of the pursuit is now traced except where the session's cop flag is set; not ported yet (GU-63).
+Ported (GU-63, `cop.rs`). The watch leaves out a local player in Stealth but not an AI racer (FUN_00412538's two loops;
+`Candidate::watched`).
 
 Pursuit helpers (the cops are listed at 0x7141E8, count DAT_00618B50; DAT_00618B54 = 3 cops per target; the wanted
 table 0x6D4F50, count DAT_00618B58):
@@ -854,7 +855,7 @@ the type and +0xC `Shootable`):
 - Actions 7 / 8 set +0x133 = 1 / −1. In the same racer update FUN_004032A8 hands it to the driver (+0x11B through
   FUN_003FB948, which clears +0x133 and the timer); the driver FUN_00417300 sets flag 0x10 (and 0x20 when negative)
   and calls FUN_002DB6A0(holder, (flags >> 5) & 1): action 7 fires forward, 8 backwards.
-- Not ported: the team test (the port has no race teams; every car counts). The port runs the use after all the
+- The team test is ported (2026-12-22: `powerups.rs`). The port runs the use after all the
   racers' steps of a physics step, so the draws interleave with the other racers' differently.
 
 **Recovery** (the mode object, racer +0x74; ported 2026-12-07, `recovery.rs`):
@@ -1166,7 +1167,7 @@ contacts flagged as forces scaled by the frame step) and s = |impulse · the rac
 s > 3000 or the slide is already above 0.05; for cars the player's position must lie more than 1 m ahead along the
 racer's z row (x / z), and s must exceed DAT_00618C10 = 1300. The slide then rises toward 1 at (clamp((speed −
 40.2336) / 40.2336, 0, 1) + 1) · DAT_00618C04 = 10 per second (× 5 for bikes, whose rider is thrown above 0.5 by
-FUN_002DD890(·, 8), not ported). Ported: `Driver::collide`, called after each physics step from the contact
+FUN_002DD890(·, 8), ported 2026-12-22). Ported: `Driver::collide`, called after each physics step from the contact
 impulse with the player's chassis (`OpponentCar::slide_contact`).
 
 **FUN_00417C10** uses these inputs:

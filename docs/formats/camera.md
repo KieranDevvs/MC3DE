@@ -176,7 +176,8 @@ same way. Ported (`GROUP_CAMERA`, `World::camera_sphere` / `camera_sweep`, `Came
 jolt, collision and hill-camera fields but leaves the approach rates and states, the hill pitch +0x208 and the goal yaw.
 Ported: `CameraState`, kept per player and slot.
 
-Not ported (GU-07): the reverse turn-round, MinMax, the airborne velocity direction, fluid and zone/powerup FOV modifiers. +0x154 (FOV offset) = 0 and +0x158 (distance scale) = 1 are set by the
+The reverse turn-round, the airborne velocity direction, the fluid's look-at height (2026-12-22) and the zone / powerup FOV
+terms are ported too; MinMax is 0 in every tune. +0x154 (FOV offset) = 0 and +0x158 (distance scale) = 1 are set by the
 base reset at 0x591048. The player's camera update writes them each frame (0x51656C, traced 2026-12-06): with camera
 index 0 (the POV) current, slot 0's +0x154 / +0x158 = the special ability's (player +0xEC) +0x20 / +0x24 (the POV
 update FUN_0051AFD8 adds +0x154 to its FOV and never reads +0x158; ported for the POV); otherwise, when player +0x52

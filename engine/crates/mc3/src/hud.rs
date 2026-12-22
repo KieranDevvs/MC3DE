@@ -1673,14 +1673,17 @@ const SPLASH_IMAGES: [(&str, &str); 4] = [("msg_1", "splash_start_1"), ("msg_2",
 /// The race editor's messages. 23 (+0x68) is `splash_winrace` (50 characters, no sound): the editor's `Race Created` / `RaceLoaded`.
 /// The text splashes ported (FUN_00295830 builds them with FUN_002977C8, the dynamic text class, font `smallspace`,
 /// channel 0, the standard animation): 9 and 10 (manager +0x30 / +0x34) take `splash_player_winlose`.
+/// 11 (+0x38) is `splash_player_finished` (channel 1, sound entry 25 HUD_PLAYER_FINISHED), a racer's finish
+/// (FUN_003F4C20; 12 and 13 are the same splash again and are only looked at, never queued).
 /// 24 (+0x6C) is `splash_music`, the song title (channel 2, 100 characters, no sound). 21 (+0x60) is `splash_pickup`
 /// (channel 0, 50 characters, no sound of its own), the powerup notice FUN_002DBE58.
 /// 29 (+0x80) is `splash_collectable` (channel 0, 30 characters, no sound), the R* logo message (FUN_00397EC8).
 /// 14 (+0x44) is `splash_hookman` (channel 0, 60 characters, no sound) and 16 / 17 (+0x4C / +0x50)
 /// `splash_hookman_timer` (channels 1 / 0, 40 characters, no sound): the cruise's hookman texts (FUN_003E7610).
-const SPLASH_TEXTS: [(usize, &str); 11] = [
+const SPLASH_TEXTS: [(usize, &str); 12] = [
     (9, "splash_player_winlose"),
     (10, "splash_player_winlose"),
+    (11, "splash_player_finished"),
     (14, "splash_hookman"),
     (15, "splash_hookman_wide"),
     (16, "splash_hookman_timer"),
@@ -3111,7 +3114,7 @@ impl Hud {
         if let Some(r) = &self.damage_ring {
             r.draw(sx, sy, car.damage, car.clock, out);
         }
-        // +0x24 (not ported), the slipstream bar +0x40, then the nitro bar +0x44.
+        // +0x24 (the rear-view mirror, drawn with the 3D views), the slipstream bar +0x40, then the nitro bar +0x44.
         if let Some(t) = &self.turbo_bar {
             t.draw(sx, sy, &car.turbo, car.hud_color, car.clock, out);
         }
@@ -3217,8 +3220,8 @@ pub const ARROW_FAR: f32 = 10.0;
 /// 4..9, 16, 18 through FUN_003F84F0, and 7) give the racer's next checkpoint (+0x30 modulo the count), or the last
 /// one when the racer is finished (+0) or has none; no point with no checkpoints. Type 22 draws no arrow
 /// (FUN_0029C2D0 tests race +0x10 ≠ 0x16); the roam / follow class (0, 2, 3) and autocross (21) return none. Tag's
-/// FUN_003CFFF0 is `tag::Tag::point` (the caller's). The other classes' points (find_hook, the team types, destroy,
-/// paint) are not ported: no arrow.
+/// FUN_003CFFF0 is `tag::Tag::point` (the caller's). Find_hook's (`find_hook_point`), paint's
+/// and capture the flag's are the caller's too; destroy has no shipped race.
 pub fn arrow_target(race_type: usize, checkpoints: &[(f32, f32, f32)], next: Option<usize>, finished: bool) -> Option<(f32, f32, f32)> {
     if !matches!(race_type, 4..=9 | 16 | 18) || checkpoints.is_empty() {
         return None;

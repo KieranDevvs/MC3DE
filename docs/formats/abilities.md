@@ -139,7 +139,7 @@ flag, detonate, paint and tag races.
   sound (+0x1D, from `weapons.mcpowerupmgr` block 0x622F28[type], FUN_003CE178 → FUN_002F2BB8;
   `Powerups:PWRUP_ACQUIRE` for every type) on its emitter (+0xC0, sound manager +0x28: group 6). Ported
   (`pickups::NAMES` / `BLOCKS`, `Taken::notice`; live: "Quad Damage" on taking pickup 112 of
-  atl_tag_easy_long_map01). Not ported: the held types' effects. `ResetOnLap` (+4) is written (the reader, the defaults, FUN_005527A0) and never read: the manager's
+  atl_tag_easy_long_map01). The held types' effects are below. `ResetOnLap` (+4) is written (the reader, the defaults, FUN_005527A0) and never read: the manager's
   functions do not test it and the one outside user of the records, the flag set-up FUN_003E0EF0 (through
   FUN_00551170), reads +0 and +7. The holder (vehicle +0x44) is emptied (FUN_002DADE8: +0x3C = 0x10, its timers and
   effect fields cleared) by the wreck recovery's flag-2 end (FUN_002C35F8) and a Last Man Out elimination
@@ -400,8 +400,8 @@ flag, detonate, paint and tag races.
     Ported: the holder, the sounds, Ice, Reverse Steering, Stop, Go, Shield's and Quad's damage modes, Stealth's
     ghost and its +0x281 (the cloaked draw and FUN_002F37B0's flicker, checked against the disassembly 2026-12-14:
     with the effect's time left t < 1, +0x281 = (rand × 2⁻¹⁵ < t), nothing at t ≥ 1), Bouncy, the Disruptor on the AI,
-    Swap Position, Pulse, the AI's use. The Disruptor's overlay quads. Not ported:
-    nothing (the Shield's glow, bubble, deflection and rings, the shot draw and Ice's cube ported 2026-12-14, GU-162). `ActivateOnBump` (+4) has no
+    Swap Position, Pulse, the AI's use. The Disruptor's overlay quads, the
+    Shield's glow, bubble, deflection and rings, the shot draw and Ice's cube (2026-12-14, GU-162). `ActivateOnBump` (+4) has no
     reader found (a scan of the loads through the type table DAT_00618ADC +0xC).
   - **Bump transfer** (traced 2026-12-08; G-02): holder +0x31 marks the race's "it" (tag) or flag carrier (capture
     the flag), +0x34 a cooldown counted down by the update FUN_002DAEC8. FUN_002DBD58 / FUN_002DBD70 set +0x31 = 1
@@ -466,7 +466,8 @@ with which offset is not confirmed: the registration was not found by string ref
 the setup's argument +0x50 is the car's blended car-sim tune, FUN_002E2290 lerping the sub-tunes too). 350Z stock:
 NitrosMax 1 (s16 at +0x00), exponent 2, amount 50, time 2.5 s, FOV 30, +0x14 1, +0x18 2; fully upgraded: 3 charges.
 All 94 car packs have one. The reset FUN_002DA428 (car reset FUN_002DC090, race setup 0x3E7B40) fills the charges
-to min(+0x10 = 100, NitrosMax); race checkpoints top them up (FUN_002DA470). The push's last factor FUN_0025FA00 is
+to min(+0x10 = 100, NitrosMax); each lap tops them up to that, never down (FUN_002DA470: a local player's lap FUN_003F3608, all but the last; an AI racer's
+FUN_003F3878, every one, and its give-up reset FUN_00403118; corrected 2026-12-22, it had read "race checkpoints"). The push's last factor FUN_0025FA00 is
 the gear sign (transmission gear > 1 → 1, neutral → 0, reverse → −1). Ported: `carsim::nitro` (exported as `Nitro`
 in the physics JSON; NITRO fires it; the chase camera adds its FOV value).
 The car +0x184 object (vehicle-physics.md "Nitrous", charged only by drafting) matches the HUD's `slipstreamturbo`

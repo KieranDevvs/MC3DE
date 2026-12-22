@@ -7,9 +7,9 @@ use crate::stats::{Mode, Stats, Value};
 /// m/s → mph as the trip meter converts (× 2.237).
 const MPH: f32 = 2.237;
 
-/// The trip meter's fields the port reads. Not ported: +0x10 (FUN_002628F8 of car +0x10), the 0–60 / 0–120 timers
+/// The trip meter's fields that anything reads. Left out: +0x10 (FUN_002628F8 of car +0x10), the 0–60 / 0–120 timers
 /// +0x18 / +0x1C (with thresholds +0x28 = 60, +0x2C = 120 and flags +8 bits 0 / 1) and +0x20 (a timer while car
-/// +0x74 > 0, flag bit 2): nothing the port has reads them.
+/// +0x74 > 0, flag bit 2): no reader found.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Trip {
     /// +0x0C: the speed in mph.

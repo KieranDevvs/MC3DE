@@ -1,6 +1,6 @@
 //! Port of the game's car simulation (vehCarSim), from docs/formats/vehicle-physics.md, vehicle-setup.md and
-//! vehicle-arcade.md. Ported component by component; until the whole model is in, the driving physics stays on the
-//! interim Rapier vehicle (checklist GU-06) and these components are exercised by unit tests and the sound inputs.
+//! vehicle-arcade.md, one module per component. `vehicle::Car` runs it; Rapier holds the bodies and solves the contacts
+//! (checklist V-01).
 #![allow(dead_code)]
 
 pub mod engine;

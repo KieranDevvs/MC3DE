@@ -247,17 +247,23 @@ impl Autocross {
         }
     }
 
+    /// FUN_003F24C0's career case (DAT_00619B00 = 2, 0x3F25F8): with split 0 set, the time (the best splits' last) at
+    /// which a lap ends the race.
+    pub fn career_target(&self) -> Option<f32> {
+        (0 < self.n && 0.0 < self.splits[0]).then(|| self.best_splits[self.n - 1])
+    }
+
     /// FUN_003F24C0 (race vt+0x138) after the base lap's best lap: with split 0 set, a best lap at or below the best
     /// splits' last (or showing the same) makes this lap's splits the best splits, the last one the best lap (outside
     /// session mode 2); the splits are cleared and, for one local player, a best lap below the personal best
     /// replaces it.
-    pub fn lap(&mut self, best_lap: f32) {
+    pub fn lap(&mut self, best_lap: f32, career: bool) {
         let n = self.n;
         if n == 0 || self.splits[0] <= 0.0 {
             return;
         }
         let best = self.best_splits[n - 1];
-        if best_lap <= best || same_shown(best_lap, best) {
+        if !career && (best_lap <= best || same_shown(best_lap, best)) {
             self.best_splits.copy_from_slice(&self.splits);
             self.best_splits[n - 1] = best_lap;
         }
@@ -387,7 +393,7 @@ mod tests {
         }
         a.reset(&stats, id, true);
         a.record_split(1, 12.0, 0.0);
-        a.lap(37.0);
+        a.lap(37.0, false);
         assert_eq!(a.personal_best, 37.0);
         a.reset(&Save::new("Other").stats(), id, true);
         assert_eq!(a.personal_best, 0.0);
@@ -404,7 +410,12 @@ mod tests {
         a.record_split(1, 111.0, 100.0);
         assert_eq!(a.splits[0], 9.5);
         // A lap of 19 s beats the best splits: they become this lap's, the last the lap time; the splits clear.
-        a.lap(19.0);
+        // In the career they stay the target instead, and with split 0 set they are what a lap has to beat.
+        assert_eq!(a.career_target(), Some(20.0));
+        let mut c = a.clone();
+        c.lap(19.0, true);
+        assert_eq!((c.best_splits.clone(), c.career_target()), (vec![10.0, 20.0], None));
+        a.lap(19.0, false);
         assert_eq!(a.best_splits, vec![9.5, 19.0]);
         assert_eq!(a.splits, vec![-1.0, -1.0]);
         // Place: slots with a last split below the best lap (a same-shown time does not count).
@@ -429,7 +440,7 @@ mod tests {
         // Player 2's lap beats the best splits: they are the race's, shared by both.
         a.swap_local(0);
         a.record_split(2, 18.0, 0.0);
-        a.lap(18.0);
+        a.lap(18.0, false);
         a.swap_local(0);
         assert_eq!(a.best_splits, vec![11.0, 18.0]);
         assert_eq!(a.splits[0], 9.0);

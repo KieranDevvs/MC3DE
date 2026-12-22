@@ -1,6 +1,5 @@
 //! Ambient traffic (AI-02; docs/formats/traffic.md): pools per density row, the area-weighted spawner, the signal
-//! cycle that holds the stop vertices, and the per-car driving (cruise, braking, edge advance). Interim values that
-//! the executable does not give yet are listed under GU-38 in docs/port-checklist.md.
+//! cycle that holds the stop vertices, and the per-car driving (cruise, braking, edge advance).
 
 use crate::engine_sound::Lcg;
 use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
@@ -265,8 +264,11 @@ pub struct TrafficModel {
     /// The packed pool's physics constants and the bound (`vehicle/<va>/bound/*.bnd`), for the physical car (V-07);
     /// None without a packed pool or a readable bound.
     pub physics: Option<(mc3_assets::traffic::PoolPhysics, mc3_assets::bnd::Bound)>,
-    /// The packed pool's voices (traffic.md "Traffic sounds"); None without a packed pool (no voices).
+    /// The pool's voices (traffic.md "Traffic sounds"): the packed pool's, or for a run-time pool its tune's.
     pub sounds: Option<mc3_assets::traffic::PoolSounds>,
+    /// Its cars take the shared siren (FUN_00223810): `glow_coplight` tags counted at +0x680, which only a pool built at
+    /// run time has set, and a name without `va_flat` / `va_life`.
+    siren: bool,
 }
 
 /// A race's controlled ambient (race.md "Controlled ambients"): a car of the manager's second array (FUN_00219A38),
@@ -554,7 +556,7 @@ struct Car {
     /// wrecked: it no longer drives or rejoins the graph.
     damage: u8,
     /// +0x156, the window-glass level (0xFF when the damage first reaches 0x10, FUN_00228730; −25 a tick in FUN_00229018,
-    /// whose emitter DAT_00615834 is not ported).
+    /// whose emitter is DAT_00615834).
     glass: u8,
     /// +0x178: the body colour index (the start's random byte % 8; `BodyColorTune`).
     pub colour: u8,
@@ -882,8 +884,11 @@ impl TrafficModel {
         let bit_colours = packed_pool.map(|p| {
             std::array::from_fn(|i| if p.force_chunk_colour { Vec4::from_array(p.chunk_colour) } else { p.body_colours[i].extend(1.0) })
         });
+        let run_time = runtime && packed_pool.is_none();
+        let sounds = packed_pool.map(|p| p.sounds.clone()).or_else(|| tune.as_ref().filter(|_| run_time).map(|t| t.pool_sounds()));
+        let siren = run_time && takes_siren(name, &type_text);
         let (paint, draw_distance) = packed_pool.map_or((None, 0.0), |p| (Some(p.body_colours), p.draw_distance));
-        Ok(Some(TrafficModel { category, windows, chunks, chunk_forced: packed_pool.is_some_and(|p| p.force_chunk_colour), bit_colours, paint, draw_distance, name: name.to_owned(), scene, base, template, wheels, far_hidden, wheel_phase, shadows, trailer_nodes, id: None, front: -lo.z, radius, axle, half_width, half_length, speed_coeff, size: 0, first_slot: 0, scripted: Vec::new(), physics, sounds: packed_pool.map(|p| p.sounds.clone()) }))
+        Ok(Some(TrafficModel { category, windows, chunks, chunk_forced: packed_pool.is_some_and(|p| p.force_chunk_colour), bit_colours, paint, draw_distance, name: name.to_owned(), scene, base, template, wheels, far_hidden, wheel_phase, shadows, trailer_nodes, id: None, front: -lo.z, radius, axle, half_width, half_length, speed_coeff, size: 0, first_slot: 0, scripted: Vec::new(), physics, sounds, siren }))
     }
 }
 
@@ -3023,7 +3028,7 @@ impl CityTraffic {
     /// Only a physical car (or a struck one) takes damage: past 1000 N·s (or struck) the band's bits (FUN_00229310),
     /// else bit 0. Past 3000 N·s the first of the car's parts still on comes off (FUN_00228B90, the slots in order),
     /// and a knocked car not yet struck and without parts gets them (FUN_00228E00), as does a struck one (FUN_00229310
-    /// with bits 0x80). Not ported (GU-80): the 18-wheeler's scaling against type-11 objects; the impact voice, the
+    /// with bits 0x80). Elsewhere (`traffic_body.rs`): the 18-wheeler's scaling against type-11 objects; the impact voice, the
     /// chunks and the glass are the caller's. Returns true when the hit reached the impact voice and the damage bands
     /// (past 1000 N·s or struck), which bind the car to a sound slot (FUN_00216AD8 / FUN_00216BE0).
     pub fn contact(&mut self, slot: usize, j: f32, agro: bool, knocked: bool) -> bool {
@@ -3231,11 +3236,15 @@ impl CityTraffic {
                 wrecked: wrecked || WRECKED <= c.damage,
                 stuck: c.stuck,
                 parked,
+                siren: false,
                 skid: None,
             }
         };
         let pooled = self.cars.iter().enumerate().map(|(i, c)| one(i, c, false, false));
-        let scripted = self.scripted.iter().enumerate().map(|(i, s)| one(n + i, &s.car, s.wrecked, s.parked));
+        let scripted = self.scripted.iter().enumerate().map(|(i, s)| crate::traffic_sound::CarIn {
+            siren: !s.parked && self.models.get(s.car.pool).is_some_and(|m| m.siren),
+            ..one(n + i, &s.car, s.wrecked, s.parked)
+        });
         pooled.chain(scripted).collect()
     }
 
@@ -3272,6 +3281,13 @@ fn wheel_roles<'a>(type_text: &str, names: impl Iterator<Item = &'a str>) -> Vec
 
 /// A `.type` file's mesh → bone bindings (`lodgroup` lines `high n mesh bone …`, mesh names lower-cased) and its
 /// `bonetag` block (tag → bone).
+/// FUN_00223810's test of a run-time pool: police lights (FUN_0021F988's `glow_coplight0..3`), but not the flatbed's nor
+/// the lifeguard truck's.
+fn takes_siren(name: &str, type_text: &str) -> bool {
+    let tags = type_bindings(type_text).1;
+    (0..4).any(|k| tags.iter().any(|(t, _)| *t == format!("glow_coplight{k}"))) && !name.contains("va_flat") && !name.contains("va_life")
+}
+
 fn type_bindings(type_text: &str) -> (Vec<(String, i64)>, Vec<(String, i64)>) {
     let mut mesh_bone: Vec<(String, i64)> = Vec::new();
     let mut tags: Vec<(String, i64)> = Vec::new();
@@ -3715,7 +3731,7 @@ mod tests {
             steps += 1;
         }
         // Past the last node's segment the path ends (+0xB8 = 0) on the line, heading along it; the record does not
-        // stay still, so the slot goes 6 → 7 → 8 (the road hand-over, not ported).
+        // stay still, so the slot goes 6 → 7 → 8 (the road hand-over, `hand_over`).
         assert!(!s.driving && steps < 2000, "{steps}");
         assert!(s.point.x.abs() < 1e-3 && (s.point.z + 40.0).abs() < 0.5, "{:?}", s.point);
         assert!(s.car.heading.dot(z) > 0.999 && s.state == 8 && !s.path_car);

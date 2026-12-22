@@ -6,8 +6,7 @@
 //! The effects are the main entry's sparks (`mc3::sparks`, FUN_001D5410 / FUN_001D4ED0) and the type's slot-3 voice,
 //! the main entry as a paper spray into the roadside debris' paper system (FUN_001F1780), and each entry's particles
 //! in the shared pool (FUN_001F4288, `particles::SharedPool`), tinted by the ambient light and the two nearest point
-//! lights when the entry is lit. Not ported here: the explosion of flag bit 1 (FUN_001C2430, the explosion pool,
-//! F-17's); the light trails of FUN_0038D9C0 (the DAT_00614640 pool) are `lighttrail`.
+//! lights when the entry is lit. The explosion of flag bit 1 (FUN_001C2430) is `explosion.rs`; the light trails of FUN_0038D9C0 (the DAT_00614640 pool) are `lighttrail`.
 
 use crate::lightrig::{LightGrid, RigParams};
 use crate::particles::{Ptx, SharedPool};

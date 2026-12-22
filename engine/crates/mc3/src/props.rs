@@ -2088,6 +2088,17 @@ impl Props {
         }
     }
 
+    /// FUN_003889D0's statistic: how many contacts a local player's car (`cars`) has with active props of the classes
+    /// 9..12 and 23..26.
+    pub fn player_hits(&self, world: &World, cars: &[RigidBodyHandle]) -> usize {
+        self.bodies
+            .iter()
+            .filter(|b| b.active && !b.broken && matches!(b.key.0, 9..=12 | 23..=26))
+            .filter_map(|b| world.physics.bodies.get(b.handle))
+            .map(|b| pair_impulses(world, b).iter().filter(|(o, _)| o.is_some_and(|h| cars.contains(&h))).count())
+            .sum()
+    }
+
     /// The R* logos' vt+0x44 FUN_003980C0: each frame the logo's matrix turns about y by the frame step
     /// (FUN_0023F0F8(DAT_00618E20): rows (c, 0, −s), (0, 1, 0), (s, 0, c), one radian a second) and is set back
     /// (vt+0x54), active or not.

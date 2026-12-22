@@ -1757,6 +1757,10 @@ public sealed class ModelLoader
                         });
                 index++;
             }
+            // The cars' brakes, which an upgrade changes (FUN_00330A70): BrakeMdlIdx 0..3, a caliper with its disc.
+            for (int brake = 0; brake < 4; brake++)
+                if (BrakePart(brake) is { } part)
+                    parts.Add(part with { MeshPath = $"brake.ppf#{brake}", Transform = Matrix4x4.Identity });
         }
         if (tipsOnly)
         {

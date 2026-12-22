@@ -183,7 +183,7 @@ pub fn rider_slot(customriders: &str, name: &str) -> Option<usize> {
 /// Whether a shader template's first PS2 pass overwrites with the texel colour whatever its alpha: `ps2blend 0 0 As Cs
 /// 0` ((0 − 0)·As + Cs) with `alphafunc always`, as every rider template except `rider_visor_normal` /
 /// `rider_stealth` and the helmets (default alpha test) and `ped.shadert` (shaderlib). Such a model draws opaque
-/// (`Pass::Opaque`); the texture alpha only weights a later pass (`rider_*`'s `skinned_fresnel`, not drawn).
+/// (`Pass::Opaque`); the texture alpha only weights a later pass (`rider_*`'s `skinned_fresnel`, `mc3_render::rider`).
 pub fn first_pass_opaque(template: &str) -> bool {
     let mut ps2 = false;
     let (mut blend, mut always) = (false, false);

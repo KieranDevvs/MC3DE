@@ -328,7 +328,8 @@ stretched to the display.
   - Other local players FUN_0027E7A8: every player of DAT_0061B1E0 but this one (split-screen, U-06), through
     FUN_0027F708(…, 0, 1, 0) in the racer colour (+0x40), or by team (+0x70 / +0x80) when FUN_004BE048 and session
     +0x24 — the racers' icon (outline, then the colour, moved onto the map's edge), in player order; a player whose
-    powerup is Stealth (FUN_002DB4A0 = 4) is skipped. Ported (`hud_sprites` appends them to the racers; the team
+    powerup is Stealth (FUN_002DB4A0 = 4) is skipped, and FUN_0027F208 skips an AI racer in Stealth the same way (ported
+    2026-12-22). Ported (`hud_sprites` appends them to the racers; the team
     colours for paint, race.md "Paint").
   - Flags FUN_00282A10(map, the view's heading (fx, fz) from vt+0x78, the car matrix): race types 10, 11 and 15
     only (capture the flag, trial, bomb tag; race class 0x62FFE8). First the **bases** (2026-12-14: these are the
@@ -660,7 +661,7 @@ Tunes: `tune/hud/dynamic/lap_counter_<n>_player_game-player_<i>.hudlapcounter` (
   channel 1, 40 characters); 5 / 6 `hud_lose_cops` and 7 `hud_lost_cops` (the translated class, tune
   `splash_start_lose_cops`, sounds +0x58 / +0x38 / +0x3C; queued for the cop race, type 16, at GO (FUN_003EDF18) and
   by its class update 0x3F94C8, unless 5 / 6 / 7 is already in the ring, FUN_00296A50); 8 `splash_time_changed`;
-  9 / 10 `splash_player_winlose`; 11..13 `splash_player_finished` (channel 1, sound +100); 14 `splash_hookman`;
+  9 / 10 `splash_player_winlose`; 11..13 `splash_player_finished` (channel 1, sound +100 `HUD_PLAYER_FINISHED`; 11 ported 2026-12-22, race.md "Finished message"); 14 `splash_hookman`;
   15 `splash_hookman_wide` (the lap counter); 16 / 17 `splash_hookman_timer` (channels 1 / 0); 18..20
   `splash_flagmsg_big` (movers, sounds +0x44 / +0x4C / +0x48); 21 `splash_pickup` (FUN_002DBE58, powerups); 22
   `splash_prepare` (mover, sound +0x68: `Prepare_To_Race`, `CC_RaceToRaceStart_won` / `_lost`, career race

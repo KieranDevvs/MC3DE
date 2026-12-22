@@ -10,7 +10,7 @@
 //! cleared at the start and +499 is 0) and the body is one rigid instance: mass 100 and the `rider_ragdoll.phys`
 //! damping, its twelve `rider_ragdoll.bnd` capsules posed each frame from the playing fly / loop clip, its y row
 //! eased upright. The articulated step FUN_004449B8 → FUN_0057D930 (gravity on the links, the joints' limits and
-//! drives) is not reached and not ported.
+//! drives) is never reached.
 
 use crate::props::Damping;
 use crate::vehicle::{GROUP_GHOST, World, groups};

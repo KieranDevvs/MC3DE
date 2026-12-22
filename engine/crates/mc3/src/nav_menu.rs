@@ -382,7 +382,14 @@ impl NavsysScreen {
 }
 
 impl App {
+    /// The destination's upkeep (FUN_00281240). A one-shot race that has just started becomes it: its start writes the
+    /// race start block (FUN_004C7A40), which the map's update finds again.
     pub fn track_nav_target(&mut self) {
+        let started = self.game.cruise.as_mut().map_or(0, |cr| std::mem::take(&mut cr.new_target));
+        if started != 0 && let Some(c) = &self.career && let Some(i) = c.kb.find_open(started) {
+            let o = c.kb.open[i];
+            self.game.nav_target = crate::nav_events::race_event(c, &self.game.strings, &o, crate::nav_events::hookman_position(self, &o));
+        }
         let Some(e) = self.game.nav_target.as_mut() else {
             return;
         };

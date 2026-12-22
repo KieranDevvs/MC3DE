@@ -4,10 +4,8 @@
 //! gear choice (FUN_0025F998). The racer side (goal choice, FUN_00403450) and its target speed (FUN_00404778,
 //! FUN_00418870) are here too.
 //!
-//! Not ported: bikes (FUN_002C31D8 true; their slide also crashes the rider above 0.5), the +0x13C
-//! override (FUN_003FCF28's timed launch) and the arcade outputs +0x20 / +0x24 /
-//! +0x28. The slipstream turbo use (+0x119) is in the opponent's step (main.rs); the nitro use (+0x11A) never
-//! happens in this build (its only setters, path vt+0x68 FUN_003FD850 and action 5, have no caller).
+//! The slipstream turbo use (+0x119) and the nitro use (+0x11A, from a race's kind-16 triggers) are in the
+//! opponent's step (main.rs).
 
 use glam::Vec3;
 
@@ -104,6 +102,9 @@ pub struct Goal {
     pub pos: Vec3,
     /// +0x0C: the direction to pass it in (the curve's end tangent, FUN_00418870).
     pub dir: Vec3,
+    /// +0x28: the navigator made this goal (FUN_003FB968 sets it; a direct goal or none leaves the reset's 0): the
+    /// driver then levels the vehicle in the air.
+    pub routed: bool,
     /// +0x29: blocked (FUN_00403938): no throttle, half brake.
     pub blocked: bool,
     /// +0x2C..+0x34 and +0x38: the road's direction ahead and its length; the handbrake turn needs the car more
@@ -124,6 +125,10 @@ pub struct CarView {
     pub speed: f32,
     /// The rear wheel's longitudinal position (car +0xDC → +0xF8).
     pub rear_wheel_z: f32,
+    /// Car vt+0x38 (+0x154): the time in the air.
+    pub airtime: f32,
+    /// FUN_002C31D8: two wheels.
+    pub bike: bool,
 }
 
 /// The controller's outputs for the car.
@@ -138,7 +143,16 @@ pub struct Output {
     pub gear: i8,
     /// The forced modes' FUN_002674F0(gearbox, n) (0 reverse, 1 neutral, 2 first) with the gearbox +0x1C zeroed.
     pub force_gear: Option<i32>,
+    /// The arcade sticks +0x24 (X) / +0x20 (Y) and the stunt button (+0x28 bit 0).
+    pub stick_x: f32,
+    pub stick_y: f32,
+    pub stunt: bool,
+    /// The slide is over 0.5: the aero scale (car +8 → +4) becomes DAT_00618C0C (0x4186D4).
+    pub sliding: bool,
 }
+
+/// DAT_00618C0C: the aero scale of a car in a slide.
+pub const SLIDE_AERO: f32 = 0.7;
 
 #[derive(Clone, Debug)]
 pub struct Driver {
@@ -160,6 +174,13 @@ pub struct Driver {
     cap: f32,
     pow: bool,
     circle_scale: f32,
+    /// +0x24 / +0x20 / +0x28 bit 0, kept between frames.
+    stick_x: f32,
+    stick_y: f32,
+    stunt: bool,
+    /// +0x11F / +0x120 (path +0x15F / +0x15E, FUN_003FDA50): this rider wheelies / tucks.
+    pub wheelies: bool,
+    pub tucks: bool,
 }
 
 impl Default for Driver {
@@ -185,6 +206,11 @@ impl Driver {
             cap: 1.0,
             pow: true,
             circle_scale: 1.0,
+            stick_x: 0.0,
+            stick_y: 0.0,
+            stunt: false,
+            wheelies: false,
+            tucks: false,
         }
     }
 
@@ -228,7 +254,7 @@ impl Driver {
             crate::prerace::Mode::Stop(t) => {
                 self.throttle = t;
                 self.state = 1;
-                Some(Output { steer: 0.0, throttle: t, brake: 1.0, handbrake: 0.0, gear: 0, force_gear: Some(1) })
+                Some(Output { throttle: t, brake: 1.0, force_gear: Some(1), ..self.sticks() })
             }
             crate::prerace::Mode::Drive => None,
         }
@@ -240,27 +266,34 @@ impl Driver {
     pub fn launch(&mut self, steer: f32) -> Output {
         self.steer = steer;
         self.state = 2;
-        Output { steer, throttle: 1.0, brake: 0.0, handbrake: 1.0, gear: 0, force_gear: Some(2) }
+        Output { steer, throttle: 1.0, handbrake: 1.0, force_gear: Some(2), ..self.sticks() }
+    }
+
+    /// An output holding only the stored sticks and stunt button.
+    fn sticks(&self) -> Output {
+        Output { stick_x: self.stick_x, stick_y: self.stick_y, stunt: self.stunt, ..Default::default() }
     }
 
     /// The driver's contact handler vt+0x14 FUN_00416EB8, called by the owner's contact callback FUN_002C5308 for each
-    /// contact (cars): only a contact with the player's car counts (the other archetype's type flag 8, set only by the
+    /// contact: only a contact with the player's car counts (the other archetype's type flag 8, set only by the
     /// player-car set-up at 0x50C06C; the AI's sets 4 at 0x416798). Above 25 m/s, with the player more than 1 m ahead
     /// along the racer's z row (x / z) and the summed contact impulse's part along the racer's x row (x / z) above
     /// DAT_00618C10 = 1300 (and above 3000, unless the slide is already above 0.05), the slide rises toward 1 at
-    /// (clamp((speed − 40.2336) / 40.2336, 0, 1) + 1) · DAT_00618C04 = 10 per second.
-    pub fn collide(&mut self, car: &CarView, other_pos: Vec3, impulse: Vec3, dt: f32) {
+    /// (clamp((speed − 40.2336) / 40.2336, 0, 1) + 1) · DAT_00618C04 = 10 per second. A two-wheeler needs no player
+    /// ahead and its slide rises five times as fast; true once it is above 0.5: the rider is thrown.
+    pub fn collide(&mut self, car: &CarView, other_pos: Vec3, impulse: Vec3, dt: f32) -> bool {
         if car.speed <= 25.0 {
-            return;
+            return false;
         }
         let ahead = (other_pos.x - car.pos.x) * car.z_row.x + (other_pos.z - car.pos.z) * car.z_row.z;
         let side = (impulse.x * car.x_row.x + impulse.z * car.x_row.z).abs();
-        if !(3000.0 < side || 0.05 < self.slide) || ahead <= 1.0 || side <= SLIDE_IMPULSE {
-            return;
+        if !(3000.0 < side || 0.05 < self.slide) || (!car.bike && ahead <= 1.0) || side <= SLIDE_IMPULSE {
+            return false;
         }
         let f = ((car.speed - 40.2336) / 40.2336).clamp(0.0, 1.0);
-        let rate = (f + 1.0) * SLIDE_RISE;
+        let rate = (f + 1.0) * SLIDE_RISE * if car.bike { 5.0 } else { 1.0 };
         self.slide = (self.slide + rate * dt).min(1.0);
+        car.bike && 0.5 < self.slide
     }
 
     /// The slide value +0x110.
@@ -269,23 +302,74 @@ impl Driver {
         self.slide
     }
 
-    /// FUN_00417300 (car part) with FUN_00417C10, once a frame.
+    /// FUN_00417300 with FUN_00417C10, once a frame.
     pub fn update(&mut self, car: &CarView, tune: &AiTune, dt: f32) -> Output {
         let old_state = self.state;
         self.steer_and_pedals(car, tune, dt);
         let gear = if self.state != old_state { (self.state - 1).signum() as i8 } else { 0 };
-        let mut out = Output { steer: self.steer, throttle: self.throttle.min(self.cap), brake: self.brake, handbrake: self.handbrake, gear, force_gear: None };
+        let mut out = Output {
+            steer: self.steer,
+            throttle: self.throttle.min(self.cap),
+            brake: self.brake,
+            handbrake: self.handbrake,
+            gear,
+            sliding: 0.5 < self.slide,
+            ..Default::default()
+        };
         if self.goal.blocked {
             out.throttle = 0.0;
             out.brake = 0.5;
         }
-        // Cars (not bikes): the slide value decays at DAT_00618C08 per second.
+        self.sticks_and_stunts(car, tune);
+        (out.stick_x, out.stick_y, out.stunt) = (self.stick_x, self.stick_y, self.stunt);
+        // The slide value decays at DAT_00618C08 per second.
         if self.slide < 0.0 {
             self.slide = (self.slide + SLIDE_DECAY * dt).min(0.0);
         } else if 0.0 < self.slide {
             self.slide = (self.slide - SLIDE_DECAY * dt).max(0.0);
         }
         out
+    }
+
+    /// FUN_00417300's arcade outputs, after the car's inputs are written (0x4177C0..0x417AAC). In the air on a
+    /// navigator goal the stunt button is held, stick X follows the steering and stick Y the nose, so the air control
+    /// levels the vehicle. Otherwise a car leaves stick Y at 1 with the button up; a two-wheeler drops the handbrake,
+    /// leans hard past the tune's +0x28, or running straight at full throttle wheelies (10 to 50 m/s) or tucks (above
+    /// 50 m/s), and above 25 m/s its stored throttle and brake are held under 1 − |steer| and its square, which act
+    /// from the next frame.
+    fn sticks_and_stunts(&mut self, car: &CarView, tune: &AiTune) {
+        // +0x121 (path +0x15D's lean request) is never set.
+        self.stick_x = 0.0;
+        self.stunt = false;
+        if 0.01 < car.airtime && self.goal.routed {
+            self.stunt = true;
+            self.stick_x = (self.steer * 2.5).clamp(-1.0, 1.0);
+            self.stick_y = (car.z_row.y * 12.0).clamp(-1.0, 1.0);
+            return;
+        }
+        if !car.bike {
+            self.stick_y = 1.0;
+            return;
+        }
+        self.handbrake = 0.0;
+        if tune.a28 < self.steer.abs() {
+            self.stick_x = self.steer.clamp(-1.0, 1.0);
+            self.stunt = true;
+        } else {
+            self.stick_y = 0.0;
+            if self.wheelies && self.steer.abs() < 0.075 && 1.0 <= self.throttle && 10.0 < car.speed && car.speed < 50.0 {
+                self.stunt = true;
+                self.stick_y = -((-0.78525 - asin(car.z_row.y.clamp(-1.0, 1.0))) * 2.0).clamp(-1.0, 1.0);
+            } else if self.tucks && self.steer < 0.075 && 1.0 <= self.throttle && 50.0 < car.speed {
+                self.stunt = true;
+                self.stick_y = -1.0;
+            }
+        }
+        if 25.0 < car.speed {
+            let k = 1.0 - self.steer.abs();
+            self.throttle = self.throttle.min(k).max(0.0);
+            self.brake = self.brake.min(k * k).max(0.0);
+        }
     }
 
     /// FUN_00417C10.
@@ -354,7 +438,8 @@ impl Driver {
                 // The handbrake turn: fast, well off the road ahead, steering against the turn still to make.
                 let road = self.goal.road_dir;
                 let cross = road.x * car.z_row.z - road.z * car.z_row.x;
-                if 31.292799 < speed
+                if !car.bike
+                    && 31.292799 < speed
                     && 10.0 < self.goal.road_len
                     && car.z_row.dot(road).abs() < 0.91
                     && (target_steer < 0.0) != (-cross < 0.0)
@@ -683,7 +768,50 @@ mod tests {
 
     fn view(speed: f32) -> CarView {
         // Facing −z (the z row is +z), moving forward.
-        CarView { pos: Vec3::ZERO, x_row: Vec3::X, z_row: Vec3::Z, velocity: Vec3::new(0.0, 0.0, -speed), speed, rear_wheel_z: 1.3 }
+        CarView { pos: Vec3::ZERO, x_row: Vec3::X, z_row: Vec3::Z, velocity: Vec3::new(0.0, 0.0, -speed), speed, rear_wheel_z: 1.3, airtime: 0.0, bike: false }
+    }
+
+    #[test]
+    fn a_side_hit_throws_a_rider() {
+        let bike = CarView { bike: true, ..view(30.0) };
+        let mut d = Driver::new();
+        // The player beside it is enough, and the slide rises at 50 per second.
+        assert!(!d.collide(&bike, Vec3::new(2.0, 0.0, 0.0), Vec3::new(4000.0, 0.0, 0.0), 0.008));
+        assert!((d.slide() - 0.4).abs() < 1e-5);
+        assert!(d.collide(&bike, Vec3::new(2.0, 0.0, 0.0), Vec3::new(4000.0, 0.0, 0.0), 0.008));
+        // A car is never thrown.
+        let mut c = Driver::new();
+        c.slide = 0.9;
+        assert!(!c.collide(&view(30.0), Vec3::new(0.0, 0.0, 3.0), Vec3::new(4000.0, 0.0, 0.0), 0.008));
+    }
+
+    #[test]
+    fn sticks_level_in_the_air_and_work_a_bike() {
+        let mut d = Driver::new();
+        (d.steer, d.goal.routed) = (0.2, true);
+        let air = CarView { airtime: 0.1, z_row: Vec3::new(0.0, 0.05, 1.0).normalize(), ..view(30.0) };
+        d.sticks_and_stunts(&air, &tune());
+        assert!(d.stunt && (d.stick_x - 0.5).abs() < 1e-6 && (d.stick_y - 0.6).abs() < 0.01);
+        // On the ground, or without a navigator goal, a car holds stick Y up.
+        d.goal.routed = false;
+        d.sticks_and_stunts(&air, &tune());
+        assert_eq!((d.stunt, d.stick_x, d.stick_y), (false, 0.0, 1.0));
+
+        let bike = |speed| CarView { bike: true, ..view(speed) };
+        let mut run = |steer: f32, wheelies, tucks, speed| {
+            (d.steer, d.throttle, d.brake, d.handbrake) = (steer, 1.0, 1.0, 1.0);
+            (d.wheelies, d.tucks) = (wheelies, tucks);
+            d.sticks_and_stunts(&bike(speed), &tune());
+            (d.stunt, d.stick_x, d.stick_y, d.throttle, d.handbrake)
+        };
+        // A hard lean leaves stick Y as it was.
+        assert_eq!(run(0.6, false, false, 20.0), (true, 0.6, 1.0, 1.0, 0.0));
+        // A wheelie holds the stick back until the nose is up; not for a rider without the flag.
+        assert_eq!(run(0.0, true, false, 20.0), (true, 0.0, 1.0, 1.0, 0.0));
+        assert_eq!(run(0.0, false, false, 20.0), (false, 0.0, 0.0, 1.0, 0.0));
+        assert_eq!(run(0.0, false, true, 60.0), (true, 0.0, -1.0, 1.0, 0.0));
+        // Above 25 m/s a turn takes throttle off.
+        assert_eq!(run(0.25, false, false, 30.0).3, 0.75);
     }
 
     #[test]

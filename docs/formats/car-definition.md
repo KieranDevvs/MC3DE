@@ -244,7 +244,8 @@ slot when it streams in (the executable lists the extensions `pck ppf ppmap ptag
   (`Car::instance_transforms_with`). Render +0xA0 is the body matrix FUN_002DA1C0 copies just before FUN_002FC880.
 
 - **Brake discs and calipers** (GU-169; traced and ported 2026-12-20). A `brake.ppf` model 0..3 is a car's caliper
-  (`brake_caliper`) and its disc (`brake_rotor`, one quad); 4..17 are the bikes' discs (`bike_brake_rotor` for the ring,
+  (`brake_caliper`) and its disc (`brake_rotor`, one quad facing −x); the right wheels draw it mirrored, rim matrix ×
+  diag(1, 1, −1), and still show its outer face (GU-200, below); 4..17 are the bikes' discs (`bike_brake_rotor` for the ring,
   `bike_brake_rotor_no_glow` for the carrier; the D-Lux's also has two `chrome` parts). Every mesh of the slot is drawn.
   - `brake_caliper` (class 0x13, vtable 0x62F5D0, draw FUN_003B94E8): `basecolor` = `caliperR..A` (FUN_002F7A98 from car
     +0x1350), mem 53 = (0.8, 1, 1, 1). Pass 1 the lit texture, opaque; pass 2 adds `fx_rider_vinyl_dot` at
@@ -262,6 +263,11 @@ slot when it streams in (the executable lists the extensions `pck ppf ppmap ptag
     +0x74) above 0.001 and k = clamp(speed · 2.237 / 60, 0, 1) above 0.1 it grows by 0.01 · brake · k (+0x15C), 1 past
     0.99; otherwise it falls by 0.003 (+0x160), 0 below 0.01 (both rates set at 0x2F6570). The port runs them per 40 ms, the PAL race frame
     (PC choice, as the rims' blur). `vehicle::brake_temp`, `BrakeShader::glow`, `Renderer::set_brake_temp`.
+  - **The right wheels' discs** (GU-200, PCSX2 2026-12-22). `brake_rotor`'s pass 1 is `cull back` and its quad's winding reverses
+    in the mirrored matrix, yet the disc shows on both sides. Live, the vector unit gets the same state word 0xCA for the plain
+    and the mirrored disc; cull 0 changes no pixel on either side and cull 1 removes both. What makes up for the mirroring is
+    not found (not in the draw FUN_002A7EF8 / FUN_002A98C8, the state flush FUN_002AD1D8 or the cull walk at 0x4E5). The engine
+    draws the mirrored brakes, disc and caliper, from a copy wound the other way (`Scene::wind_mirrored_brakes`).
   - The rims' back plate (`wheel_inner`, 147 entries) binds `none` with `basecolor` (0, 0, 0): a black disc behind the
     spokes. Exports before 2026-12-20 laid the rim's atlas on it.
 

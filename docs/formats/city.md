@@ -932,7 +932,7 @@ definition) holds +0x50 the sprite, +0x64 / +0x70 two vec3s (velocity and its va
   body's velocity, +0x163 lit, +0x164 scale by hit, +0x168 threshold, +0x16C tint floor, +0x170 emit every frame
   while drawn, +0x178 local point, +0x188 count (float). Flags +0x8C: bit 0 main sparks, bit 1 explosion
   (FUN_001C2430: a type-7 explosion-pool object with a blast sphere FUN_002BF9F0(30000, 1, 20, 160) 5 m below the
-  prop, sound DAT_006145F4 and the update FUN_001C27B8, F-17's pool; not ported), bit 2 the shared pool's settle flag
+  prop, sound DAT_006145F4 and the update FUN_001C27B8, F-17's pool; ported, `explosion.rs`), bit 2 the shared pool's settle flag
   around each spawn, bit 4 the main entry as a paper spray. On the disc: street and traffic lights bit 0 (repeating
   for 1.75 s), gas pumps bit 1, hydrants and the cola fountain bit 2 (hydrants repeating for 10.1 s at the packed
   origin), newspaper stands, the ATM and pay boxes bit 4; the fountains, steam, fires, splashes and race flares emit
@@ -1219,7 +1219,7 @@ instance). All 2,340 part entries over the 36 libraries have offset 0 and name t
 models are in the parent's frame. In the post-solve
 callback FUN_003889D0, while the instance is active (FUN_004E0098 finds its record):
 - when the other object is a car (vt+0x0C 8) owned by a local player (+0x5E clear) and FUN_00513718 passes, the
-  statistics `gHPR` and `nHPR` are recorded (DAT_00619DF8 vt+0x24; the recorder is ported, `stats`, these two records are not yet);
+  statistics `gHPR` and `nHPR` are recorded (DAT_00619DF8 vt+0x24; ported, `racestats`);
 - with parts (+0x2E ≠ 0): the list's summed impulse on the prop (FUN_004A3B30) and its torque about the body's
   centre of mass (FUN_004DEC28) go to the body's linear / angular impulse (FUN_0057AC80 / FUN_0057AF60) and are
   applied at once (FUN_00579418: momentum += impulse, velocity = momentum / mass, the spin likewise); the impulse

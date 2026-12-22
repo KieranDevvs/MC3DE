@@ -806,8 +806,7 @@ order); the reset (0x2C5810) leaves them 0, so the stock 350Z gets `glow_swapbra
 Ported (`glow::CarLights`, the exporter now carries the `glow_*` tags in `extras.mc3.exhaust`): the fog, brake and
 side groups, their fades and the reflection sprites. The sprites are depth-tested (FUN_00253F48's FUN_0052EFE0(0)
 clears only DATE; FUN_0052F360 always sets ZTE) and hang below the road surface, so they show only where the road
-lets the space under it through (the reflective road pass, `city_reflect_ci`, not ported: with the port's opaque
-roads they are hidden; since R-16 phase 4 shows them). The headlights (+0x90) take the lights colour +0xC0 (since
+lets the space under it through (the reflective road pass, `city_reflect_ci`, ported with R-16 phase 4). The headlights (+0x90) take the lights colour +0xC0 (since
 2026-12-13).
 
 Glow record (FUN_00250770 initialises it): +0x00 / +0x10 / +0x20 / +0x30 four RGBA colours (white), +0x40 / +0x4C /

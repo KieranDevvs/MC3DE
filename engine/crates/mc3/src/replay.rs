@@ -1313,7 +1313,7 @@ impl ShotCamera {
 
     /// FUN_0050A970: the FOV (+0x88) set; a changed one moves the traffic draw distance with it (a narrower view
     /// draws traffic farther), and the traffic manager's four squared distances +0x148..+0x154 (FUN_0021DDA8 with
-    /// 2.5 − (75 − FOV) / 75; no reader traced, not ported).
+    /// 2.5 − (75 − FOV) / 75; no reader found).
     fn set_fov(&mut self, fov: f32) {
         if self.fov != fov {
             self.traffic_draw = Some(TRAFFIC_DRAW + (75.0 - fov) / 75.0 * 150.0);

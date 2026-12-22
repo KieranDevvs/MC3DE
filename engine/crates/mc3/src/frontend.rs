@@ -876,7 +876,7 @@ impl ArcadeSetup {
     /// FUN_0033ECC0, the arcade items (single player, offline): the city `CM_<city>` (FUN_0033D9E8), the race type
     /// (FUN_0033DDA0), the race `CM_<loc name>` (FUN_0033DDE0; not for a cruise), the racers `CM_<n>_Players`
     /// (FUN_0033DF48); then one vehicle entry per player (FUN_0033E520, the label built from `Player0_Vehicle` and the
-    /// garage car, not ported). All are value items.
+    /// garage car). All are value items.
     /// `cars`: each player's car item label ([`car_label`]; offline, front-end mode 0, one per racer).
     /// With a user race the type reads `GE_EXIT_TO_RE` and the race item is the record's name (`%s` of the working
     /// copy, 0x33EF98), given as `race_name`.
@@ -1041,7 +1041,7 @@ impl RaceTypeOptions {
     /// FUN_0034CD68 offline (heading `Race Type`) for a race of `race_type` with `race_laps` (`.loc` +0x10) and
     /// `opponents` (set-up +0x40): autocross (21) gets `StartRace` and the laps; a one-lap race only `StartRace`;
     /// others Last Man Out (laps > 1, not types 4 / 5 / 6, more than one opponent: otherwise it is switched off)
-    /// and, unless it is on, the laps. The battle types, 18 and 20 take FUN_0034D4D8's items instead (not ported).
+    /// and, unless it is on, the laps. The battle types, 18 and 20 take FUN_0034D4D8's items instead (`BattleOptions::items`).
     pub fn items(&mut self, race_type: i32, race_laps: i32, opponents: i32) -> Vec<Item> {
         let start = Item { label: "StartRace".into(), action: Action::StartRace, value: false };
         let lmo = self.last_man_out;

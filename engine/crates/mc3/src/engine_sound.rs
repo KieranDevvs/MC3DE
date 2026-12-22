@@ -4,7 +4,7 @@
 //! **Engine** and an **Exhaust** sound (both of the engine-audio class) and per-upgrade-level mixing parameters.
 //! Function names in comments are the game's (FUN_xxxxxxxx).
 //!
-//! The data structs mirror the whole record, including fields used by components not ported yet (turbo, revs).
+//! The data structs mirror the whole record, the turbo's and the rev curve's fields included.
 #![allow(dead_code)]
 
 use serde::Deserialize;

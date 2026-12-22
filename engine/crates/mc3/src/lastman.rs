@@ -10,7 +10,7 @@ pub fn applies(race_type: usize) -> bool {
 
 /// FUN_003F8728 (vt+0x30, after the base set-up): the laps (race +0x664) are the racer count (DAT_0070E584 +0x28)
 /// less one, at least 1; every racer's laps remaining (+0x14) and every AI route take them. (Online, the absent
-/// local slots are taken off both the laps and the racers in; not ported.)
+/// local slots are taken off both the laps and the racers in: M-04.)
 pub fn laps(racers: i32) -> i32 {
     (racers - 1).max(1)
 }

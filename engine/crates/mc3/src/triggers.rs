@@ -46,13 +46,13 @@ pub enum Action {
     /// prepare, through FUN_0022F410 → FUN_00231E48): the record's claimed train is placed at the record's position,
     /// with the record's speed when fired and speed 0 when prepared.
     Train { record: usize, fire: bool },
-    /// Another kind's fire (not ported; race.md lists them).
+    /// Another kind's fire (race.md lists them; no shipped race has one).
     Other { kind: i32, index: i32 },
     /// A garage door's event (vtable 0x636148, made by FUN_003EFF68): FUN_0038D730(prop, state, 0) on the library
     /// prop `prop`, 4 to open (fire FUN_005A3168), 2 to close (prepare FUN_005A3350).
     PropState { prop: usize, state: usize },
     /// A garage's line (FUN_003F0178, vtable 0x630518) crossed: its fire FUN_003F0328 enters the garage (`city` the
-    /// session's) or travels to `city` (not ported).
+    /// session's) or travels to `city` (`App::garage_line`).
     Garage { city: usize },
 }
 
@@ -638,7 +638,7 @@ mod tests {
         t.update(16.0, &[(inside, away, 0.0)], &[], &mut out);
         assert_eq!(out, vec![Action::PropState { prop: 7, state: 2 }]);
         assert!(t.active.is_empty() && t.positional[1].state == 1);
-        // Crossing the line fires the garage (not ported) and re-arms.
+        // Crossing the line fires the garage and re-arms.
         out.clear();
         t.update(17.0, &[(at + Vec3::new(0.0, 0.0, 1.0), at - Vec3::new(0.0, 0.0, 1.0), 5.0)], &[], &mut out);
         assert!(out.contains(&Action::Garage { city: 0 }));

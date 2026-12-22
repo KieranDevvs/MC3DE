@@ -7,8 +7,7 @@
 //!
 //! A race with the option on and no records of its own builds them along its checkpoints ([`Pickups::along`]).
 //!
-//! Not ported: the drawn pickups (vt+0x28 FUN_00552258), the network path
-//! (DAT_00619D5C +0x10 ≥ 0), `ResetOnLap` and the held powerup's effects and use (G-10).
+//! Not here: the network path (DAT_00619D5C +0x10 ≥ 0, M-04); the held powerup's use and effects are `powerups.rs`.
 
 use crate::propglow::Grid;
 use glam::Vec3;

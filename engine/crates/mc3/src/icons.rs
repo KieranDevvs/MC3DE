@@ -127,11 +127,11 @@ pub fn matrix(car: Vec3, bound_top: f32, t: f32, s: f32) -> Mat4 {
     Mat4::from_cols((q * Vec3::X * s).extend(0.0), (q * Vec3::Y * s).extend(0.0), (q * Vec3::Z * s).extend(0.0), pos.extend(1.0))
 }
 
-/// The colour index FUN_003DB3E8 passes for an AI racer: 2 when its path +0x18 is set (a career race's hookman,
-/// not ported), else 1 for team 1 (racer +0x40, which FUN_00401D70 sets to 1 for every racer when the session's
+/// The colour index FUN_003DB3E8 passes for an AI racer: 2 when its path +0x18 is set (the first racer of a career race
+/// against a hookman, FUN_00402700 at 0x4029C0, and the cruise's hookman cars), else 1 for team 1 (racer +0x40, which FUN_00401D70 sets to 1 for every racer when the session's
 /// team mode +0x24 is 0) and 0 for the others (the race's cop records keep the constructor's 0).
-pub fn racer_color(cop: bool) -> usize {
-    if cop { 0 } else { 1 }
+pub fn racer_color(cop: bool, hookman: bool) -> usize {
+    if hookman { 2 } else if cop { 0 } else { 1 }
 }
 
 /// `flag_icon.shadert`'s passes on the `ctf_flag` model: its template binds `fx_ctf_flag_noise`, `_scanlines`,

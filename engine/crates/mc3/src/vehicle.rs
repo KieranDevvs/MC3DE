@@ -751,6 +751,8 @@ pub struct Car {
     /// vt+0x18 with the level = the contacts' mean point; cleared by vt+0x10 in the wreck recovery (FUN_002C35F8,
     /// 0x2C3B94). The tyre sound then forces the water surface (id 6, audWheel FUN_00570638).
     pub in_fluid: bool,
+    /// The fluid object's +0x10: the surface's height, the contact's y at the entry (0x1BB5A8).
+    pub fluid_level: f32,
     /// The wheels' forces on inactive level objects since the last physics step ([`WheelPush`]).
     pub wheel_pushes: Vec<WheelPush>,
     /// Car +0xC0 bit 0 (FUN_0025FA30(car, 1, on); +0xC0 starts at 15, 0x25D5C4): the level-table mask of the wheel
@@ -948,6 +950,18 @@ impl Car {
         self.wipeout = Some(Wipeout { dir, delay });
     }
 
+    /// FUN_00416EB8's end for a two-wheeler rammed by a player's car: the rider thrown along the contact impulse and
+    /// the wipeout entered (FUN_002DD890(car, 8)) with the damage tune's WipeoutDelay.
+    pub fn ram_off(&mut self, world: &World, impulse: Vec3) {
+        let Some(body) = world.physics.bodies.get(self.chassis) else { return };
+        let (v, rot) = (body.linvel(), *body.rotation());
+        if let Some(rider) = &mut self.rider {
+            rider.throw(glam::Mat3::from_quat(rot), Some(impulse), &mut crate::engine_sound::Lcg::default());
+        }
+        let delay = self.health.as_ref().map_or(0.0, |h| h.tune.wipeout_delay);
+        self.enter_wipeout(v, rot * -Vec3::Z, delay);
+    }
+
     /// FUN_002DDBD8's start-line mode (car +0x15C bit 0; vehicle-arcade.md "Start-line mode"), after the controller
     /// wrote the inputs: with throttle and handbrake on and the clock above −3, first gear (FUN_002674A8) and full
     /// handbrake; otherwise neutral (FUN_00267488) and full brake when the burnout (+0x150) is 0, the handbrake off
@@ -1010,8 +1024,8 @@ impl Car {
     /// as an acceleration (FUN_0057AFB0); then +0x150 −= +0xB0·dt and −= (1 − throttle)·+0xAC·dt, not below 0; at 0,
     /// +0x14E = 0. While held the centre of mass moves to (x, 0, +0xB8 · a wheel's z) with the static loads redone and
     /// an all-wheel-drive car drives two wheels (FUN_0025EBF8); the boost refill while held is in
-    /// `CarSim::step_inputs`. Not ported: the stats.
-    fn burnout_step(&mut self, world: &mut World, race_clock: Option<f32>, free: bool) {
+    /// `CarSim::step_inputs`. `player`: a local player's car, whose launch off the start line's mode counts `gBRN` / `nBRN`.
+    fn burnout_step(&mut self, world: &mut World, race_clock: Option<f32>, free: bool, player: bool) {
         let (Some(sim), Some(a)) = (self.sim.as_mut(), self.arcade.as_mut()) else { return };
         sim.burnout_held = matches!(self.burn_state, 1 | 2);
         sim.burnout_brakes = false;
@@ -1058,6 +1072,9 @@ impl Car {
             return;
         }
         if 0.0 < a.burnout {
+            if self.burn_state != 3 && player && self.start_line.is_none() {
+                self.stat_counts.extend(["gBRN", "nBRN"]);
+            }
             self.burn_state = 3;
             if i.handbrake == 0.0 && free && 0 < down {
                 let mut d = Vec3::ZERO;
@@ -1241,6 +1258,7 @@ impl Car {
                 stat_counts: Vec::new(),
                 wipeout: None,
                 in_fluid: false,
+                fluid_level: 0.0,
                 wheel_pushes: Vec::new(),
                 probe_static: true,
                 fluid_recovery: false,
@@ -1351,6 +1369,7 @@ impl Car {
             stat_counts: Vec::new(),
             wipeout: None,
             in_fluid: false,
+            fluid_level: 0.0,
             wheel_pushes: Vec::new(),
             probe_static: true,
             fluid_recovery: false,
@@ -1407,8 +1426,15 @@ impl Car {
                     sim.trans.timer = 0.0;
                 }
                 sim.inputs = Inputs { steer: ai.steer, throttle: ai.throttle, brake: ai.brake, handbrake: ai.handbrake };
-                // The AI driver's controller: its steer, no stick and no action flags.
-                self.rider_input = crate::rider::Input { steer: ai.steer, ..Default::default() };
+                // The AI driver's sticks and stunt button (+0x20 / +0x24 / +0x28 bit 0), for the arcade object and the rider.
+                let flags = u32::from(ai.stunt);
+                if let Some(a) = &mut self.arcade {
+                    a.inputs = crate::carsim::arcade::ArcadeInputs { flags, stick_x: ai.stick_x, stick_y: ai.stick_y };
+                }
+                self.rider_input = crate::rider::Input { steer: ai.steer, stick_y: ai.stick_y, stick_x: ai.stick_x, flags };
+                if ai.sliding {
+                    sim.aero_scale = crate::ai_driver::SLIDE_AERO;
+                }
                 break 'controller;
             }
             // Pedals and gear selection: the player controller's drive state machine (FUN_0050EC10,
@@ -1687,7 +1713,7 @@ impl Car {
                 sim.set_com_and_loads(c);
             }
         }
-        self.burnout_step(world, race_clock, free);
+        self.burnout_step(world, race_clock, free, controls.ai.is_none());
         // The tail of FUN_002DDBD8: with +0xBC > 0 and the handbrake on, the centre of mass height eases towards
         // y + (+0xBC·y − y)·handbrake at 5·y per second (y the tune's CenterOfMass y), FUN_002DDB98 only.
         if let Some(sim) = self.sim.as_mut()
@@ -1704,6 +1730,11 @@ impl Car {
         let arcade_blocks = self.arcade.as_ref().map_or(true, |a| a.busy());
         let up_y = (body.rotation() * Vec3::Y).y;
         let (friction, elasticity) = sim.wrapper_kinematics(arcade_blocks, up_y, body.translation());
+        // FUN_002DF0C8 before the core step FUN_00260E88: a burnout holds the engine at no less than burnout · ω at
+        // OptRPM (car +0x150, engine +0x44).
+        if let Some(b) = self.arcade.as_ref().map(|a| a.burnout).filter(|b| 0.0 < *b) {
+            sim.engine.omega = sim.engine.omega.max(b * sim.engine.omega_opt);
+        }
         set_material(world, chassis, (friction, elasticity));
         self.material_written = Some((friction, elasticity));
         let body = &world.physics.bodies[chassis];
@@ -1809,7 +1840,7 @@ impl Car {
             arcade.turn(sim, body);
             arcade.wobble(sim, body);
             if self.locks & locks::IAC == 0 {
-                arcade.air_control(sim, body);
+                arcade.air_control(sim, body, controls.ai.is_some());
             }
         }
         // The owner update FUN_002C35F8: FUN_002C34B0 per wheel's tyre track.
@@ -2000,6 +2031,7 @@ impl Car {
                 reverse: sim.trans.gear == 0,
                 model_offset_y: sim.tune.model_offset[1],
                 aero_scale: sim.aero_scale,
+                fluid: self.in_fluid.then_some(self.fluid_level),
                 wheel_slopes: sim.wheels.iter().filter(|w| w.on_ground).map(|w| w.long_axis.y).collect(),
                 velocity: body.linvel(),
                 airtime: sim.airtime,
@@ -2670,6 +2702,7 @@ impl Car {
                 s.fire();
                 slip_fired = true;
                 self.boost_fired = Some(1);
+                self.stat_counts.extend(["gSST", "nSST"]);
                 self.rumble |= 1 << crate::rumble::BOOST;
                 self.shake = Some(crate::carsim::slipstream::FIRE_SHAKE);
                 log::info!("slipstream turbo: fired");
@@ -2704,6 +2737,7 @@ impl Car {
             n.fire();
             self.boost_fired = Some(0);
             self.rumble |= 1 << crate::rumble::BOOST;
+            self.stat_counts.extend(["gNIT", "nNIT"]);
             log::info!("nitro: fired, {} left", n.charges);
         }
         // FUN_0025FA00: transmission gear > 1 → 1, 1 (neutral) → 0, 0 (reverse) → −1.
@@ -2774,8 +2808,8 @@ impl Car {
     /// response FUN_002D41E8 with the impulse (0, 1e8, 0), arguments 6 = 1 and 7 = 1 (a blast: no lift is taken off;
     /// no explosion, as the car is now in fluid), which wrecks it. Returns whether the car entered fluid this step
     /// (the caller shows the player's splash and sound). FUN_0025FA30(car, 1, 0) takes the static table out of the
-    /// wheel probes (`probe_static`). `damage`: the car's damage is modelled (the player and the local players; the AI cars'
-    /// contact callback is not ported), else only the flag is set. `local`: a local player's car, whose wreck counts
+    /// wheel probes (`probe_static`). `damage`: the car's damage is modelled (the player, the local players and the AI cars),
+    /// else only the flag is set. `local`: a local player's car, whose wreck counts
     /// `gOUT` / `nOUT` (FUN_002D41E8's tail runs FUN_002D49D8, 0x2D4998).
     pub fn fluid_contacts(&mut self, world: &World, damage: bool, local: bool) -> bool {
         if self.in_fluid {
@@ -2783,7 +2817,7 @@ impl Car {
         }
         let Some(sim) = self.sim.as_ref() else { return false };
         let Some(body) = world.physics.bodies.get(self.chassis) else { return false };
-        let mut entered = false;
+        let (mut entered, mut level) = (false, 0.0);
         'pairs: for &col in body.colliders() {
             for pair in world.physics.contact_pairs_with(col) {
                 // The handler runs for a pair in contact; Rapier's speculative points (dist > 0) are not touching yet.
@@ -2796,6 +2830,10 @@ impl Car {
                 if sim.surfaces.index_of(name).is_some_and(|i| 1.0 <= sim.surfaces.list[i].depth) {
                     log::info!("fluid: the car entered {name} at {:.1}", body.translation());
                     entered = true;
+                    if let Some(p) = pair.manifolds().iter().flat_map(|m| &m.points).find(|p| p.dist < 0.0) {
+                        let on = if pair.collider1 == col { p.local_p1 } else { p.local_p2 };
+                        level = world.physics.colliders.get(col).map_or(0.0, |c| c.position().transform_point(on).y);
+                    }
                     break 'pairs;
                 }
             }
@@ -2804,6 +2842,7 @@ impl Car {
             return false;
         }
         self.in_fluid = true;
+        self.fluid_level = level;
         self.probe_static = false;
         self.rumble |= 1 << crate::rumble::FLUID;
         let up = glam::Mat3::from_quat(*body.rotation()).y_axis;
@@ -2895,6 +2934,10 @@ impl Car {
                 let rel = v_car - v_other;
                 let mut scratch = 0.0;
                 let f = j.length();
+                // FUN_002C4410: a local player's contact with another racer above 2500 N·s.
+                if player && 2500.0 < f && other_handle.is_some_and(|h| h != self.chassis && racers.contains(&h)) {
+                    self.stat_counts.extend(["gHOP", "nHOP"]);
+                }
                 let lead = world.physics.colliders.get(other).filter(|c| world.other_is_first(self.chassis, c));
                 let n = crate::sparks::pair_normal(pair, first != lead.is_some());
                 if 5.0 < rel.length() && 0.0 < f {

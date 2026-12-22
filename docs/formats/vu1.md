@@ -603,8 +603,9 @@ FUN_003BDC50 (`| 0x80000000`), `sprocket` FUN_003BA780 (0x80FFFFFF), `bike_brake
 FUN_003B9848 (((int)(1 · 255) & 0xFF) + 1) >> 1 = 0x80 at every temperature). `bike_brake_rotor`'s FUN_003B9E40 packs
 (((int)(t · 255) & 0xFF) + 1) >> 1 with t = `brakeTemp` instead, so its mem 42.w runs from 0 (cold) to 0x80. The masked
 templates' pass 2 therefore writes As = the map texel's alpha (× mem 42.w / 128) to the frame (glow.md "Frame alpha").
-Inference, not ported: the same mem 42.w reaches `bike_brake_rotor`'s pass 1 (program 1, ftoi0(byte · I · mem 42.w)),
-so on the PS2 a cold ring would write Ad = 0 and lay none of pass 2's chrome; the port keeps pass 1 at 0x80 (GU-169).
+The same mem 42.w reaches `bike_brake_rotor`'s pass 1 (program 1, ftoi0(byte · I · mem 42.w)), so a cold ring writes Ad = 0
+and lays none of pass 2's chrome: on PCSX2 (vp_ninja_03, race start, 2026-12-22) a cold ring is pixel-identical to one not
+drawn, and it fades in with the heat. Ported (scene.wgsl).
 
 **The point-light branch is never selected (traced 2026-12-13, R-13).** Bit value 4 of mem 34.x is `lighting` = 2
 (state 1, 0x70000064). No `.shadert` in the game data has `lighting point`; the only code writes of state 1 are the

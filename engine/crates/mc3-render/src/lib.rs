@@ -849,7 +849,7 @@ impl ModelBuilder {
                             | (matches!(extra, mc3_assets::RigPasses::Shiny { .. }) as u32) << 19
                             | (matches!(extra, mc3_assets::RigPasses::Shiny { no_alpha: true, .. }) as u32) << 20
                             // Bit 21: `brake_caliper`'s pass 2, the layer texture added by the first's alpha. Bit 22:
-                            // `bike_brake_rotor`'s pass 3, the texture over the chrome by its alpha × _pad[2].
+                            // `bike_brake_rotor`'s heat: the chrome's and pass 3's alpha × _pad[2].
                             | (matches!(extra, mc3_assets::RigPasses::Caliper { .. }) as u32) << 21
                             | ((m.brake == Some(mc3_assets::BrakeShader::BikeRotor)) as u32) << 22
                             // Bit 23: `carpaint_novinyl`'s pass 2, the map over the paint by a Fresnel alpha.
@@ -1240,7 +1240,8 @@ impl Renderer {
             let ([r, g, b], lift) = shader.glow(temp);
             params.tint = mc3_assets::wheel_scale([r, g, b, 1.0], params.tint[3]);
             params.texgen[3] = lift;
-            // The bikes' pass 3: basecolor alpha ((int)(t · 255) + 1) >> 1 of 128.
+            // The bikes' passes 1 and 3: basecolor alpha ((int)(t · 255) + 1) >> 1 of 128, so a cold ring shows nothing
+            // (seen on the PS2, GU-169).
             params._pad[2] = (((temp * 255.0) as i32 + 1) >> 1) as f32 / 128.0;
             queue.write_buffer(buffer, 0, bytemuck::bytes_of(&params));
         }

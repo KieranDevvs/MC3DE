@@ -86,7 +86,7 @@ pub struct Navsys {
     pub box_on: i32,
     pub mini_box_on: i32,
     /// +0x94 `BoxLockedMessage`, +0x9C `ShowTriangle` (+0x90 `CityLocked` and +0x98 `nocontroller` are written by
-    /// the selection and the controller message, not ported).
+    /// the selection, `nav_menu.rs`, and the controller message, which a PC has no use for).
     pub box_locked: i32,
     pub show_triangle: i32,
     /// +0xA0..+0xB8: `colorYou` .. `colorFinalChechpoint` (0xRRGGBB, FUN_0028EFE8).

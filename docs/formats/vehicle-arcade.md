@@ -152,7 +152,7 @@ H. if (car+0x14C & 1)==0 && (V+0x14 & 0x40000)                -- AIR CONTROL (ya
 **Bitmask summary for V+0x14** (base FUN_0059CEE8 0x70001; the player's arcade set-up FUN_0050C280 adds 0x80000
 and, when the car object's +0x11A8 `WheelieBarIdx` is below 1 (no wheelie bar), 0x100000, else clears it; the AI's
 FUN_00416BB8 does the same and also clears 0x10000. A two-wheeler instead gets the bike arcade object FUN_00308F60
-(vtable 0x628100, update FUN_00309070, flags |= 0x180000), not ported while bikes do not load, F-19):
+(vtable 0x628100, update FUN_00309070, flags |= 0x180000; ported, `carsim::bike`, F-19):
 
 | Bit | Enables |
 |---|---|
@@ -511,6 +511,10 @@ if (in+0x28 & 1) && vcall(car,+0x38)() > thr && (short)V+0x12 == 0 && (short)V+0
      return
 else:  V+0x40 = asinf(M+0x14)
 ```
+
+`q` is the AI flag: an opponent's air control starts at once and levels its roll five times as hard. Its sticks are the
+driver's (FUN_00417300, 0x4177C0..0x417AAC): in the air on a navigator goal the stunt button is held, stick X follows the
+steering and stick Y the nose. Ported 2026-12-22 (`air_control`, `ai_driver::sticks_and_stunts`).
 
 The Yaw and Pitch gains are not clamped, and they ignore RollLimit. The roll derivative has no zero-guard. The
 `1/DAT_00618E50` scaling applies only when `q` is false (and `thr` is 0 when `q` is true). `q` = obj4 +0x5E:

@@ -214,6 +214,9 @@ pub struct Screen {
     suspension: suspension::Demo,
     /// The turbo level the shown car's scoop is sized for, while the Turbo menu is open.
     scoop: Option<u8>,
+    /// The level highlighted in the open Brakes menu, and the brake model the shown car was last given.
+    brake_level: Option<u8>,
+    brakes: Option<u8>,
     detail: Option<detail::Catalog>,
     paint: Option<paint::Catalog>,
     visual: Option<body::Catalog>,
@@ -232,6 +235,11 @@ fn status(name: &str) -> String {
 // The arc's two edit fields read the scalar Names, never the id arrays directly.
 // PowerUpgradeNames puts Turbo first, unlike the config's FIRST table.
 fn selection(p: &flash::Player, shop: bool) -> (String, bool) {
+    row(p, shop, true)
+}
+
+/// The highlighted row's name. With `brands`, the manufacturer in the mechanic's box replaces the level under it.
+fn row(p: &flash::Player, shop: bool, brands: bool) -> (String, bool) {
     let n = |k| p.get_global(k).int();
     let entry = |array: &str, index: i32| match p.get_global(array) {
         Value::Object(o) if index > 0 => p.get(o, &(index - 1).to_string()).text(),
@@ -296,7 +304,7 @@ fn selection(p: &flash::Player, shop: bool) -> (String, bool) {
     } else {
         n("selected4")
     };
-    if n("boxisonscreen") == 1 && brand_index > 0 {
+    if brands && n("boxisonscreen") == 1 && brand_index > 0 {
         let brand = entry(&format!("{key}UpgradeBrand"), brand_index);
         if !brand.is_empty() {
             return (brand, true);
@@ -558,6 +566,8 @@ impl App {
             camera_choice: Default::default(),
             suspension: Default::default(),
             scoop: None,
+            brake_level: None,
+            brakes: None,
             sold: false,
             player: p,
             textures: Default::default(),
@@ -606,6 +616,11 @@ impl App {
         self.game.save_changed = true;
         if resize {
             self.keep_scoop();
+        }
+        // FUN_0032E710's end: Auto Upgrade leaves the discs of the brake level, as does buying brakes, whose menu the
+        // movie leaves before the sale. A level no row has makes the next frame see the Brakes menu left.
+        if quote.is_some() || cfg.state[11] != s.cfg.state[11] {
+            s.brake_level = Some(u8::MAX);
         }
         s.installed(cfg, &rec, balance);
         log::info!("garage installed {vp} {:?}, money {balance}", perf.parts);
@@ -676,6 +691,8 @@ impl App {
         s.update_hud(&self.game.strings, pad, dt);
         let named = if s.shop { self.part_name(&s, &id) } else { id.clone() };
         s.trail(&self.game.strings, &named);
+        let chassis = s.shop && s.visual.is_none() && s.paint.is_none() && s.detail.is_none();
+        let described = if chassis { self.part_name(&s, &row(&s.player, true, false).0) } else { String::new() };
         let p = &mut s.player;
         // FUN_0032B5F8: the vinyls have no names (0x64CF74, a space).
         let vinyls = s.detail.is_some() && detail::group(p, "choice1") == 4 && p.get_global("choice3").int() > 0;
@@ -685,7 +702,15 @@ impl App {
         let label = if vinyls { " " } else { version.map_or_else(|| self.game.strings.get(&named), |g| &g.name) };
         p.set_global("Names", Value::Str(label.into()));
         if s.shop && id != "autoupgrade" {
-            let text = if vinyls { detail::vinyl_text(p, &id).to_owned() } else { format!("{named}_desc") };
+            let text = if vinyls {
+                detail::vinyl_text(p, &id).to_owned()
+            } else if chassis {
+                // FUN_0032B5F8 (0x64E42D, `%s_desc`): the level's row (`Level1_Brakes_desc`), also with a manufacturer
+                // in the box over it (seen on PCSX2).
+                format!("{described}_desc")
+            } else {
+                format!("{named}_desc")
+            };
             p.set_global("Description", Value::Str(self.game.strings.get(&text).into()));
         }
 
@@ -714,7 +739,6 @@ impl App {
             return;
         }
         // FUN_00330E90 / FUN_00330F98: the mechanic's chassis previews on the shown car.
-        let chassis = s.shop && s.visual.is_none() && s.paint.is_none() && s.detail.is_none();
         let view = if chassis { s.suspension.view(p, &s.cfg, dt) } else { Default::default() };
         if let Some(pattern) = view.air {
             self.args.settings.airbag_pattern = pattern;
@@ -734,6 +758,17 @@ impl App {
                 sound.play_menu("Hud_MC3_FE", &name);
             }
         }
+        let brakes = if chassis { body::brake_row(p) } else { None };
+        if brakes != std::mem::replace(&mut s.brake_level, brakes)
+            && match brakes {
+                Some(level) => self.preview_brakes(&mut s, level),
+                None => self.keep_brakes(&mut s),
+            }
+        {
+            self.garage_movie = Some(s);
+            return;
+        }
+        let p = &mut s.player;
         if let Some(detail) = &s.detail {
             detail.sync_plate(p);
         }
@@ -972,10 +1007,15 @@ mod tests {
         p.set_global("Fortune", Value::Str("$22000.00".into()));
         let prices = Prices::from_player(&p);
         // Power, turbo, first upgrade, brand, confirm Yes.
-        for pad in [0, 64, 64, 8192, 64, 64, 4096, 64] {
+        for (k, pad) in [0, 64, 64, 8192, 64, 64, 4096, 64].into_iter().enumerate() {
             for i in 0..if pad == 0 { 50 } else { 20 } {
                 p.set_pad(if i == 0 { pad } else { 0 });
                 p.update(0.033).unwrap();
+            }
+            if k == 4 {
+                // The manufacturer is named, the level under it described.
+                assert_eq!(row(&p, true, false).0, "Level1_Turbo");
+                assert_ne!(selection(&p, true).0, "Level1_Turbo");
             }
         }
         assert_eq!(p.get_global("gotoinstallation").int(), 1);
@@ -986,6 +1026,8 @@ mod tests {
             preview: None,
             pending_preview: None,
             preview_time: 0.,
+            brake_level: None,
+            brakes: None,
             preview_loading: false,
             swatches: Default::default(),
             host: Default::default(),

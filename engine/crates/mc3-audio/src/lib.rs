@@ -524,6 +524,26 @@ pub fn pan_gains_in(mode: u8, linear: bool, degrees: f32) -> [f32; 2] {
     if r < l { [l, -r] } else { [-l, r] }
 }
 
+/// A playing voice's new gains (`pan`, a new voice's of [`pan_gains`]) with the signs its previous volumes give them.
+/// Behind (one side negative, 0xE770..0xE7BC): the side negated before stays so; with both negative the smaller side
+/// is (left on a tie). In front (0xE5EC..0xE6E8): one negative volume gives both sides the louder one's sign; both
+/// negative keep it.
+pub fn carry_pan([l, r]: [f32; 2], pan: [f32; 2]) -> [f32; 2] {
+    let [a, b] = pan.map(f32::abs);
+    let (left, right) = (l < 0.0, r < 0.0);
+    if pan.iter().any(|g| g.is_sign_negative()) {
+        return match (left, right) {
+            (true, false) => [-a, b],
+            (false, true) => [a, -b],
+            (true, true) if a < b => [a, -b],
+            (true, true) => [-a, b],
+            _ => pan,
+        };
+    }
+    let louder = if r.abs() < l.abs() { left } else { right };
+    if (left && right) || ((left || right) && louder) { [-a, -b] } else { pan }
+}
+
 /// Volume group (music / effects), each with its own master volume.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Group {
@@ -863,9 +883,9 @@ impl Audio {
         let mut m = self.mixer.lock().unwrap();
         match m.voices.iter_mut().find(|v| v.id == id) {
             Some(v) => {
+                v.pan = carry_pan(v.pan.map(|g| g * v.volume), pan);
                 v.volume = volume;
                 v.pitch = pitch;
-                v.pan = pan;
                 true
             }
             None => false,
@@ -1037,6 +1057,20 @@ mod tests {
     }
 
     /// SCREAM's table entries (0x111DC): k = 0 → (16383, 0), 90 → (11584, 11584), 179 → (142, 16382), / 16383.
+    /// A sound circling the listener: the side negated behind stays, and in front both take the louder side's sign.
+    #[test]
+    fn a_moving_pan_keeps_its_polarity() {
+        assert_eq!(carry_pan([0.5, 0.5], [0.8, 0.6]), [0.8, 0.6]);
+        assert_eq!(carry_pan([0.5, 0.5], [0.8, -0.6]), [0.8, -0.6]);
+        assert_eq!(carry_pan([0.8, -0.6], [-0.6, 0.8]), [0.6, -0.8]);
+        assert_eq!(carry_pan([-0.6, 0.8], [0.8, -0.6]), [-0.8, 0.6]);
+        assert_eq!(carry_pan([0.1, -0.9], [0.2, 0.9]), [-0.2, -0.9]);
+        assert_eq!(carry_pan([0.9, -0.1], [0.9, 0.2]), [0.9, 0.2]);
+        assert_eq!(carry_pan([-0.2, -0.9], [0.5, 0.5]), [-0.5, -0.5]);
+        assert_eq!(carry_pan([-0.2, -0.9], [-0.3, 0.8]), [0.3, -0.8]);
+        assert_eq!(carry_pan([-0.9, -0.2], [0.8, -0.3]), [-0.8, 0.3]);
+    }
+
     #[test]
     fn pan_law_matches_scream_table() {
         let close = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).abs() < 1e-3 && (a[1] - b[1]).abs() < 1e-3;

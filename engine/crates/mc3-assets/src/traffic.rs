@@ -78,6 +78,8 @@ pub struct VehicleTune {
     pub skid_volume_scale: f32,
     pub skid_volume_min: f32,
     pub skid_volume_max: f32,
+    /// `ImpactSound`, the audImpact's data (+0x6AC).
+    pub impact: Option<PoolImpact>,
 }
 
 /// An audImpact's data (its +0x04, as the car packs' and `impact.audimpact`; audio.md "Collision sounds"): +0x04
@@ -106,7 +108,8 @@ fn num(t: &Tune, key: &str) -> Result<f32> {
 }
 
 fn text(t: &Tune, key: &str) -> Result<String> {
-    Ok(t.get(key).and_then(|v| v.first()).with_context(|| format!("missing {key}"))?.clone())
+    // An empty name is written `""`.
+    Ok(t.get(key).and_then(|v| v.first()).with_context(|| format!("missing {key}"))?.trim_matches('"').to_owned())
 }
 
 fn curve(t: &Tune, prefix: &str) -> Result<Curve> {
@@ -190,8 +193,70 @@ impl VehicleTune {
             skid_volume_scale: num(&t, "SoundSkidVolumeScale")?,
             skid_volume_min: num(&t, "SoundSkidVolumeMin")?,
             skid_volume_max: num(&t, "SoundSkidVolumeMax")?,
+            impact: impact(&t).ok(),
         })
     }
+
+    /// The voices of a pool built at run time, which reads this file (FUN_0021F988 → FUN_0055F3D8); a packed pool holds
+    /// the same values.
+    pub fn pool_sounds(&self) -> PoolSounds {
+        let curve = |c: &Curve| PackedCurve { lo: c.min_y, hi: c.max_y, segments: c.series.iter().filter_map(|s| segment(s)).collect() };
+        let block = |b: &SoundBlock| PoolSoundBlock {
+            name: b.name.clone(),
+            flag: b.flag,
+            min_velocity: b.min_velocity,
+            max_velocity: b.max_velocity,
+            inner_radius: b.inner_radius,
+            outer_radius: b.outer_radius,
+            volume: curve(&b.volume),
+            pitch: curve(&b.pitch),
+        };
+        PoolSounds {
+            drive: block(&self.sound_drive),
+            whoosh: block(&self.sound_whoosh),
+            music: block(&self.sound_music),
+            squeal: block(&self.sound_squeal),
+            music_chance: self.sound_music_chance,
+            horn: self.horn_loop.clone(),
+            horn_volume: self.horn_volume,
+            horn_inner_radius: self.horn_inner_radius,
+            horn_outer_radius: self.horn_outer_radius,
+            horn_rolloff: self.horn_rolloff,
+            skid: self.skid.clone(),
+            skid_pitch_scale: self.skid_pitch_scale,
+            skid_pitch_min: self.skid_pitch_min,
+            skid_pitch_max: self.skid_pitch_max,
+            skid_volume_scale: self.skid_volume_scale,
+            skid_volume_min: self.skid_volume_min,
+            skid_volume_max: self.skid_volume_max,
+            impact: self.impact.clone(),
+        }
+    }
+}
+
+/// A curve's `SeriesK` as its packed segment: the quadratic through its three points; none for an unused one (−1).
+fn segment(points: &[(f32, f32)]) -> Option<[f32; 9]> {
+    let &[(x0, y0), (x1, y1), (x2, y2)] = points else { return None };
+    if x0 < 0.0 {
+        return None;
+    }
+    let d = (x0 - x1) * (x0 - x2) * (x1 - x2);
+    if d == 0.0 {
+        // Two points at one x: the packed pools hold zero coefficients.
+        return Some([x0, y0, x1, y1, x2, y2, 0.0, 0.0, 0.0]);
+    }
+    let a = (x2 * (y1 - y0) + x1 * (y0 - y2) + x0 * (y2 - y1)) / d;
+    let b = (x2 * x2 * (y0 - y1) + x1 * x1 * (y2 - y0) + x0 * x0 * (y1 - y2)) / d;
+    let c = (x1 * x2 * (x1 - x2) * y0 + x2 * x0 * (x2 - x0) * y1 + x0 * x1 * (x0 - x1) * y2) / d;
+    Some([x0, y0, x1, y1, x2, y2, a, b, c])
+}
+
+fn impact(t: &Tune) -> Result<PoolImpact> {
+    let tier = |k: &str| -> Result<PoolImpactTier> {
+        let n = |f: &str| num(t, &format!("ImpactSound.{k}.{f}"));
+        Ok(PoolImpactTier { name: text(t, &format!("ImpactSound.{k}.SoundName"))?, min_volume: n("MinVolume")?, max_volume: n("MaxVolume")?, max_force: n("MaxForce")?, near: n("NearDistance")?, far: n("FarDistance")? })
+    };
+    Ok(PoolImpact { explode: text(t, "ImpactSound.ExplodeSound")?, scrape: text(t, "ImpactSound.ScrapeSound")?, tiers: vec![tier("Small")?, tier("Medium")?, tier("Large")?] })
 }
 
 /// A lit window quad of an ambient vehicle (`m_windows_<i>_*`, 0x60 bytes each in the array at +0x0C).
@@ -631,6 +696,28 @@ mod tests {
 
     fn traffic_dir() -> std::path::PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/tune/traffic")
+    }
+
+    /// A run-time pool's voices come from the `.vehicle` file; the packed pools show what the game makes of one.
+    #[test]
+    fn a_tune_gives_the_voices_its_packed_pool_holds() {
+        let near = |a: f32, b: f32| (a - b).abs() < 1e-3;
+        for city in ["atlanta", "detroit", "sd", "tokyo"] {
+            let Ok(pck) = std::fs::read(traffic_dir().join(format!("../../resources/city/{city}_traffic.pck"))) else { return };
+            for p in packed_pools(&pck).unwrap() {
+                // Tokyo's bus has no file.
+                let Ok(t) = std::fs::read(traffic_dir().join(format!("{}.vehicle", p.name))) else { continue };
+                let (ours, theirs) = (VehicleTune::parse(&String::from_utf8_lossy(&t)).unwrap().pool_sounds(), &p.sounds);
+                for (a, b) in [(&ours.drive, &theirs.drive), (&ours.whoosh, &theirs.whoosh), (&ours.music, &theirs.music), (&ours.squeal, &theirs.squeal)] {
+                    assert_eq!((&a.name, a.flag, a.inner_radius, a.outer_radius), (&b.name, b.flag, b.inner_radius, b.outer_radius), "{city} {}", p.name);
+                    for i in 0..=20 {
+                        let x = i as f32 / 20.0;
+                        assert!(near(a.volume.volume(x), b.volume.volume(x)) && near(a.pitch.value(x), b.pitch.value(x)), "{city} {} {} at {x}: {:?} {:?}", p.name, a.name, a.volume, b.volume);
+                    }
+                }
+                assert_eq!((&ours.horn, &ours.skid, &ours.impact), (&theirs.horn, &theirs.skid, &theirs.impact), "{city} {}", p.name);
+            }
+        }
     }
 
     #[test]

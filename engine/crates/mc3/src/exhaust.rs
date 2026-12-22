@@ -9,8 +9,7 @@
 //! The nitro emitter's `ColorBirth` RGB is the car's nitrous colour (FUN_002ED808's colour argument: car +0x304 →
 //! +0x1340, FUN_002C6648), its alpha kept.
 //!
-//! Not ported: the outlet tables' side-exhaust selection (`UseSideExhaust`) and the VU sprite program's exact quad
-//! (GU-53).
+//! `outlets_for` picks the outlets, the side exhausts' by `UseSideExhaust`; the quad is the VU sprite program's (GU-53).
 
 use crate::particles::{Emitter, Ptx, Sprite};
 use crate::sound::GameRand;

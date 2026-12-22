@@ -5,8 +5,7 @@
 //! The exhaust flames (owner +8 → +0x214, the effect object; particles.md "Car exhaust effect") are driven by the calls
 //! the nitro makes on it, kept in [`Nitro::fx`] for the effect to take ([`crate::exhaust::ExhaustFx::apply`]).
 //!
-//! Not ported: the speech / sound events, the race checkpoints' top-up FUN_002DA470 and the unlimited-nitro flag
-//! DAT_0061624E.
+//! The sounds, the statistics and the unlimited-nitro flag DAT_0061624E are the owner's (`vehicle.rs`, `sound.rs`).
 
 use super::tune::NitroTune;
 use glam::Vec3;
@@ -54,6 +53,12 @@ impl Nitro {
         self.fov = 0.0;
         self.timer = 0.0;
         self.active = false;
+    }
+
+    /// FUN_002DA470, on a lap (the players' FUN_003F3608, all but the last; the AI's FUN_003F3878, every one) and on an
+    /// AI racer's give-up reset (FUN_00403118): the charges raised to min(cap, NitrosMax), never lowered; a burn goes on.
+    pub fn top_up(&mut self) {
+        self.charges = self.charges.max(self.cap.min(self.tune.nitros_max));
     }
 
     /// FUN_002DA558: a charge left, not stuck (FUN_002DA4C8) and not firing.
@@ -132,6 +137,22 @@ mod tests {
 
     fn z350() -> NitroTune {
         NitroTune { nitros_max: 1, nitro_boost_exp: 2.0, nitro_boost_amount: 50.0, nitro_boost_time: 2.5, nitro_fov: 30.0, n14: 1.0, n18: 2.0 }
+    }
+
+    #[test]
+    fn a_lap_tops_the_charges_up() {
+        let mut n = Nitro::new(NitroTune { nitros_max: 3, ..z350() });
+        n.fire();
+        n.top_up();
+        assert_eq!((n.charges, n.active), (3, true));
+        // More than the maximum (a pickup's) stays.
+        n.charges = 5;
+        n.top_up();
+        assert_eq!(n.charges, 5);
+        // The AI's session cap holds.
+        (n.cap, n.charges) = (1, 0);
+        n.top_up();
+        assert_eq!(n.charges, 1);
     }
 
     #[test]

@@ -438,7 +438,7 @@ tires.SetAction(r =>
 
 // Independent rim files keep one vehicle change from loading every rim texture.
 var rimsOut = new Argument<DirectoryInfo>("outdir") { Description = "Output directory." };
-var rims = new Command("rims", "Export the shared rim and spinner meshes by RimMdlIdx.") { archiveArg, rimsOut };
+var rims = new Command("rims", "Export the shared rim, spinner and car brake meshes by RimMdlIdx / BrakeMdlIdx.") { archiveArg, rimsOut };
 rims.SetAction(r =>
 {
     string path = r.GetValue(archiveArg)!.FullName;
@@ -454,10 +454,11 @@ rims.SetAction(r =>
     foreach (var group in model.Parts.GroupBy(p => p.MeshPath.Split('@')[0]))
     {
         string index = group.Key.Split('#')[1];
-        GltfExporter.Export(model with { Parts = group.ToList() }, loader, Path.Combine(dir.FullName, $"rim_{index}.glb"));
-        count++;
+        bool brake = group.Key.StartsWith("brake.ppf");
+        GltfExporter.Export(model with { Parts = group.ToList() }, loader, Path.Combine(dir.FullName, $"{(brake ? "brake" : "rim")}_{index}.glb"));
+        if (!brake) count++;
     }
-    Console.WriteLine($"Exported {count} rims with {model.Parts.Count(p => p.Rim == 0) - count} spinner inserts.");
+    Console.WriteLine($"Exported {count} rims and the cars' brakes.");
 });
 
 // Rear exhaust tips (C-05): the 64 models of exhaust.ppf, by the config's ExhaustRear.

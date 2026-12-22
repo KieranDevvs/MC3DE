@@ -214,6 +214,8 @@ pub struct FeCamera {
     pub traffic_view: Option<Vec3>,
     /// The path's first frame: the traffic and the pedestrians start again (FUN_00219D38, FUN_0045E7C8).
     pub restart_city: bool,
+    /// The path's first frame: its sound starts (the wrapper's +0x10, volume 1).
+    pub transition_sound: bool,
     /// The views' radii the screens last set (`traffic_radii`).
     pub traffic_radii: Option<[f32; 3]>,
 }
@@ -246,6 +248,7 @@ impl FeCamera {
             movie_shown: true,
             traffic_view: None,
             restart_city: false,
+            transition_sound: false,
             traffic_radii: None,
         }
     }
@@ -393,6 +396,7 @@ impl FeCamera {
         if self.key == 0 {
             self.traffic_view = Some(self.eye);
             self.restart_city = true;
+            self.transition_sound = true;
         }
         self.busy = true;
         if !self.started {

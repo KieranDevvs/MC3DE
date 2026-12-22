@@ -515,7 +515,8 @@ FUN_002DD2B8(car, matrix): callers 0x2DD6F8, 0x3DE828 and FUN_003FC5B0 (the race
 
 **Settling at the session's start** (FUN_001A3D50, from the session reset FUN_001A3AA8 at every start, restart and
 replay): 60 world steps with the cars' updates run without input before the first frame, so every car stands on its springs when
-the picture comes up. Measured in the port (2026-12-22): without it the 350Z rose 0.02 m and a Ducati bounced between
+the picture comes up. In a race the pre-race state is entered before (FUN_003EB068 → FUN_003ED250 → state 2, FUN_003EDB50), so the
+players' cars are held in the start-line mode, also against frenzy's full throttle. Measured in the port (2026-12-22): without it the 350Z rose 0.02 m and a Ducati bounced between
 0.01 and 0.07 m in the first quarter second; with it both stand still. `main.rs settle_cars`.
 
 ## Axle (FUN_0026C190, vtable 0x6254F8; AxleFront car +0xF0 = whl0+whl1, AxleBack +0xF4 = whl2+whl3)
@@ -874,9 +875,8 @@ stored at car +0x184 at 0x50BF7C): +0x04 tune, +0x08 owner, +0x0C player index; 
   falls by 0.1 per frame on the car's own turbo while it does not draft (after its hold). Ported
   (`slipstream::Trail`, drawn in main.rs).
 - **Ported** (`carsim::slipstream`, `Car::nitro_step`; the opponents' use, opponent-ai.md "Boosts"): the player's turbo: drafting the opponents, charge, hold and
-  drain, NITRO arbitration with the nitro, the push, and the chase / POV camera FOV and distance values. Not ported:
-  the
-  stats `gSST` / `nSST` and the rumble; the unlock bit is taken as unlocked (X-13).
+  drain, NITRO arbitration with the nitro, the push, and the chase / POV camera FOV and distance values, the stats
+  `gSST` / `nSST`, the camera shake and the rumble; the unlock bit is taken as unlocked (X-13).
 
 ## Measured against the PS2 (V-04, 2026-12-22)
 

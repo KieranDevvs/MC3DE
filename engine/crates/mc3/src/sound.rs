@@ -1,9 +1,8 @@
 //! Game audio: the car engine sound (traced model in `engine_sound.rs`), tyre skids, impacts and music streams.
 //! Assets come from `mc3de audio` (default folder: `<scene dir>/audio`).
 //!
-//! The engine-sound mixing is ported from the game. Its inputs (engine RPM, gear, load) come from an interim
-//! automatic gearbox until the game's drivetrain is ported (checklist GU-03). The skid, impact and music
-//! choices are still interim (GU-04, GU-05).
+//! The engine-sound mixing is ported from the game. Its inputs (engine RPM, gear, load) come from the car
+//! simulation; without one (the offline checks) `InterimDrivetrain` couples the engine to the road speed.
 
 use crate::carsim::engine::{Engine, RAD_TO_RPM};
 use crate::carsim::transmission::Transmission;
@@ -880,8 +879,8 @@ impl TyreSound {
                 self.layers.values_mut().for_each(|s| s.stop(audio));
             }
         }
-        // Surface voices (vtable +0x3C, FUN_00570638), after the skid and suspension. The car's fluid state
-        // (FUN_00263588) is not ported: taken as dry (GU-04).
+        // Surface voices (vtable +0x3C, FUN_00570638), after the skid and suspension. The car's fluid state is
+        // FUN_00263588.
         let surface = self.model.update_surface(wheels, speed, in_fluid, &self.entries).clone();
         if surface.post_sample != self.layer_sample {
             if let Some(old) = self.layers.get_mut(&self.layer_sample) {
@@ -1887,6 +1886,9 @@ pub struct GameAudio {
     /// The traffic slots' voices (traffic.md "Traffic sounds"), by (slot, kind): the slot's binding generation, the
     /// sound's name, its tones and its last listener distance (Doppler, flag 8).
     traffic_voices: HashMap<(usize, crate::traffic_sound::Kind), (u32, String, ToneSet, Option<f32>)>,
+    /// The traffic manager's siren with its last distance, and its reverb request (FUN_00209C20).
+    traffic_siren: Option<(ToneSet, Option<f32>)>,
+    traffic_siren_reverb: Option<(f32, f32, u32)>,
     /// The train segments' voices by (train, car, horn): name, sound, last listener distance (Doppler).
     train_voices: HashMap<(usize, usize, bool), (String, ToneSet, Option<f32>)>,
     /// The `Traffic` mixer group's volume (volumegroup.mix `Traffic.Volume`, group 8) × the SFX option.
@@ -2306,7 +2308,7 @@ impl CarAudio {
     /// voices play on), the horn (+0x64 vt+0x24: stopped), the boost index +0x44 = −1 (the car's `boost_fired`,
     /// cleared by the caller) and +0x15 = 0 (the boost list +0x40 keeps playing), +0x18 / +0x1C / +0x28 / +0x2C = 0,
     /// +0x30 = 2 and +0x17 = 0. The powerup voices +0x48 / +0x4C are `GameAudio`'s (`reset_racer`); the bike loop
-    /// +0x7C is not ported (audio.md "Cheat-only bike loop").
+    /// +0x7C has no shipped sounds (audio.md "Cheat-only bike loop").
     fn reset(&mut self, audio: &Audio) {
         if let Some((_, t, on)) = &mut self.siren {
             *on = false;
@@ -2664,7 +2666,7 @@ impl GameAudio {
             })
             .collect();
         let car = CarAudio::load(&mut banks, root, car, false, levels);
-        let mut all = GameAudio { audio, car, local_cars: Vec::new(), music, speech, upgrade_line_pending: false, scream_accum: 0.0, banks, ability: None, hud_sounds: HashMap::new(), splash_voices: HashMap::new(), powerup_voices: HashMap::new(), front_end: None, sst_last: 0.0, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], reverb: Default::default(), fe_bank: false, garage_bank: false, pre_race: false, opponent_engines: Vec::new(), prop_voices: HashMap::new(), impacts_volume: 0.0, whoosh_volume: 0.0, traffic_voices: HashMap::new(), train_voices: HashMap::new(), traffic_volume: 0.0, traffic_impacts: HashMap::new(), default_volume: 0.0, rain: None, ambient_volume: 0.0, groups, options: None, mute_on_pause, paused: false };
+        let mut all = GameAudio { audio, car, local_cars: Vec::new(), music, speech, upgrade_line_pending: false, scream_accum: 0.0, banks, ability: None, hud_sounds: HashMap::new(), splash_voices: HashMap::new(), powerup_voices: HashMap::new(), front_end: None, sst_last: 0.0, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], reverb: Default::default(), fe_bank: false, garage_bank: false, pre_race: false, opponent_engines: Vec::new(), prop_voices: HashMap::new(), impacts_volume: 0.0, whoosh_volume: 0.0, traffic_voices: HashMap::new(), traffic_siren: None, traffic_siren_reverb: None, train_voices: HashMap::new(), traffic_volume: 0.0, traffic_impacts: HashMap::new(), default_volume: 0.0, rain: None, ambient_volume: 0.0, groups, options: None, mute_on_pause, paused: false };
         all.sync_options();
         all
     }
@@ -2791,6 +2793,7 @@ impl GameAudio {
             }
             ts.impact_playing[pool] |= set.playing(&self.audio);
         }
+        self.update_traffic_siren(&mut ts.siren, listeners);
         let mut seen = std::collections::HashSet::new();
         for (slot, generation, kind, v) in ts.voices() {
             seen.insert((slot, kind));
@@ -2826,6 +2829,36 @@ impl GameAudio {
                 set.kill(&self.audio);
             }
         }
+    }
+
+    /// The emergency vehicles' siren (FUN_00216DB8 → FUN_0044F090, FUN_00209C20): in the `Traffic` group, with the
+    /// default rolloff and flags 0x108 (Doppler, the distance change scaled by 0.125).
+    fn update_traffic_siren(&mut self, siren: &mut crate::traffic_sound::Siren, listeners: &[(glam::Vec3, glam::Vec3, glam::Vec3)]) {
+        let Some(at) = siren.position else {
+            siren.gain = 0.0;
+            if let Some((mut set, _)) = self.traffic_siren.take() {
+                set.kill(&self.audio);
+            }
+            return;
+        };
+        let (distance, pan) = if listeners.is_empty() { (f32::INFINITY, 0.0) } else { nearest_listener(listeners, at) };
+        let (set, last) = self.traffic_siren.get_or_insert_with(|| {
+            let mut set = self.banks.tones(engine_sound::SIREN_SAMPLE, "Sirens_Helicopt");
+            set.mix = 8;
+            (set, None)
+        });
+        let doppler = if distance.is_finite() { (340.0 / ((distance - last.unwrap_or(distance)) * 60.0 * 0.125 + 340.0)).clamp(0.125, 4.0) } else { 1.0 };
+        *last = distance.is_finite().then_some(distance);
+        let (near, far) = crate::traffic_sound::Siren::RADII;
+        siren.gain = positional_gain(distance, near, far, 2.0);
+        if set.playing(&self.audio) {
+            let (closest, furthest) = crate::traffic_sound::Siren::REVERB;
+            self.traffic_siren_reverb = Some(crate::audio_reverb::siren_request(furthest, closest, siren.gain));
+        }
+        PLAY_PAN.with(|c| c.set(play_pan_degrees(pan)));
+        set.repan();
+        set.drive(&self.audio, 1.0, siren.gain * self.traffic_volume, doppler);
+        PLAY_PAN.with(|c| c.set(0));
     }
 
     /// Per frame: the train segments' voices (trains.md "Sounds"; FUN_00213C08 per segment): each is placed at its
@@ -3549,6 +3582,9 @@ impl GameAudio {
         for (_, (_, _, mut set, _)) in self.traffic_voices.drain() {
             set.kill(&self.audio);
         }
+        if let Some((mut set, _)) = self.traffic_siren.take() {
+            set.kill(&self.audio);
+        }
         for (_, (_, mut set, _)) in self.train_voices.drain() {
             set.kill(&self.audio);
         }
@@ -3620,6 +3656,9 @@ impl GameAudio {
             if let Some((level, depth, kind)) = c.reverb_request {
                 self.reverb.request(level, depth, kind);
             }
+        }
+        if let Some((level, depth, kind)) = self.traffic_siren_reverb.take() {
+            self.reverb.request(level, depth, kind);
         }
         let sent = self.reverb.update();
         self.send_reverb(sent);

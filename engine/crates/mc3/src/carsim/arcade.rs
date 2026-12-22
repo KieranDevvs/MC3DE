@@ -128,6 +128,8 @@ pub struct Arcade {
     /// V +0x12 lean state (0, ±1, ±99), V +0x48 cooldown frames, V +0x28 lean target roll, V +0x2C previous lean
     /// error, V +0x44 airtime.
     pub lean_state: i32,
+    /// The two-wheel lean's torque ran this step (0x2D6A.., the statistic gm2W's test).
+    pub leaning: bool,
     pub cooldown: i32,
     pub lean_target: f32,
     pub lean_prev: f32,
@@ -170,6 +172,7 @@ impl Arcade {
             envelope: 0.0,
             burnout_yaw: 0.0,
             lean_state: 0,
+            leaning: false,
             cooldown: 0,
             lean_target: 0.0,
             lean_prev: 0.0,
@@ -284,8 +287,9 @@ impl Arcade {
     /// Branch H, air control (vehicle-arcade.md §2.10), gate `(car+0x14C & 1) == 0 && (V+0x14 & 0x40000)`. Active
     /// with the stunt button held once the car has been airborne for more than 0.1 s (the wrapper's vtable +0x38 is
     /// car +0x154, the airtime; `q` = obj4 +0x5E is 0 for the player car (0x50BCF0), so the threshold is 0.1·DAT_00618E50 = 0.1), with
-    /// no lean in progress: yaw from stick X, pitch from stick Y, and the roll levelled by a PD controller.
-    pub fn air_control(&mut self, sim: &CarSim, body: &mut RigidBody) {
+    /// no lean in progress: yaw from stick X, pitch from stick Y, and the roll levelled by a PD controller. An AI car
+    /// (`ai`, +0x5E) starts at once and its levelling is five times as strong.
+    pub fn air_control(&mut self, sim: &CarSim, body: &mut RigidBody, ai: bool) {
         if self.flags & 0x40000 == 0 {
             return;
         }
@@ -295,7 +299,7 @@ impl Arcade {
         let roll_now = r.col(0).y.clamp(-1.0, 1.0).asin();
         let inp = self.inputs;
         // V+0x10 is never written by the ported code (0).
-        if inp.flags & 1 != 0 && 0.1 < sim.airtime && self.lean_state == 0 && (0.0 < t.yaw || 0.0 < t.pitch || 0.0 < t.roll_torque) {
+        if inp.flags & 1 != 0 && (if ai { 0.0 } else { 0.1 }) < sim.airtime && self.lean_state == 0 && (0.0 < t.yaw || 0.0 < t.pitch || 0.0 < t.roll_torque) {
             let inertia = sim.mass_properties().principal_inertia();
             // FUN_0057B0E8: yaw about R1 (×Iy); FUN_0057B018: pitch about R0 (×Ix).
             body.add_torque(r.col(1) * (-t.yaw * inp.stick_x * inertia.y), true);
@@ -308,7 +312,7 @@ impl Arcade {
                 k = t.roll_torque / t.roll_limit;
             }
             let sq = if 0.0 < k { k.sqrt() } else { 0.0 };
-            let tq = k * roll + 2.0 * t.roll_damp * sq * d;
+            let tq = (k * roll + 2.0 * t.roll_damp * sq * d) * if ai { 5.0 } else { 1.0 };
             // FUN_0057B080: roll about R2 (×Iz).
             body.add_torque(r.col(2) * (-tq * inertia.z), true);
         } else {
@@ -319,6 +323,7 @@ impl Arcade {
     /// Branch D: two-wheel lean (flag 0x80000, four wheels). `com` is the sim's COM (model space); returns the new
     /// model-space COM when the lean moves it.
     pub fn lean(&mut self, sim: &mut CarSim, body: &mut RigidBody) -> Option<Vec3> {
+        self.leaning = false;
         if self.flags & FLAG_LEAN == 0 || sim.wheels.len() != 4 {
             return None;
         }
@@ -393,6 +398,7 @@ impl Arcade {
             return Some(base_com);
         }
         if 0.0 < t.lean {
+            self.leaning = true;
             let (a, b, wa, wb) = if self.lean_state < 0 { (2, 0, &sim.wheels[2], &sim.wheels[0]) } else { (3, 1, &sim.wheels[3], &sim.wheels[1]) };
             let _ = (a, b);
             let nsum = wa.normal + wb.normal;

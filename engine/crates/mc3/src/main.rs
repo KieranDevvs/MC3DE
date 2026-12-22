@@ -522,6 +522,8 @@ struct Args {
     /// A career race's difficulty inputs (DAT_00619B00 = 2): the current race record's `CareerOrder` (+0x25), its
     /// preset flow (FUN_004CFDF8), `RetryScore` (+0x0C) and `TargetRetryScore` (+0x08).
     career_difficulty: Option<(i32, usize, f32, f32, f32)>,
+    /// The current race record names a hookman (FUN_004C7D28 → +5).
+    career_hookman: bool,
     /// The career cruise's hookmen mediator (vt+0x34 FUN_003F6C10): the career difficulty (FUN_004C2368, flow 1 in
     /// Tokyo) over the career order's (FUN_004C2258 at +0xABD), and the current career race's retry score and
     /// target (FUN_004C7D28) for the fail-safe fade (FUN_003F6418).
@@ -768,6 +770,7 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
         race_setup: None,
         opponent_call: None,
         career_difficulty: None,
+        career_hookman: false,
         hookman_difficulty: None,
         career_logos: None,
         replay_seed: None,
@@ -1866,16 +1869,17 @@ fn lap_messages(progress: &race::RaceProgress, lap_text: &mut (i32, f32), string
 /// The career cruise class's vt+0xF0 FUN_003E8050 (`find_hook`, the HUD arrow and the cops' destination): the
 /// followed hookman car's position (+0x12C8: the car's matrix +0x34..+0x3C), else the start beacon of the raced car's
 /// race (+0x12CC: FUN_003E88A0's open race, its `.loc` record +0x14..+0x1C, `hook_start`), else the map waypoint
-/// DAT_00615C1C (FUN_00281200: that open race's beacon, FUN_003E89A0) or the knowledge base's named start +0x40 (the
-/// location named in the player's map list, FUN_0028A718, position +0x38..+0x40); none without. The waypoint and the
-/// named start are set only by the career map screen (FUN_00289B00 / FUN_00289B60, U-04) and the map's own update
-/// FUN_0027D2F0 / FUN_00289A30, which follows a chased hookman's race (only while +0x12C8 / +0x12CC is set, the first
-/// two branches) and is cleared on its loss (FUN_00281578), so the port has neither.
-fn find_hook_point(opponents: &[OpponentCar], hookmen: &hookman::Hookmen, hook_start: Option<Vec3>, world: &vehicle::World) -> Option<Vec3> {
+/// DAT_00615C1C (FUN_00281200: that open race's hookman car or beacon, FUN_003E89A0) or the knowledge base's named start
+/// +0x40 (the location named in the player's map list, FUN_0028A718, position +0x38..+0x40), both `chosen`; none
+/// without. The career map screen sets them (FUN_00289B00 / FUN_00289B60, `resolve_destination`), as does a one-shot
+/// race's start (FUN_004C7A40, `track_nav_target`); a chased hookman's race (the map's updates FUN_0027D2F0 /
+/// FUN_00289A30 set it too) is the first two branches, and its loss
+/// clears them (FUN_00281578).
+fn find_hook_point(opponents: &[OpponentCar], hookmen: &hookman::Hookmen, hook_start: Option<Vec3>, chosen: Option<&nav_events::Event>, world: &vehicle::World) -> Option<Vec3> {
     if let Some(k) = hookmen.followed {
         return opponents.iter().filter(|o| o.hook.is_some()).nth(k).map(|o| o.car.pose(world).w_axis.truncate());
     }
-    hookmen.raced.and(hook_start)
+    hookmen.raced.and(hook_start).or_else(|| chosen.map(|e| e.pos))
 }
 
 /// The session's battle fields for race type `k`: FUN_0033EB28's set-up defaults (`frontend::BattleOptions::defaults`)
@@ -1997,6 +2001,29 @@ fn tag_splash(strings: &strings::Strings, list: &[Option<usize>], opponents: &[O
     }
 }
 
+/// FUN_003F4C20 on every local player's HUD but `skip`'s (0 the first player): splash 11 `splash_player_finished`,
+/// `%s %s` of the racer's name and `PL_Finished`. Its callers (an AI racer's finish FUN_003F5568, a local player's
+/// FUN_003F4D10) show it outside Last Man Out (session +0x46) and race states 7, 10 and 11.
+fn finished_message(strings: &strings::Strings, name: &str, at: f32, skip: Option<usize>, first: &mut Vec<hud::SplashEvent>, locals: &mut [Vec<hud::SplashEvent>]) {
+    let text = format!("{name} {}", strings.get("PL_Finished"));
+    for (slot, q) in std::iter::once(first).chain(locals).enumerate() {
+        if skip != Some(slot) {
+            q.push(hud::SplashEvent { index: 11, at, text: text.clone() });
+        }
+    }
+}
+
+#[test]
+fn a_finish_is_announced_to_the_other_players() {
+    let strings = strings::Strings::default();
+    let (mut first, mut locals) = (Vec::new(), [Vec::new()]);
+    finished_message(&strings, "Angel", 5.0, None, &mut first, &mut locals);
+    finished_message(&strings, "Player 2", 6.0, Some(1), &mut first, &mut locals);
+    assert_eq!(first.iter().map(|s| (s.index, s.at)).collect::<Vec<_>>(), [(11, 5.0), (11, 6.0)]);
+    assert!(first[0].text.starts_with("Angel ") && first[1].text.starts_with("Player 2 "));
+    assert_eq!(locals[0].len(), 1);
+}
+
 fn finish_splash(strings: &strings::Strings, progress: &race::RaceProgress, won: bool, timeout: bool, place: i32) -> (u8, String) {
     if progress.race_type == 21 {
         (0, String::new())
@@ -2109,6 +2136,52 @@ fn mount_rim(scene: &mut Scene, dir: &std::path::Path, index: u8) -> Result<()> 
     Ok(())
 }
 
+/// The rim diameter a car's brake model stops growing at, in inches, front and rear (model +0x11C8; car-definition.md
+/// "Brake discs and calipers").
+fn brake_cap(model: u8, axle: usize) -> u8 {
+    let front = match model {
+        1 | 2 => 17,
+        3 => 19,
+        _ => 15,
+    };
+    front - 2 * axle as u8
+}
+
+/// The fitted brakes on a car's four wheels: the disc and caliper of `BrakeMdlIdx`, their two radial rows
+/// min(rim inches, cap) × 0.0254 (FUN_00304278 0x30470C..). A bike keeps its discs.
+fn mount_brakes(scene: &mut Scene, dir: &std::path::Path, fit: garage::Fitment) -> Result<()> {
+    let is_brake = |name: &str| name.contains("brake.ppf");
+    let mut mounts: Vec<glam::Mat4> = scene.instances.iter().filter(|i| is_brake(&i.name)).map(|i| i.transform).collect();
+    if mounts.len() != 4 || 3 < fit.models[3] {
+        return Ok(());
+    }
+    for m in &mut mounts {
+        let axle = usize::from(m.w_axis.z >= 0.0);
+        let size = f32::from(fit.dimensions[6 + axle].min(brake_cap(fit.models[3], axle))) * 0.0254;
+        m.y_axis = m.y_axis.normalize() * size;
+        m.z_axis = m.z_axis.normalize() * size;
+    }
+    let index = fit.models[3];
+    let mut parts = Scene::load(dir.join(format!("rims/brake_{index}.glb")))?;
+    let part = parts.instances.pop().filter(|i| i.name.ends_with(&format!("brake.ppf#{index}"))).context("brake library index mismatch")?;
+    parts.instances = mounts.iter().map(|m| {
+        let mut placed = part.clone();
+        placed.transform = *m;
+        placed
+    }).collect();
+    scene.instances.retain(|i| !is_brake(&i.name));
+    scene.append(parts);
+    log::info!("mounted brakes {index}");
+    Ok(())
+}
+
+#[test]
+fn a_brake_level_picks_the_disc_and_its_size_limit() {
+    let size = |level: u8| [0, 1].map(|axle| brake_cap(garage::brake_model(level), axle));
+    assert_eq!([0, 1, 2].map(garage::brake_model), [0, 2, 3]);
+    assert_eq!([0, 1, 2].map(size), [[15, 13], [17, 15], [19, 17]]);
+}
+
 /// 60 world steps (FUN_004F2630), each followed by the frame update of `cars` (FUN_002C3338) without input: the finishing
 /// grid's (FUN_003DD5F0) and the session's start (FUN_001A3D50).
 fn settle_cars(world: &mut World, mut cars: Vec<&mut Car>, props: [&mut Option<props::Props>; 2]) {
@@ -2212,7 +2285,7 @@ fn split_layout(players: usize) -> u32 {
 /// of 0x3DC6F8's switch: 2 side by side 3 m apart; 3..4 in two 3 m columns of rows 6 m apart centred on the point;
 /// 5 and 6 three-wide rows (5's back row of two shifted 1.5 m across); 7 a diamond (±1.5 m across at ±3 m, the
 /// middle column at −6, 0 and +6 m); 8 three rows of three from 6 m ahead, the back row of two shifted 0.5 m. The
-/// network game's use of the opponents' places (+0x108, FUN_004B7218) is not ported.
+/// network game's use of the opponents' places (+0x108, FUN_004B7218) is online only (M-04).
 fn grid_offset(slot: usize, players: usize, heading: f32, user: bool) -> Vec3 {
     if !(2..=8).contains(&players) {
         return Vec3::ZERO;
@@ -2754,6 +2827,8 @@ struct Game {
     career_logos: Option<(usize, u32)>,
     /// The R* logos collected this session (city, bit), for the career's `collect` (FUN_004C9468).
     logos_collected: Vec<(usize, u32)>,
+    /// A local player passed a checkpoint this frame (FUN_003F3DC8's sound, `race::checkpoint_sounds`).
+    checkpoint_sound: bool,
     /// Race state +0x26: Go to Menus in career left the race through state 10 (the save, then the front end).
     to_menus: bool,
     /// Race state +0x38: state 11 ran the career's update and leave (here also: the menus exit ran).
@@ -2793,6 +2868,8 @@ struct Game {
     control_parked: std::collections::HashSet<usize>,
     /// The session's team mode DAT_00619B10 +0x24 is not 0 (a team session), for the results screen's score lists.
     teams_on: bool,
+    /// A career race against a hookman (the current record's +5 is not −1): the first racer's icon colour.
+    hookman_race: bool,
     /// The session's team mode DAT_00619B10 +0x24 (0 none), for the HUD colour's team override (FUN_00271E30).
     team_mode: i32,
     /// Session +0x34: tag's handicap or capture the flag's heavy flag (`frontend::BattleOptions::flag`).
@@ -3401,7 +3478,7 @@ impl Game {
     /// FUN_003EE418, race state 10's enter: with one local player (session +0x50) outside a replay, offline
     /// (DAT_00619D5C +0x10 < 0), a save with changes (FUN_001B1670) and a save loaded (the save manager's name
     /// +0x293E0, set when a save is loaded or made) the profile is saved (FUN_001B0068(…, 1, 0, 0, 0, 0)); the
-    /// front end's +0x21A records whether it was (the save message, not ported).
+    /// front end's +0x21A records whether it was (the save message; the card write is instant here, so it is never drawn, pc-save.md).
     fn race_save_point(&mut self) {
         // FUN_001B1670: the options' changed byte DAT_006F2CBC or the career's +0x20.
         if !self.local_controls.is_empty() || !(self.save_changed || self.career_changed) || !self.autosave_on() {
@@ -3502,6 +3579,14 @@ impl Game {
         }
         // The session reset every start, restart and replay ends with (FUN_001A3AA8) settles every car on its wheels
         // before the first frame (FUN_001A3D50). The garage places its car itself.
+        // A race's pre-race state is entered first (FUN_003EB068 → FUN_003EDB50), so the players' cars are in the
+        // start-line mode: held, also against frenzy's full throttle (FUN_003F7640).
+        if let Some((_, clock)) = &game.race {
+            let line = (clock.state < 4).then_some(clock.time);
+            for car in game.car.iter_mut().chain(game.opponents.iter_mut().filter(|o| o.local.is_some()).map(|o| &mut o.car)) {
+                car.start_line = line;
+            }
+        }
         if let (false, Some(world)) = (args.garage, &mut game.world) {
             let cars = game.car.iter_mut().chain(game.opponents.iter_mut().map(|o| &mut o.car)).collect();
             settle_cars(world, cars, [&mut game.props, &mut game.race_props]);
@@ -3681,6 +3766,7 @@ impl Game {
             career_session: false,
             career_logos: None,
             logos_collected: Vec::new(),
+            checkpoint_sound: false,
             race_reported: false,
             rewards_done: false,
             career_realised: None,
@@ -3695,6 +3781,7 @@ impl Game {
             hook_start: None,
             control_parked: Default::default(),
             teams_on: false,
+            hookman_race: false,
             team_mode: 0,
             battle_flag: false,
             locks_race_kind: None,
@@ -4043,7 +4130,7 @@ impl Game {
                     _ => None,
                 };
                 if cruise_race.opponents.len() != 1 {
-                    log::warn!("hookman car {:#x}: {} has {} opponents, not one (not ported)", h.uid, h.cruise, cruise_race.opponents.len());
+                    log::warn!("hookman car {:#x}: {} has {} opponents, not one", h.uid, h.cruise, cruise_race.opponents.len());
                     continue;
                 }
                 let mut o = cruise_race.opponents[0].clone();
@@ -4535,7 +4622,7 @@ impl Game {
                                     pg.set_state(prop, state, false);
                                 }
                             }
-                            triggers::Action::Garage { city } => log::debug!("race: garage line for city {city} (FUN_003F0328, not ported)"),
+                            triggers::Action::Garage { city } => log::debug!("race: garage line for city {city} fired by a reset"),
                             _ => traffic.ambient_action(a),
                         }
                     }
@@ -4561,6 +4648,11 @@ impl Game {
                 && let Err(e) = mount_rim(&mut car_scene, &game.scene_dir, index)
             {
                 log::warn!("keeping stock rims: {e:#}");
+            }
+            if let Some(fit) = wheels
+                && let Err(e) = mount_brakes(&mut car_scene, &game.scene_dir, fit)
+            {
+                log::warn!("keeping stock brakes: {e:#}");
             }
             // R-08: the car draw FUN_002FD4A8 copies the state defaults before each car's materials.
             car_scene.resolve_material_states(mc3_assets::gs::RenderState::CARS);
@@ -5357,6 +5449,7 @@ impl Game {
             let battle = race_kind.map(|k| battle_options(args, k as i32));
             let battle_time = battle.map_or(0.0, |b| (b.time * 60) as f32);
             game.team_mode = battle.map_or(0, |b| b.teams);
+            game.hookman_race = args.career_hookman;
             game.battle_flag = battle.is_some_and(|b| b.flag);
             game.teams_on = game.team_mode != 0;
             // Tag: FUN_003CF348's +0x12C1 = session +0x24 ≠ 0 with the vehicles' teams (+0x30).
@@ -5504,7 +5597,7 @@ impl Game {
                     });
                     game.editor = Some(Box::new(e));
                     game.use_chase = false;
-                    // FUN_002721E8 in app state 6 draws the splashes and the global map (+0x1C, not ported here) only.
+                    // FUN_002721E8 in app state 6 draws the splashes and the global map (+0x1C, `Hud::editor_map`) only.
                     game.hud_on = false;
                 }
                 Err(e) => log::warn!("race editor: {e:#}"),
@@ -5921,8 +6014,8 @@ impl Game {
 
     /// The holders once a frame (game step `dt`): the player's IN_ZONE press fires the held type when it can (the
     /// controller's FUN_0050E578 sets flag 0x10, FUN_0050CE60 → FUN_002DB6A0 with LOOKBACK as the backwards flag),
-    /// then every racer's holder update FUN_002DAEC8 (the vehicle update FUN_002C35F8 at 0x2C3734). The AI's use is
-    /// not ported. True when the press fired one.
+    /// then every racer's holder update FUN_002DAEC8 (the vehicle update FUN_002C35F8 at 0x2C3734), the AI's use
+    /// with it. True when the press fired one.
     fn powerup_step(&mut self, controls: &Controls, dt: f32) -> bool {
         if self.holders.is_empty() || self.world.is_none() {
             return false;
@@ -5981,14 +6074,21 @@ impl Game {
     /// The racers' powerup use in their step FUN_003FC940 (after the reactions, so per physics step): past 5 s of race
     /// clock, for each local player (FUN_00514528 order) and then each other AI racer (DAT_00618B68) within 50 m in x /
     /// z whose holder's effect is not Stealth (FUN_002DB4A0 ≠ 4), FUN_003FD6C0 → FUN_003FD3F0 (`powerups::ai_roll`)
-    /// while no action is pending (+0x133); the team test before it (race +0x84 == 3 or the session's +0x24: the same
-    /// team, other +0x30 / racer +0x40, is skipped) has no team data in the port, so every car counts. Then the stuck
+    /// while no action is pending (+0x133); in team modes (session +0x24, `team_mode`) a car of the racer's own team
+    /// (other +0x30 / racer +0x40) is skipped before it. Then the stuck
     /// test FUN_003FD2A0 (`powerups::ai_stuck`). An action reaches the driver in the same racer update (FUN_004032A8 →
     /// FUN_003FB948 clears the timer; FUN_00417300 flags 0x10 / 0x20 → FUN_002DB6A0), which fires the holder.
     #[allow(clippy::too_many_arguments)]
-    fn ai_powerups(world: &vehicle::World, player: Option<&vehicle::Car>, opponents: &mut [OpponentCar], held_types: &mut [u32], holders: &mut [powerups::Holder], tunes: &[powerups::PowerupTune], pending: &mut Vec<powerups::Fx>, clock: f32, dt: f32) {
+    fn ai_powerups(world: &vehicle::World, player: Option<&vehicle::Car>, opponents: &mut [OpponentCar], held_types: &mut [u32], holders: &mut [powerups::Holder], tunes: &[powerups::PowerupTune], pending: &mut Vec<powerups::Fx>, clock: f32, dt: f32, team_mode: i32) {
         if holders.is_empty() {
             return;
+        }
+        // By holder slot; a racer from a cop record keeps the constructor's team 0.
+        let mut teams = vec![0; opponents.len() + 1];
+        if team_mode != 0 {
+            for (v, t) in vehicle_list(opponents).iter().zip(race_teams(opponents, team_mode)) {
+                teams[v.map_or(0, |k| k + 1)] = t;
+            }
         }
         let mut sim_rand = engine_sound::Lcg::default();
         let mut rand = || sim_rand.next01();
@@ -6019,7 +6119,7 @@ impl Game {
                 let near = players.iter().map(|p| (p.1, p.2)).chain(racers.iter().copied().filter(|r| r.0 != slot));
                 for (other, at) in near {
                     let close = (me.pos.x - at.x).powi(2) + (me.pos.z - at.z).powi(2) < 2500.0;
-                    if !close || holders.get(other).is_some_and(|t| t.active_kind() == powerups::STEALTH) || action != 0 {
+                    if !close || holders.get(other).is_some_and(|t| t.active_kind() == powerups::STEALTH) || action != 0 || (team_mode != 0 && teams.get(other) == teams.get(slot)) {
                         continue;
                     }
                     action = powerups::ai_roll(held, h, opponents[i].powerup_timer, &me, at, &tunes, &mut rand);
@@ -6082,8 +6182,7 @@ impl Game {
     /// wheels' grip / 10), Reverse Steering (0x40, the steer negated), Stop (2, full brake), Go (FUN_002F5C90: 9 and
     /// the unlimited nitro fired), each cleared to 0 at the end; Shield (FUN_002F5A68: the damage object's mode 2, no
     /// damage) and Quad Damage (mode 0x10, the impacts × 16); Stealth (FUN_002F3860: the car a ghost, groups 0x800,
-    /// the old ones restored by FUN_002F38C0); Disruptor on an AI racer; Bouncy; Decoy does nothing. Swap Position,
-    /// Pulse and the Disruptor's player overlay are not ported (G-10).
+    /// the old ones restored by FUN_002F38C0); Disruptor on an AI racer; Bouncy; Decoy does nothing.
     /// Pulse's per-frame slot (vt+0x28, FUN_002F5ED0) on racer `i`: its blast (holder +0x20) moved to the car's position
     /// raised by +0xE0 (FUN_002BFC98: an identity matrix there), and the shared explosion object (+0xE4) given the
     /// car's matrix (whatever occupies either slot now, as the game's stale pointers do).
@@ -6228,7 +6327,8 @@ impl Game {
                 log::info!("powerup: racer {i} swaps places with the vehicle list's entry 1");
             }
             3 | 12 => {}
-            _ => log::info!("powerup: type {kind}'s effect is not ported (G-10)"),
+            // Guns and Missile (13, 14) are cleared at every race load (FUN_00550FA0); Nitro (0) is never held.
+            _ => log::debug!("powerup: type {kind} has no effect"),
         }
     }
 
@@ -7570,8 +7670,9 @@ impl Game {
     /// reset there (vt+0x24(1): FUN_0051B718 stores it as the car's respawn point +0x80 / +0x8C, FUN_002DCFD8 puts it
     /// on the ground, the car reset moves the car), its nitro charges (car +0x180 +0x12) kept across the reset's
     /// refill; then 60 world steps (FUN_004F2630), each followed by the vehicles' frame updates (FUN_002C3338), settle them
-    /// within the frame (the port's step with its contact hooks alone, GU-98). Not ported (GU-98): the held powerup
-    /// re-applied (FUN_002DB538 with vehicle +0x44 +0x3C).
+    /// within the frame (the port's step with its contact hooks alone, GU-98). The reset ends each
+    /// racer's powerup effect and shot (FUN_0051B790 → FUN_002C2FF0 → FUN_002DADB8); the type it held (+0x44 → +0x3C) is
+    /// given back (FUN_002DB538), a local player's with its pickup notice (FUN_002DBE58) on the HUD just reset.
     /// Race vt+0xE0 FUN_003DF2B8 (race state 9, offline with one local player): with a finishing camera (+0x73C),
     /// FUN_003DF3C0 makes it every local player's camera (FUN_00518878) and FUN_003F0ED0 starts it (time 0), then the
     /// same resets as the outro: the props (FUN_003920C8, `reset_props`), the traffic (FUN_0021DC60),
@@ -7682,6 +7783,12 @@ impl Game {
         let n = self.finishing_grid.len();
         let mut placed = 0;
         let player_placed = self.car.as_ref().is_some_and(|c| c.start_line.is_none());
+        let reset: Vec<usize> = std::iter::once((0, self.car.as_ref()))
+            .chain(self.opponents.iter().enumerate().filter(|(_, o)| !o.cop).map(|(k, o)| (k + 1, Some(&o.car))))
+            .take(n)
+            .filter(|(_, c)| c.is_some_and(|c| c.start_line.is_none()))
+            .map(|(k, _)| k)
+            .collect();
         for (car, &spot) in self.car.iter_mut().chain(self.opponents.iter_mut().filter(|o| !o.cop).map(|o| &mut o.car)).zip(&self.finishing_grid) {
             if car.start_line.is_some() {
                 continue;
@@ -7737,6 +7844,23 @@ impl Game {
             self.splashes.clear();
             self.hud_reset = true;
             self.map_zoom_reset.set(true);
+        }
+        for i in reset {
+            let kind = self.held.get(i).copied().unwrap_or(pickups::NONE);
+            self.reset_holder(i);
+            if kind == pickups::NONE {
+                continue;
+            }
+            self.held[i] = kind;
+            if i == 0 {
+                if let Some(id) = pickups::NAMES.get(kind as usize) {
+                    let text = self.strings.get(id).to_owned();
+                    self.splashes.push(hud::SplashEvent { index: 21, at: self.clock, text });
+                }
+                if let Some(snd) = self.pickup_start_sounds.get(kind as usize).filter(|n| !n.is_empty()) {
+                    self.powerup_sound_events.push(snd.clone());
+                }
+            }
         }
         log::info!("race end: {placed} racers on the finishing grid");
     }
@@ -8300,7 +8424,7 @@ impl Game {
             if go {
                 log::info!("race: go");
                 // FUN_003EDF18: splash 3 (`msg_go`) unless the session's race type is 0 (roam) or 16 (lose the cops:
-                // splash 5, the `hud_lose_cops` text, not ported, GU-61).
+                // splash 5, the `hud_lose_cops` text; no shipped race has it, GU-61).
                 if clock.race_type != 0 && clock.race_type != 16 {
                     for q in std::iter::once(&mut self.splashes).chain(self.local_splashes.iter_mut()) {
                         q.push(hud::SplashEvent { index: 3, at: self.clock, text: String::new() });
@@ -8367,6 +8491,8 @@ impl Game {
                 a.record_split(progress.racer.passed, progress.racer.last_pass, progress.racer.lap_start);
             }
             progress.racer.trip = self.trip.distance;
+            // FUN_003F24C0 in the career: a lap that beats the target is the last.
+            progress.last_lap_at = self.autocross.as_ref().filter(|_| self.career_session).and_then(|a| a.career_target());
             let mut events = progress.update(clock.time, p);
             // The race update's trigger manager (FUN_003DD188 → FUN_005A5BD0): each racer's latest physics step (from `trigger_prev`, set at each step's start, to now).
             if let Some(t) = &mut self.triggers {
@@ -8385,7 +8511,7 @@ impl Game {
                 t.update(clock.time, &pairs[..1], &pairs[1..], &mut out);
                 for a in out {
                     match a {
-                        triggers::Action::Other { kind, index } => log::debug!("race {:.2} s: trigger event {kind} ({index}) not ported", clock.time),
+                        triggers::Action::Other { kind, index } => log::debug!("race {:.2} s: trigger event {kind} ({index}), which no shipped race has", clock.time),
                         triggers::Action::Racer { .. } | triggers::Action::RacerPrepare(_) => {
                             racer_action(&mut self.opponents, a);
                             continue;
@@ -8454,7 +8580,7 @@ impl Game {
             if let Some(a) = &mut self.autocross {
                 for e in &events {
                     if let race::Event::Lap(_) | race::Event::Finished(_) = e {
-                        a.lap(progress.racer.best_lap);
+                        a.lap(progress.racer.best_lap, self.career_session);
                     }
                     if let race::Event::Finished(_) = e {
                         let place = a.place(progress.racer.best_lap);
@@ -8679,6 +8805,9 @@ impl Game {
                     if let (true, Some(q)) = (index != 0, o.local.and_then(|s| self.local_splashes.get_mut(s - 1))) {
                         q.push(hud::SplashEvent { index, at: self.clock, text });
                     }
+                    if self.last_man.is_none() && !matches!(clock.state, 7 | 10 | 11) && !self.replaying {
+                        finished_message(&self.strings, &o.name, self.clock, o.local, &mut self.splashes, &mut self.local_splashes);
+                    }
                     let steer = o.car.sim.as_ref().map_or(0.0, |s| s.inputs.steer);
                     o.car.finish_steer = Some(if steer < 0.0 { -1.0 } else { 1.0 });
                     timed_out = true;
@@ -8727,8 +8856,14 @@ impl Game {
             {
                 m.lap = true;
             }
+            // FUN_003F3DC8: a checkpoint that does not complete the lap sounds.
+            self.checkpoint_sound |= race::checkpoint_sounds(&events, progress.race_type);
             for e in events {
                 log::info!("race {:.2} s: {e:?}", clock.time);
+                // FUN_003F3608: a lap with more to come tops the car's nitro up.
+                if let (race::Event::Lap(_), Some(n)) = (&e, &mut car.nitro) {
+                    n.top_up();
+                }
                 // FUN_003F3DC8: a `RespawnAllowed` checkpoint moves the player's respawn point there (car +0x80 =
                 // the checkpoint position +0x110, +0x8C = (0, the car's "zxy" yaw, 0)).
                 // FUN_003F4B40: a time bonus for the (unfinished) local player queues splash 8 with `%i` / `+%i`.
@@ -8756,7 +8891,8 @@ impl Game {
                     // FUN_003F4D10 (one machine, FUN_004B7218 = 0): the result splash. Won (race vtable +0x140, base
                     // FUN_003F3440: no opponent finished first, time left in a timed race) → 9 with `rw_1_pl`; otherwise 10 with `hud_time_up` when
                     // the racer's time is out, else the place (racer +0x10): `rw_2_pl`, `rw_3_pl` or `rw_gre4_pl`
-                    // formatted with it. The elimination / cops / arrested messages are not ported (GU-61).
+                    // formatted with it. The elimination message is splash 27 below; the cops / arrested
+                    // ones belong to type 16, which no shipped race has (GU-61).
                     let won = progress.won.unwrap_or_else(|| matches!(e, race::Event::Finished(_)) && progress.base_won(self.opponents.iter().filter(|o| o.progress.racer.finished.is_some() && !o.progress.racer.eliminated).count()));
                     // Frenzy's finish (FUN_003F8118, also from the time-out FUN_003DE548) shows FUN_003F8200 instead:
                     // time left ≤ 0 → 10 `hud_time_up`; won → 9 `hud_you_win` (a tie, 9 `hud_tie`, needs several
@@ -8769,6 +8905,9 @@ impl Game {
                     // camera and the ability reset: no result message and no race state.
                     if index != 0 && !self.replaying {
                         self.splashes.push(hud::SplashEvent { index, at: self.clock, text });
+                    }
+                    if self.last_man.is_none() && !matches!(clock.state, 7 | 10 | 11) && !self.replaying {
+                        finished_message(&self.strings, &self.player_name, self.clock, Some(0), &mut self.splashes, &mut self.local_splashes);
                     }
                     let steer = car.sim.as_ref().map_or(0.0, |s| s.inputs.steer);
                     car.finish_steer = Some(if steer < 0.0 { -1.0 } else { 1.0 });
@@ -9162,17 +9301,20 @@ impl Game {
             let paint_locals = 1 + self.opponents.iter().filter(|o| o.local.is_some()).count();
             let mut paint_ai = 0;
             // The cars a cop watches and chases (FUN_00412538): the player (busy while car +0x15C holds a mode: the
-            // start line, the finish, the wreck) and the AI racers (cop records have racer +0x84 = 3, which the watch skips). No powerups
-            // are ported, so nobody is in Stealth.
+            // start line, the finish, the wreck) and the AI racers (cop records have racer +0x84 = 3, which the watch skips), each with
+            // whether its applied powerup is Stealth (FUN_002DB4A0 = 4).
             // The car's vt+0x34 (0x5BE2E0): car +0x15C == 0, no car mode (start line, finish, wreck). The watch takes
             // only such cars, and the pursuit helpers FUN_004014A0 / FUN_00400F98 / FUN_00412BC0 count only cops in it.
             let free = |c: &Car| c.free();
             let cop_cars: Vec<cop::Candidate> = {
-                let cand = |id: cop::TargetId, c: &Car| {
+                let cand = |id: cop::TargetId, c: &Car, holder: usize, local: bool| {
                     let m = c.pose(world);
-                    cop::Candidate { id, pos: m.w_axis.truncate(), vel: world.physics.bodies[c.chassis].linvel(), z_row: m.z_axis.truncate(), busy: !free(c), stealth: false, live: free(c) }
+                    let stealth = self.holders.get(holder).is_some_and(|h| h.active_kind() == powerups::STEALTH);
+                    cop::Candidate { id, pos: m.w_axis.truncate(), vel: world.physics.bodies[c.chassis].linvel(), z_row: m.z_axis.truncate(), busy: !free(c), stealth, local, live: free(c) }
                 };
-                std::iter::once(cand(cop::TargetId::Player, car)).chain(self.opponents.iter().filter(|o| !o.cop).map(|o| cand(cop::TargetId::Racer(o.id), &o.car))).collect()
+                std::iter::once(cand(cop::TargetId::Player, car, 0, true))
+                    .chain(self.opponents.iter().enumerate().filter(|(_, o)| !o.cop).map(|(k, o)| cand(cop::TargetId::Racer(o.id), &o.car, k + 1, o.local.is_some())))
+                    .collect()
             };
             // The cop list (0x7141E8, creation order) as the pursuit helpers see it, kept current as each cop steps.
             let view = |a: &cop::CopAi, c: &Car| cop::CopView { state: a.state, target: a.target, running: free(c) };
@@ -9211,14 +9353,14 @@ impl Game {
             // 0 by squared 3-D distance (below FLT_MAX, strictly) among those whose race +0x1300 byte is clear and not
             // in Stealth (powerup 4), over the racer list DAT_00618B68 +8 whose entry 0 is player 0 itself, at
             // distance 0: with one player the point is the player's own position (destroy's eliminations, which set
-            // +0x1300, are not ported, G-02). Tag (FUN_003CFFF0): `tag::Tag::point`; capture the flag / trial / bomb
+            // +0x1300, are type 17's; no shipped race has it, G-02). Tag (FUN_003CFFF0): `tag::Tag::point`; capture the flag / trial / bomb
             // tag (FUN_003E43D0), paint (FUN_003EC7F0) and the career cruise (find_hook, FUN_003E8050) below.
             let tag_point = self.tag.as_ref().map(|t| {
                 let list = vehicle_list(&self.opponents);
                 t.point(0, &tag_racers(&list, world, car, &self.opponents, &self.holders), self.race.as_ref().and_then(|(p, _)| p.checkpoints.first()).map(|c| c.position))
             });
             // The career cruise (find_hook, FUN_003E8050): `find_hook_point`.
-            let hook_point = (self.race.is_none() && self.cruise.is_some()).then(|| find_hook_point(&self.opponents, &self.hookmen, self.hook_start, world)).flatten();
+            let hook_point = (self.race.is_none() && self.cruise.is_some()).then(|| find_hook_point(&self.opponents, &self.hookmen, self.hook_start, self.nav_target.as_ref(), world)).flatten();
             let cop_destination = hook_point.or_else(|| self.race.as_ref().and_then(|(p, c)| {
                 if c.race_type == 17 {
                     return Some(player_pos);
@@ -9259,6 +9401,8 @@ impl Game {
             // The triggers the opponents' laps and give-up resets prepare again (FUN_005A6348 / FUN_005A63F8).
             let mut rearmed = Vec::new();
             let mut local_done = false;
+            // The racers that finish this frame, for `finished_message`: the name and the local slot.
+            let mut finishers: Vec<(String, Option<usize>)> = Vec::new();
             for k in 0..self.opponents.len() {
                 let (before, rest) = self.opponents.split_at_mut(k);
                 let (o, after) = rest.split_first_mut().expect("k < len");
@@ -9285,7 +9429,7 @@ impl Game {
                         a.swap_local(slot - 1);
                         for e in &passed {
                             if let race::Event::Lap(_) | race::Event::Finished(_) = e {
-                                a.lap(o.progress.racer.best_lap);
+                                a.lap(o.progress.racer.best_lap, false);
                             }
                             if let race::Event::Finished(_) = e {
                                 let place = a.place(o.progress.racer.best_lap);
@@ -9296,6 +9440,9 @@ impl Game {
                         }
                         a.swap_local(slot - 1);
                     }
+                    if let (true, Some(n)) = (passed.iter().any(|e| matches!(e, race::Event::Lap(_))), &mut o.car.nitro) {
+                        n.top_up();
+                    }
                     if passed.iter().any(|e| matches!(e, race::Event::Lap(_) | race::Event::Finished(_))) {
                         if let Some(t) = &mut self.triggers {
                             t.lap(k as i32, o.progress.racer.laps_left, &mut engine_sound::Lcg::default(), &mut rearmed);
@@ -9305,6 +9452,7 @@ impl Game {
                             m.lap = true;
                         }
                     }
+                    self.checkpoint_sound |= race::checkpoint_sounds(&passed, o.progress.race_type);
                     // FUN_003F4B40: its time bonuses queue splash 8 on its HUD.
                     for e in &passed {
                         if let (race::Event::TimeBonus { seconds, global }, Some(q)) = (e, self.local_splashes.get_mut(slot - 1)) {
@@ -9332,6 +9480,9 @@ impl Game {
                         let steer = o.car.sim.as_ref().map_or(0.0, |s| s.inputs.steer);
                         o.car.finish_steer = Some(if steer < 0.0 { -1.0 } else { 1.0 });
                         local_done = true;
+                        if !self.replaying {
+                            finishers.push((o.name.clone(), Some(slot)));
+                        }
                     }
                     o.car.hydraulics_controls(c.hydraulics, c.wheels);
                     o.car.hydraulics_step(PHYSICS_DT);
@@ -9356,10 +9507,17 @@ impl Game {
                 // The AI checkpoint tests (FUN_003F4590 / FUN_003F47D8) at the car's matrix position.
                 let at = o.car.pose(world).w_axis.truncate();
                 let passed = o.progress.update(time, at);
-                // FUN_003F3878 (each lap and the finish) → FUN_005A6348 with the laps left after it.
+                // FUN_003F3878 (each lap and the finish): the nitro topped up, then FUN_005A6348 with the laps left after it.
                 if passed.iter().any(|e| matches!(e, race::Event::Lap(_) | race::Event::Finished(_))) {
+                    if let Some(n) = &mut o.car.nitro {
+                        n.top_up();
+                    }
                     if let Some(t) = &mut self.triggers {
                         t.lap(k as i32, o.progress.racer.laps_left, &mut engine_sound::Lcg::default(), &mut rearmed);
+                    }
+                    // Its finish: race vt+0x70 (FUN_003F5568).
+                    if !o.cop && passed.iter().any(|e| matches!(e, race::Event::Finished(_))) {
+                        finishers.push((o.name.clone(), None));
                     }
                     // Last Man Out's FUN_003F8A00: an active opponent's lap or finish sets the lap flag.
                     if let (Some(m), false) = (&mut self.last_man, o.progress.racer.eliminated || o.cop) {
@@ -9633,7 +9791,7 @@ impl Game {
                     let d = ai.held_step(self.ai_graph.as_ref(), &me, &near, &mut || next(), &mut || next() as f32 * (1.0 / 32768.0));
                     o.held_cop_step(world, d, lead, PHYSICS_DT)
                 } else if held {
-                    // A held cop in state 9 (the pre-race path, behaviour 2) is not ported: it brakes.
+                    // A held cop in state 9 (the pre-race path, behaviour 2) brakes: no shipped race has a `PreRacePath`.
                     None
                 } else {
                     match cop_drive {
@@ -9766,7 +9924,24 @@ impl Game {
                 }
             }
             self.last_ram = ram.1;
-            Self::ai_powerups(world, Some(&*car), &mut self.opponents, &mut self.held, &mut self.holders, &self.powerup_tunes, &mut self.pending_powerup_fx, time, PHYSICS_DT);
+            Self::ai_powerups(world, Some(&*car), &mut self.opponents, &mut self.held, &mut self.holders, &self.powerup_tunes, &mut self.pending_powerup_fx, time, PHYSICS_DT, self.team_mode);
+            if let Some((p, clock)) = &mut self.race
+                && !finishers.is_empty()
+            {
+                if self.last_man.is_none() && !matches!(clock.state, 7 | 10 | 11) {
+                    for (name, slot) in &finishers {
+                        finished_message(&self.strings, name, self.clock, *slot, &mut self.splashes, &mut self.local_splashes);
+                    }
+                }
+                // FUN_003F5568's end: an AI racer finishing in state 7 (every local player is done) fills the results
+                // anew, unless a HUD still shows or holds a result message (splashes 9, 10, 0x16, 0x17).
+                let locals_done = (p.racer.finished.is_some() || p.racer.timed_out)
+                    && self.opponents.iter().filter(|o| o.local.is_some()).all(|o| o.progress.racer.finished.is_some() || o.progress.racer.timed_out);
+                if finishers.iter().any(|f| f.1.is_none()) && clock.state == 7 && locals_done && !self.replaying {
+                    let showing = std::iter::once(&self.splashes).chain(&self.local_splashes).any(|q| [9, 10, 0x16, 0x17].iter().any(|&i| hud::splash_queued(q, &self.splash_anims, i, self.clock)));
+                    clock.results_due |= !showing;
+                }
+            }
             // A local player finishing last ends the race (state 6) when the player has finished too.
             if local_done
                 && !self.replaying
@@ -10332,9 +10507,15 @@ impl Game {
             }
             // The props' contact sounds (FUN_003889D0, after the solve), not against the cars (TypeFlags 8 / 4).
             let cars: Vec<_> = std::iter::once(car.chassis).chain(self.opponents.iter().map(|o| o.car.chassis)).collect();
+            let locals: Vec<_> = std::iter::once(car.chassis).chain(self.opponents.iter().filter(|o| o.local.is_some()).map(|o| o.car.chassis)).collect();
             for (source, p) in [(0u8, &mut self.props), (1, &mut self.race_props)] {
                 if let Some(p) = p {
                     p.contact_sounds(world, &cars);
+                    // The same callback's statistic, before the props break.
+                    for _ in 0..p.player_hits(world, &locals) {
+                        self.stats.count("gHPR");
+                        self.stats.count("nHPR");
+                    }
                     self.prop_sounds.extend(p.take_sounds().into_iter().map(|e| (source, e)));
                     // The same callback breaks an active prop with break parts into them (city.md "Break parts"), and
                     // takes a window out of the level (FUN_004E2288) until the props' reset.
@@ -10541,13 +10722,26 @@ impl Game {
                     self.stats.record(k, stats::Mode::Add, stats::Value::Float(d));
                 }
             }
+            // FUN_002D53E0's two-wheel distance while a local player's car leans (gm2W / nm2W, added).
+            for c in std::iter::once(&*car).chain(self.opponents.iter().filter(|o| o.local.is_some()).map(|o| &o.car)) {
+                if let (Some(a), Some(s)) = (&c.arcade, &c.sim)
+                    && a.leaning
+                {
+                    for k in ["gm2W", "nm2W"] {
+                        self.stats.record(k, stats::Mode::Add, stats::Value::Float(s.speed * PHYSICS_DT));
+                    }
+                }
+            }
             for o in &mut self.opponents {
                 if let Some(s) = o.car.sim.as_mut() {
                     s.landing = None;
                 }
             }
+            let locals: Vec<_> = std::iter::once(car.chassis).chain(self.opponents.iter().filter(|o| o.local.is_some()).map(|o| o.car.chassis)).collect();
             for o in &mut self.opponents {
-                o.slide_contact(world, car.chassis, PHYSICS_DT);
+                for &p in &locals {
+                    o.slide_contact(world, p, PHYSICS_DT);
+                }
             }
             // FUN_001BB508 on a death surface; for the player (not an AI car, +0x5E), with one local player, outside
             // the team / score race types (FUN_004B9F28: 10..15, 18, 20) and before the racer's record byte +0 (its
@@ -10753,7 +10947,16 @@ impl Game {
             // press one frame later.
             let before = (controls.in_zone && one_player && !fired && car.free()).then_some(g.state == 3);
             if before.is_some() {
+                let charges = g.charges;
                 g.toggle();
+                // FUN_00510B98: an activation (a charge spent) by kind.
+                if g.charges < charges {
+                    self.stats.count(match g.kind {
+                        ability::Kind::Zone => "gZON",
+                        ability::Kind::Agro => "gAGR",
+                        ability::Kind::Roar => "gROR",
+                    });
+                }
                 log::info!("ability {:?}: state {}, charges {}", g.kind, g.state, g.charges);
             }
             let body = &world.physics.bodies[car.chassis];
@@ -10770,7 +10973,7 @@ impl Game {
             g.update(&state, dt, real_dt);
             self.ability_cam_active = before.unwrap_or(g.state == 3);
             // FUN_00511FC0: DAT_00614434 = min(ability warper +0x134, warpers +0x298 / +0x2DC); the explosion warper
-            // (+0x2C8, started when the damage object's +0x46 wreck state is set, not ported) stays at 1.
+            // (+0x2C8, started by `wipeout_update` when a blast damages the car out) joins below.
             self.time_scale = g.warper.scale.min(1.0);
             // 0x516584: with camera index 0 (the POV) current, its +0x154 / +0x158 = the ability's +0x20 / +0x24; the
             // POV update reads only +0x154 (FUN_0051AFD8).
@@ -12093,12 +12296,15 @@ impl Game {
                     let paint = self.paint.as_ref();
                     let by_team = |i: usize| paint.map(|pt| if pt.teams.get(i) == Some(&1) { 3 } else { 1 });
                     let plain = |colour| icons::Icon { colour, kind: 1, pulse: false, immune: false, always: false };
+                    // The career cruise's race slot (FUN_003E9620): only the raced hookman, else the followed one.
+                    let cruise = (self.race.is_none() && self.cruise.is_some()).then(|| self.hookmen.raced.or(self.hookmen.followed));
                     let ai = self
                         .opponents
                         .iter()
                         .filter(|o| o.local.is_none())
                         .enumerate()
-                        .map(|(i, o)| (&o.car, plain(by_team(paint.map_or(0, |pt| pt.locals) + i).unwrap_or_else(|| icons::racer_color(o.cop)))));
+                        .filter(|(i, _)| cruise.is_none_or(|c| c == Some(*i)))
+                        .map(|(i, o)| (&o.car, plain(by_team(paint.map_or(0, |pt| pt.locals) + i).unwrap_or_else(|| icons::racer_color(o.cop, o.hook.is_some() || (i == 0 && self.hookman_race))))));
                     // Every other local player (FUN_003DB3E8 offline): player 1 in the other players' views too.
                     let player = self.car.as_ref().filter(|_| viewer != 0).map(|c| (c, plain(by_team(0).unwrap_or(0))));
                     let locals = self
@@ -13201,8 +13407,7 @@ impl Game {
             // FUN_003E8050, `find_hook_point`.
             let state = self.cruise_clock.as_ref().map_or(4, |c| c.state);
             let shown = self.hud_on && !self.hud_paused && !matches!(state, 1 | 2 | 7..=11);
-            let target = find_hook_point(&self.opponents, &self.hookmen, self.hook_start, w)
-                .or_else(|| self.nav_target.as_ref().filter(|_| state == 4).map(|e| e.pos))
+            let target = find_hook_point(&self.opponents, &self.hookmen, self.hook_start, self.nav_target.as_ref().filter(|_| state == 4), w)
                 .filter(|_| shown);
             if let Some(t) = target {
                 let (_, view, _) = self.camera_matrices(aspect);
@@ -14482,13 +14687,19 @@ fn hud_input(hud: &hud::Hud, game: &Game, settings: &settings::Settings) -> Opti
         game.paint.as_ref().map(|pt| pt.teams.get(i) == Some(&1))
             .or_else(|| game.ctf.as_ref().filter(|c| c.teams_on).map(|c| c.team(i) == 1))
     };
+    // Both passes leave out a car whose applied powerup is Stealth (FUN_002DB4A0 = 4).
+    let hidden = |holder: usize| game.holders.get(holder).is_some_and(|h| h.active_kind() == powerups::STEALTH);
     input.opponent_teams.clear();
     input.opponents = game
         .opponents
         .iter()
-        .filter(|o| o.local.is_none())
         .enumerate()
-        .filter_map(|(i, o)| {
+        .filter(|(_, o)| o.local.is_none())
+        .enumerate()
+        .filter_map(|(i, (k, o))| {
+            if hidden(k + 1) {
+                return None;
+            }
             let pursuit = o.cop_ai.as_ref().is_some_and(|a| (4..=7).contains(&a.state) && a.target.is_some());
             if o.cop && !pursuit {
                 return None;
@@ -14501,17 +14712,17 @@ fn hud_input(hud: &hud::Hud, game: &Game, settings: &settings::Settings) -> Opti
         .collect();
     // FUN_0027E7A8 (after the racers; the location passes between draw nothing in a chosen race): every other local
     // player in player order (FUN_0051A060), through FUN_0027F708(…, 0, 1, 0) in the racers' colour (+0x40) as the
-    // racers' icons, in paint by team (above). Its skip of the Stealth powerup (FUN_002DB4A0 = 4) is not ported.
+    // racers' icons, in paint by team (above).
     for k in (0..game.local_controls.len() + 1).filter(|&k| k != player) {
-        let car = if k == 0 { game.car.as_ref() } else { game.opponents.iter().find(|o| o.local == Some(k)).map(|o| &o.car) };
-        if let Some(car) = car {
+        let at = game.opponents.iter().position(|o| o.local == Some(k));
+        let car = if k == 0 { game.car.as_ref() } else { at.map(|i| &game.opponents[i].car) };
+        if let Some(car) = car.filter(|_| !hidden(if k == 0 { 0 } else { at.map_or(0, |i| i + 1) })) {
             let m = car.pose(w);
             input.opponents.push(((m.w_axis.x, m.w_axis.z), (m.z_axis.x, m.z_axis.z), false));
             input.opponent_teams.push(paint_team(k));
         }
     }
-    input.nav_target = find_hook_point(&game.opponents, &game.hookmen, game.hook_start, w)
-        .or_else(|| game.nav_target.as_ref().map(|e| e.pos));
+    input.nav_target = find_hook_point(&game.opponents, &game.hookmen, game.hook_start, game.nav_target.as_ref(), w);
     input.checkpoints = own_progress.map(|p| hud::MapCheckpoints {
         race_type: p.race_type,
         positions: p.checkpoints.iter().map(|c| (c.position.x, c.position.z)).collect(),
@@ -14685,9 +14896,12 @@ fn hud_input(hud: &hud::Hud, game: &Game, settings: &settings::Settings) -> Opti
             cars: game
                 .opponents
                 .iter()
-                .filter(|o| o.local.is_none())
-                .filter(|o| o.cop || o.progress.racer.finished.is_none())
-                .map(|o| {
+                .enumerate()
+                .filter(|(_, o)| o.local.is_none())
+                .filter(|(_, o)| o.cop || o.progress.racer.finished.is_none())
+                // FUN_002DB4A0 = 4: a racer in Stealth.
+                .filter(|(k, _)| game.holders.get(k + 1).is_none_or(|h| h.active_kind() != powerups::STEALTH))
+                .map(|(_, o)| {
                     let pursuit = o.cop_ai.as_ref().is_some_and(|a| (4..=7).contains(&a.state) && a.target.is_some());
                     let kind = if !pursuit { 0 } else if 0.0 < o.lights.flash.0 { 1 } else if 0.0 < o.lights.flash.1 { 2 } else { 0 };
                     hud::MirrorCar { rows: rows(o.car.pose(w)), kind, two_wheels: o.car.wheel_count() == 2 }
@@ -16494,6 +16708,7 @@ fn front_end_args(args: &Args) -> Args {
     a.hookman_speech = None;
     a.hookman_difficulty = None;
     a.career_difficulty = None;
+    a.career_hookman = false;
     a.career_logos = None;
     a.career_load = None;
     a.cutscene = None;
@@ -17181,7 +17396,7 @@ impl App {
         if self.results_up() || self.navsys.is_some() {
             return;
         }
-        // The garage's own screens are not ported (C-01): start leaves it (FUN_00332220).
+        // Start leaves the garage (FUN_00332220).
         if self.game.garage && self.pause.is_none() {
             self.garage_save_point();
             return;
@@ -17322,7 +17537,7 @@ impl App {
     /// the first no / cancel, FUN_003663C0).
     fn pause_press(&mut self, pressed: u32) {
         // MenuRewards' events (vt+0x1C FUN_0035E910) drop triangle, up, down and select; cross runs the results
-        // list's selected action record (not ported, GU-104) and the rest go to MenuSimple's. The movie takes the pad through the
+        // list's selected action record (blank by then, FUN_0035CF20: nothing, GU-104) and the rest go to MenuSimple's. The movie takes the pad through the
         // key table.
         if self.pause.as_ref().is_some_and(|p| p.rewards.is_some()) {
             return;
@@ -17668,7 +17883,7 @@ impl App {
             // tournament's series again).
             self.pause_restart();
         } else if yes {
-            log::info!("pause message box: {:?} is not ported yet", c.action);
+            log::debug!("pause message box: {:?} does nothing", c.action);
         }
     }
 
@@ -17808,15 +18023,16 @@ impl App {
         let activation = if cr.picked || busy { None } else { cr.activate(&mut c.kb, city as i8, now) };
         let at = world.physics.bodies[car.chassis].translation();
         // FUN_003E5B48: a reopened one-shot race (+0x24 bit 2) runs FUN_003E5FA0 (its timed run to the start, announced
-        // only when it starts); vt+0xF0 (FUN_003E8050, `find_hook_point`) has no point here: activations run only with
-        // no hookman chased (FUN_003E97A0), and the map waypoint / named start come from the career map screen (U-04).
+        // only when it starts), put aside again when vt+0xF0 (FUN_003E8050, `find_hook_point`) has a point: activations
+        // run only with no hookman chased (FUN_003E97A0), so that is the destination chosen on the map.
+        let chosen = self.game.nav_target.is_some();
         let activation = activation.filter(|&i| {
             let o = c.kb.open[i];
             if !cruise::one_shot(&o) {
                 return true;
             }
             let start = c.t.recs.get(o.r.city as usize).and_then(|l| l.get(o.r.race as usize)).map_or(Vec3::ZERO, |r| Vec3::from_array(r.start));
-            let run = cr.start_one_shot(&mut c.kb, i, city as i8, false, at, start);
+            let run = cr.start_one_shot(&mut c.kb, i, city as i8, chosen, at, start);
             log::info!("career cruise: one-shot race {:#x} (city {}, race {}) {}", o.r.uid, o.r.city, o.r.race, if run { format!("runs, {:.0} s to its start", cr.time_left) } else { "put aside again".into() });
             if !run {
                 cr.schedule(&mut c.kb, city as i8, now, false);
@@ -17829,17 +18045,21 @@ impl App {
         }
         if let Some(i) = activation {
             let o = c.kb.open[i];
-            // FUN_003E6980: a race without a hookman → `CC_new_race_available`; a hookman's (event 0x34 with its city
+            // FUN_003E6980: the running one-shot race (+0x1314) → `CC_new_one_shot_race_available`, whoever offers it and
+            // without the event; a race without a hookman → `CC_new_race_available`; a hookman's (event 0x34 with its city
             // and hookman) → `CC_looking_for_a_challenger` with the hookman's name (city record +0x2C), after
             // `<city>_colon` and a line break (the format "%s\n%s" at 0x660CFA) for another city. Splash 28
             // `splash_race_announcement` (FUN_003E6BF8) with the map prompt (`hud::MapPrompt`; the race's `CM_<name>`
             // line +0x13BC goes to the map's selection only when race +0x13B4 ≠ 0, frontend.md "Opening on an
             // announced race").
-            if o.r.hookman != -1 {
+            let one_shot = o.r.race != -1 && o.r.uid == cr.one_shot;
+            if o.r.hookman != -1 && !one_shot {
                 self.game.speech_events.push((sound::speech_event::HOOKMAN, (o.r.city as u8 as u32) | (o.r.hookman as u8 as u32) << 8));
             }
             let strings = &self.game.strings;
-            let text = if o.r.hookman == -1 {
+            let text = if one_shot {
+                strings.get("CC_new_one_shot_race_available").to_owned()
+            } else if o.r.hookman == -1 {
                 strings.get("CC_new_race_available").to_owned()
             } else {
                 let name = c.t.hookmen.get(o.r.city as usize).and_then(|l| l.get(o.r.hookman as usize)).map_or("", |n| strings.get(n));
@@ -17854,12 +18074,15 @@ impl App {
             log::info!("career cruise: race {:#x} (city {}, race {}) activated: {text:?}", o.r.uid, o.r.city, o.r.race);
             self.game.splashes.push(hud::SplashEvent { index: hud::SPLASH_ANNOUNCEMENT, at: now, text });
             self.game.map_prompts.push(now);
-            // FUN_003E6980: +0x13B8 the race's city, +0x13BC its `CM_<race>` text (the map record's name).
-            if let Some(name) = c.t.races.get(o.r.city as usize).and_then(|l| l.get(o.r.race as usize)) {
-                let strings = &self.game.strings;
-                let shown = strings.lookup(&format!("CM_{name}")).unwrap_or_else(|| strings.get(name)).to_owned();
-                self.game.map_targets.push((now, o.r.city as i32, shown));
+            // FUN_003E6980: +0x13B8 the race's city, +0x13BC its `CM_<race>` text (the map record's name). Only a
+            // hookman's announcement writes the name; the others leave the last one.
+            if !one_shot
+                && o.r.hookman != -1
+                && let Some(name) = c.t.races.get(o.r.city as usize).and_then(|l| l.get(o.r.race as usize))
+            {
+                cr.announced = strings.lookup(&format!("CM_{name}")).unwrap_or_else(|| strings.get(name)).to_owned();
             }
+            self.game.map_targets.push((now, o.r.city as i32, cr.announced.clone()));
             cr.schedule(&mut c.kb, city as i8, now, false);
         }
         // FUN_003E6CB0: `AnnounceRace` (knowledge base +0xC8E, set by the movie and tutorial tasks) is cleared once the
@@ -18056,7 +18279,7 @@ impl App {
     /// A garage line's fire (FUN_003F0328, after the base fire; race.md "Garage doors"). To the session's city: outside
     /// the career, or in it during the cruise (race +0x10 = 1), FUN_00353F38 enters the garage (in career the root's
     /// garage state FUN_004C05C8, event 6, the update and the leave, as the pause's Go to Garage; outside it app state
-    /// 0x12, not ported, as the pause's). To another city in the career: the knowledge base's `CruiseStartData` +0x20..
+    /// 0x12, `arcade_garage`, as the pause's). To another city in the career: the knowledge base's `CruiseStartData` +0x20..
     /// +0x2C from the city's entry of DAT_006619C8, the root's city (FUN_004C0940) and state 3 (FUN_004C0930), the
     /// update (FUN_004BFB88), and in the cruise FUN_003E7EA8 with `Changing_City` (the player's car in the finish mode,
     /// the racer +0x5D / +0x00, splash 22, race state 6), so the race-over states leave for that city's cruise.
@@ -18244,8 +18467,8 @@ impl App {
     /// and the picks, with the lost player's nitro refill (FUN_002DA428), damage reset (FUN_002DC110), splash flush
     /// and start-block reset (FUN_00281578), the HUD reset and the hookman car's reset. Events 0x17..0x1E are music
     /// no-ops; 0x34 plays the hookman's pre-race speech; FUN_002ED800 clears the player's nitro flame (+0x92) and the
-    /// lost hookman car's effect is reset (FUN_002ED0B8). Not ported: the parts of the lost hookman car's reset
-    /// (FUN_003FE500 → FUN_002C2FF0) on objects the port lacks (GU-106, GU-132).
+    /// lost hookman car's effect is reset (FUN_002ED0B8). (The car's reset FUN_003FE500 →
+    /// FUN_002C2FF0 is `reset_challenge_car`.)
     fn cruise_hookmen(&mut self) {
         if !self.game.career_session || self.game.opponents.iter().all(|o| o.hook.is_none()) {
             return;
@@ -18729,8 +18952,8 @@ impl App {
 
     /// Race state 9's enter FUN_003EE668: timer 0; FUN_003DD9B8 (the career's rewards, `race_rewards`); offline with
     /// one local player FUN_003DD5F0, race vt+0xE0 (FUN_003DF2B8 in every class) and the outro FUN_003DF7B0 (the
-    /// race's `FinishingCutScene`: only checkpoint races have one, and they wait in state 7 for the results screen,
-    /// not ported); then the front end's screen 4 when FUN_0035E4C0 holds, which FUN_0035E488 rules out for the
+    /// race's `FinishingCutScene`: only checkpoint races have one, and they wait in state 7 for the results screen;
+    /// `race_outro`); then the front end's screen 4 when FUN_0035E4C0 holds, which FUN_0035E488 rules out for the
     /// race types 0..3 and 16 (the ones that reach this state here), else state 10 (11 online).
     fn race_state_9(&mut self) {
         let clock = match (&mut self.game.race, &mut self.game.cruise_clock) {
@@ -18873,7 +19096,7 @@ impl App {
     }
 
     /// Race states 10 / 11's updates (FUN_003ECB40), offline: state 10, once the save its enter started is done (race
-    /// state +0x14; the port saves at once) and with +0x26 clear, calls the front end's vt+0xD8(1) (not ported) and
+    /// state +0x14; the port saves at once) and with +0x26 clear, calls the front end's vt+0xD8(1) (FUN_0033A470: the pause list hidden, closed here already) and
     /// goes to 11; state 11 for the session's race types 1 / 3 (`find_hook`, `follow`) runs the career's update and
     /// leave (FUN_004BFB88, FUN_004C00D0(…, 0)) once (+0x38), here followed by the state the career asked for.
     fn race_over_states(&mut self) {
@@ -19000,7 +19223,7 @@ impl App {
         self.begin_loading_as(args, true, Some(ty));
     }
 
-    /// POPUP_SELECT on an item: Continue closes the menu; the other actions are not ported yet.
+    /// POPUP_SELECT on an item: Continue closes the menu; the value rows (list kind 2) ignore cross (FUN_003802C0).
     fn pause_select(&mut self) {
         let Some(p) = &self.pause else { return };
         // MenuReSaveSlot's events (FUN_0035C820): cross on a save screen opens the name keyboard (screen 0x40), on a
@@ -19163,7 +19386,7 @@ impl App {
                     p.open_confirm(std::path::Path::new(&tune), self.args.settings.lang(), pause::Action::Replay, "PM_ShowReplayConfirm");
                 }
             }
-            Some(a) => log::info!("pause: {a:?} is not ported yet"),
+            Some(a) => log::debug!("pause: {a:?} takes no cross"),
             None => {}
         }
     }
@@ -19292,14 +19515,14 @@ impl App {
     /// FUN_0033BAF0's career answers: 0x14 → FUN_00357D68 (the event 4, back to cruising), 0x0C → FUN_00353F38 (the
     /// root's garage state, FUN_004C05C8, then the event 6), each followed by the update and the leave
     /// (`career_next`). Outside career they switch the pause manager (the arcade's roam restart, state 6; the front
-    /// end's garage, 0x12), not ported.
+    /// end's garage, 0x12: `arcade_garage`).
     fn career_leave_race(&mut self, act: pause::Action) {
         if !self.game.career_session {
             if act == pause::Action::Garage {
                 self.pause = None;
                 self.arcade_garage(true);
             } else {
-                log::info!("pause message box: {act:?} outside career is not ported yet");
+                log::debug!("pause message box: {act:?} is only offered in the career");
             }
             return;
         }
@@ -21057,6 +21280,8 @@ impl App {
                     (3, 0) => "Hud_MC3:HUD_COUNTDOWN_GO",
                     (8, 0) => "Hud_MC3:HUD_TIME_ADD_APPEAR",
                     (8, 1) => "Hud_MC3:HUD_TIME_ADD_DISAPPEAR",
+                    // Splash 11: entry 25, `kAudSfx_MsgPlayerFinish`.
+                    (11, 0) => "Hud_MC3:HUD_PLAYER_FINISHED",
                     (9, 0) => "Hud_MC3:HUD_YOU_WIN",
                     (10, 0) => "Hud_MC3:HUD_YOU_LOSE",
                     // Splash 19 (`splash_flagmsg_big`): entry 19, `kAudSfx_MsgFlagPickup` HUD_FLAG_PICKUP.
@@ -21070,6 +21295,10 @@ impl App {
                 sound.play_splash(player, name);
             }
             self.game.splash_sound_clock = now;
+            // The race's own sound object (+0x12D4): entry 31, `kAudSfx_MsgWaypoint`.
+            if std::mem::take(&mut self.game.checkpoint_sound) {
+                sound.play_hud("Hud_MC3:HUD_WAYPOINT");
+            }
             // The ability's charge sound (component +0x5C vt+0x10) when a charge is gained.
             if self.game.ability.as_mut().is_some_and(|g| std::mem::take(&mut g.charge_sound)) {
                 sound.play_hud("Hud_MC3:HUD_SPECIAL_ABILITY");
@@ -21515,6 +21744,12 @@ impl App {
         }
         if let Some(cam) = &mut t.fe {
             cam.update(dt);
+            // FUN_00322618 at key 0: the wrapper's sound +0x10 (common.txt entry 12) on the menus' mix group.
+            if std::mem::take(&mut cam.transition_sound)
+                && let Some(sound) = &mut self.sound
+            {
+                sound.play_menu("Hud_MC3_FE", "FRONT_END_TRANSITION");
+            }
             self.game.fe_view = Some(cam.view());
             self.game.fe_blur = cam.blur_weight();
             self.game.fe_panel = cam.panel(city);
@@ -21648,9 +21883,8 @@ impl App {
         g.present(frame);
     }
 
-    /// Cross on a main-menu item. Career, Tokyo and Arcade lead into their screens (0x1C / 0x19), which are not
-    /// ported: until they are, they start the game the command line set up. The other entries' screens are not
-    /// ported either and do nothing yet.
+    /// Cross on a main-menu item. Career, Tokyo and Arcade lead into their screens (0x1C / 0x19); Network is never listed
+    /// offline (M-04).
     fn main_menu_select(&mut self) {
         let Some(action) = self.title.as_ref().and_then(|t| t.menu.as_ref()).and_then(|m| m.menu.action()) else { return };
         match action {
@@ -21688,7 +21922,7 @@ impl App {
                         m.open_confirm(std::path::Path::new(&tune), lang, a, q);
                     }
                 }
-                None => log::info!("main menu: {a:?} is not ported yet"),
+                None => log::debug!("main menu: {a:?} does nothing"),
             },
         }
     }
@@ -21879,7 +22113,7 @@ impl App {
                         t.options_link = Some(Paused::hud_options(std::path::Path::new(&tune), lang, &self.game.strings, &self.args.settings));
                     }
                 }
-                a => log::info!("options: {a:?} is not ported yet"),
+                a => log::debug!("options: {a:?} does nothing"),
             }
         }
     }
@@ -22173,7 +22407,7 @@ impl App {
     /// One MenuCareer update (events FUN_003491C0 → MenuSimple's): up / down move, left / right step the city
     /// (the garage's car step needs garage slots, S-01), triangle goes back to the main menu, cross on Continue
     /// (FUN_003496C8) starts the career session (the engine's loaded game); the garage, nickname and dealership
-    /// screens are not ported.
+    /// have their own screens.
     fn update_career(&mut self, pressed: u32, dt: f32) {
         if self.title.as_ref().is_some_and(|t| t.kb.is_some() && t.options_link.is_some()) {
             self.update_nickname(pressed, dt);
@@ -22239,7 +22473,7 @@ impl App {
                     Ok(s) => c.stats = Some(s),
                     Err(e) => log::warn!("stats screen: {e:#}"),
                 },
-                a => log::info!("career menu: {a:?} is not ported yet"),
+                a => log::debug!("career menu: {a:?} does nothing"),
             }
         }
     }
@@ -22463,6 +22697,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         log::info!("career race {file} ({scene}), slots {slots:?}");
         self.args.race_setup = Some(ArcadeRaceSetup { mask: s.mask, slots });
         self.args.opponent_call = None;
+        self.args.career_hookman = c.kb.find_open(c.kb.current).is_some_and(|i| c.kb.open[i].r.hookman != -1);
         self.args.career_difficulty = c.kb.find_open(c.kb.current).map(|i| {
             let o = &c.kb.open[i];
             (o.career_order as i32, difficulty::career_flow(o.r.side_quest, o.task_type, o.r.hookman), o.r.retry_score, o.r.target_retry_score, o.r.difficulty / o.r.default_difficulty)
@@ -23468,7 +23703,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             self.title = None;
             self.arcade_garage(false);
         } else if yes {
-            log::info!("message box: {:?} is not ported yet", c.action);
+            log::debug!("message box: {:?} does nothing", c.action);
         }
     }
 
@@ -23664,7 +23899,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
     /// One MenuSaveGameSelect update (frontend.md "Save game select"): up / down move, triangle goes back to the
     /// title (FUN_0037F380: state 0x0F, FUN_0033A270), cross runs the row's action: a save is loaded (FUN_0037E2D8,
     /// then screen 0x14), `IO_ContinueNoSave` goes on without one (FUN_0037E230, state 0x0E, screen 0x14), and
-    /// `SS_CreateNewSavegame` opens the name keyboard (screen 0x11, not ported yet).
+    /// `SS_CreateNewSavegame` opens the name keyboard (screen 0x11, `update_name_keyboard`).
     fn update_save_select(&mut self, pressed: u32, dt: f32) {
         if self.title.as_ref().is_some_and(|t| t.kb.is_some()) {
             self.update_name_keyboard(pressed, dt);
@@ -24840,6 +25075,10 @@ impl OpponentCar {
     /// (vt+0x14 FUN_00416EB8, the slide). Positions and rows are the two bodies' matrices.
     fn slide_contact(&mut self, world: &vehicle::World, player: rapier3d::prelude::RigidBodyHandle, dt: f32) {
         let Some(sim) = self.car.sim.as_ref() else { return };
+        // A local player's car has a controller, not a driver.
+        if self.local.is_some() {
+            return;
+        }
         let Some(j) = self.car.impulse_with(world, player) else { return };
         let (Some(b), Some(p)) = (world.physics.bodies.get(self.car.chassis), world.physics.bodies.get(player)) else { return };
         let rot = *b.rotation();
@@ -24850,8 +25089,31 @@ impl OpponentCar {
             velocity: Vec3::from(b.linvel()),
             speed: sim.speed,
             rear_wheel_z: 0.0,
+            airtime: sim.airtime,
+            bike: sim.wheels.len() == 2,
         };
-        self.driver.collide(&view, p.translation(), j, dt);
+        if self.driver.collide(&view, p.translation(), j, dt) {
+            log::info!("opponent {}: rammed off its bike", self.id);
+            self.car.ram_off(world, j);
+        }
+    }
+
+    /// What the driver reads of its car (`ai_driver::CarView`).
+    fn driver_view(&self, world: &vehicle::World) -> Option<ai_driver::CarView> {
+        let sim = self.car.sim.as_ref()?;
+        let pose = self.car.pose(world);
+        let bike = sim.wheels.len() == 2;
+        Some(ai_driver::CarView {
+            pos: pose.w_axis.truncate(),
+            x_row: pose.x_axis.truncate().normalize_or_zero(),
+            z_row: pose.z_axis.truncate().normalize_or_zero(),
+            velocity: world.physics.bodies[self.car.chassis].linvel(),
+            speed: sim.speed,
+            // Car +0xDC: a rear wheel, the second of a two-wheeler's.
+            rear_wheel_z: sim.wheels.get(if bike { 1 } else { 2 }).map_or(0.0, |w| w.mount.z),
+            airtime: sim.airtime,
+            bike,
+        })
     }
 
     /// FUN_004031D0 for a held cop in states 3 / 8: the path frame's goal (cop path vt+0x18 → FUN_003FA988) is copied
@@ -24871,15 +25133,7 @@ impl OpponentCar {
         };
         self.driver.goal = goal;
         self.driver.target_speed = speed;
-        let body = &world.physics.bodies[self.car.chassis];
-        let view = ai_driver::CarView {
-            pos,
-            x_row: pose.x_axis.truncate().normalize_or_zero(),
-            z_row: pose.z_axis.truncate().normalize_or_zero(),
-            velocity: body.linvel(),
-            speed: sim.speed,
-            rear_wheel_z: sim.wheels.get(2).map_or(0.0, |w| w.mount.z),
-        };
+        let view = self.driver_view(world)?;
         self.driver.set_cap(self.rubber_band.cap(view.velocity.length(), lead) * self.traffic_penalty);
         Some(self.driver.update(&view, &tune, dt))
     }
@@ -24897,15 +25151,7 @@ impl OpponentCar {
         if let Some(out) = self.driver.forced(mode) {
             return Some(out);
         }
-        let body = &world.physics.bodies[self.car.chassis];
-        let view = ai_driver::CarView {
-            pos,
-            x_row: pose.x_axis.truncate().normalize_or_zero(),
-            z_row: pose.z_axis.truncate().normalize_or_zero(),
-            velocity: body.linvel(),
-            speed: sim.speed,
-            rear_wheel_z: sim.wheels.get(2).map_or(0.0, |w| w.mount.z),
-        };
+        let view = self.driver_view(world)?;
         Some(self.driver.update(&view, &tune, dt))
     }
 
@@ -24992,16 +25238,7 @@ impl OpponentCar {
         }
         let sim = self.car.sim.as_ref()?;
         let tune = sim.tune.ai.unwrap_or_default();
-        let pose = self.car.pose(world);
-        let body = &world.physics.bodies[self.car.chassis];
-        let view = ai_driver::CarView {
-            pos: pose.w_axis.truncate(),
-            x_row: pose.x_axis.truncate().normalize_or_zero(),
-            z_row: pose.z_axis.truncate().normalize_or_zero(),
-            velocity: body.linvel(),
-            speed: sim.speed,
-            rear_wheel_z: sim.wheels.get(2).map_or(0.0, |w| w.mount.z),
-        };
+        let view = self.driver_view(world)?;
         Some(self.driver.update(&view, &tune, dt))
     }
 
@@ -25009,9 +25246,8 @@ impl OpponentCar {
     /// velocities zero, the car-sim components' reset), the path's vt+0x20 (FUN_00414A88: the route restarted from the
     /// nearest recently walked node, FUN_0040CA58; then FUN_003FA048's re-arm: the hold's fields, the navigator
     /// FUN_00408F28, the turbo request, the launch) and a 4 s launch (FUN_003FCF28(4.0)) steering toward the goal
-    /// record's road (path +0xD4). Not ported: the nitro top-up at the current checkpoint (FUN_002DA470; the AI's
-    /// nitro never fires in this build) and path +0x2C (the checkpoint's +0x12 less FUN_005A63F8's count, cleared by
-    /// FUN_003FA048; nothing reads it through the racer's path).
+    /// record's road (path +0xD4). The nitro is topped up. Not kept: path +0x2C (the charges less
+    /// FUN_005A63F8's count; nothing reads it through the racer's path).
     fn give_up(&mut self, world: &mut vehicle::World, graph: Option<&mc3_assets::roadgraph::RoadGraph>, rand: &mut dyn FnMut() -> f32) {
         let body = &mut world.physics.bodies[self.car.chassis];
         body.set_linvel(Vec3::ZERO, true);
@@ -25019,6 +25255,9 @@ impl OpponentCar {
         if let Some(sim) = &mut self.car.sim {
             sim.reset();
             sim.inputs = Default::default();
+        }
+        if let Some(n) = &mut self.car.nitro {
+            n.top_up();
         }
         let pose = self.car.pose(world);
         let pos = pose.w_axis.truncate();
@@ -25173,15 +25412,7 @@ impl OpponentCar {
                 // racer brakes to a stop (also for a racer without a route, whose behaviour has nothing to walk).
                 self.driver.goal = ai_driver::Goal { pos, ..Default::default() };
                 self.driver.target_speed = 0.0;
-                let body = &world.physics.bodies[self.car.chassis];
-                let view = ai_driver::CarView {
-                    pos,
-                    x_row: pose.x_axis.truncate().normalize_or_zero(),
-                    z_row: pose.z_axis.truncate().normalize_or_zero(),
-                    velocity: body.linvel(),
-                    speed: sim.speed,
-                    rear_wheel_z: sim.wheels.get(2).map_or(0.0, |w| w.mount.z),
-                };
+                let view = self.driver_view(world)?;
                 self.driver.set_cap(self.rubber_band.cap(view.velocity.length(), lead) * self.traffic_penalty);
                 if self.launch {
                     return Some(self.driver.launch(self.launch_steer));
@@ -25191,7 +25422,7 @@ impl OpponentCar {
         };
         // The navigator (FUN_00408FE0 → the spline's plan FUN_005B55F8): on a new waypoint list the corridor is rebuilt
         // (FUN_004097B8) with its current cell the segment nearest the car (FUN_005A9260) and the turn state reset;
-        // the plan's goal on its arc replaces the interim goal when it gives one (GU-54).
+        // the plan's goal on its arc replaces the waypoint's when it gives one.
         let (mut at, mut dir) = (at, dir);
         let mut brake: Option<(f32, f32)> = None;
         let mut road = None;
@@ -25312,14 +25543,7 @@ impl OpponentCar {
         }
         let k = self.progress.racer.next.unwrap_or(0);
         let body = &world.physics.bodies[self.car.chassis];
-        let view = ai_driver::CarView {
-            pos,
-            x_row: pose.x_axis.truncate().normalize_or_zero(),
-            z_row: pose.z_axis.truncate().normalize_or_zero(),
-            velocity: body.linvel(),
-            speed: sim.speed,
-            rear_wheel_z: sim.wheels.get(2).map_or(0.0, |w| w.mount.z),
-        };
+        let view = self.driver_view(world)?;
         // FUN_00403450 mode 0: the obstacles (FUN_00406028) from the last curve (+0x104 / +0x194), then this frame's
         // curve and target speed, then the goal moved round them (FUN_00404FE8, the race path not special): the
         // speed becomes min(√(v² + 1.78816 · the x / z distance moved), the corner speed of the new curve).
@@ -25375,7 +25599,7 @@ impl OpponentCar {
             .map(|(_, o)| ai_driver::Neighbour { pos: o.pos, z_row: o.z_row, vel: o.vel })
             .collect();
         let blocked = ai_driver::blocked(pos, body.linvel(), &neighbours);
-        self.driver.goal = ai_driver::Goal { pos: at, dir, road_dir: self.road.0, road_len: self.road.1, blocked, ..Default::default() };
+        self.driver.goal = ai_driver::Goal { pos: at, dir, road_dir: self.road.0, road_len: self.road.1, blocked, routed: direct.is_none() };
         self.driver.target_speed = speed;
         self.driver.set_cap(self.rubber_band.cap(view.velocity.length(), lead) * self.traffic_penalty);
         // The racer's vt+0x44 → FUN_003FC940 → path vt+0x64 (FUN_00415C70, the race path 0x631470): with the slipstream
@@ -25406,6 +25630,8 @@ impl OpponentCar {
             return Some(self.driver.launch(self.launch_steer));
         }
         let fire_request = std::mem::take(&mut self.sst_request);
+        // FUN_004032A8: path +0x15F / +0x15E (FUN_003FDA50) → driver +0x11F / +0x120.
+        (self.driver.wheelies, self.driver.tucks) = (self.hold.wheelies, true);
         let out = self.driver.update(&view, &tune, dt);
         // FUN_00417300: the request (+0x119) sets the fire flag 4 when the steering (+0x18) is within ±0.01 and the
         // throttle (+0x0C) at least 0.99, and is dropped either way; the flag fires the turbo (FUN_002E1560, whose
@@ -25414,6 +25640,8 @@ impl OpponentCar {
             if let Some(s) = &mut self.car.slipstream {
                 if s.can_fire(self.car.locks & vehicle::locks::SST != 0, free) {
                     s.fire();
+                    // FUN_002E12F0 picks the boost's sound for any car (owner +0x0C → +0x44 = 1).
+                    self.car.boost_fired = Some(1);
                     log::info!("opponent {} fires its slipstream turbo", self.id);
                 }
             }
@@ -25577,6 +25805,9 @@ fn local_car(args: &Args, lc: &LocalCar, scene_dir: &std::path::Path, tune_root:
         }
         if let Err(e) = mount_rim(&mut scene, scene_dir, fit.models[0]) {
             log::warn!("{vp}: keeping stock rims: {e:#}");
+        }
+        if let Err(e) = mount_brakes(&mut scene, scene_dir, fit) {
+            log::warn!("{vp}: keeping stock brakes: {e:#}");
         }
     }
     scene.resolve_material_states(mc3_assets::gs::RenderState::CARS);

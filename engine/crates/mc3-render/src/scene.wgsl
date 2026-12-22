@@ -1250,9 +1250,11 @@ fn shade_layers(in: VertexOut) -> vec4<f32> {
             alpha = 1.0;
         }
     }
-    // `bike_brake_rotor`'s pass 3 (flags bit 22): the texture × the lifted rig × the basecolor over the chrome, by its
-    // alpha × the brake temperature: both normal blends folded into one fragment.
+    // `bike_brake_rotor` (flags bit 22): pass 1's alpha, the chrome's coverage, is scaled by the brake temperature (mem
+    // 42.w; the PS2 draws nothing of a cold ring). Pass 3: the texture × the lifted rig × the basecolor over the
+    // chrome, by the same alpha: both normal blends folded into one fragment.
     if ((material.flags & 4194304u) != 0u) {
+        alpha = alpha * material.glow.x;
         let a3 = clamp(base.a * material.glow.x, 0.0, 1.0);
         let c3 = clamp(base.rgb * rig_lit(in) * material.tint.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
         let a = 1.0 - (1.0 - alpha) * (1.0 - a3);

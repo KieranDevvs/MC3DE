@@ -9,7 +9,7 @@
 //! FUN_005145B8, `agro_mode`). Roar's push on the other racers (FUN_0021C8E8, `Gauge::roar_push`) and on the traffic
 //! (`Gauge::roar_traffic_push`, with FUN_0021C7A0's side in `traffic`), and the strike's push on a struck
 //! 18-wheeler's trailer (`Gauge::trailer_push`). Roar's shockwave FUN_001C2430 takes an object of the explosion pool
-//! (`explosion`, F-17; not drawn). The charge sound (component +0x5C) is `charge_sound`.
+//! (`explosion`, F-17). The charge sound (component +0x5C) is `charge_sound`.
 
 use glam::{Mat3, Vec3};
 use mc3_assets::tune::Tune;

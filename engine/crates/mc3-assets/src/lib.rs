@@ -1045,6 +1045,7 @@ impl Scene {
     /// Resolves every material's `states` over `base` (the drawing renderer's state, `gs::RenderState`) into its
     /// `pass` (R-08).
     pub fn resolve_material_states(&mut self, base: gs::RenderState) {
+        self.wind_mirrored_brakes();
         // The wheel parts (tyre, rim, brake): the parts draw FUN_00304278 sets cull 2 before each, by its eleventh
         // argument, which its only caller FUN_002FD818 passes as 1 (0x2FE700); and the rear exhaust tips (cull 2, the
         // mirrored copy 1, which `exhaust_tips` draws reversed).
@@ -1076,6 +1077,32 @@ impl Scene {
             m.pass_after_carpaint = base.with(&gs::CARPAINT_STATES).with(&m.states).pass_and_cull().0.filter(|_| !m.states.is_empty());
             // The cull of a material drawn by a sweep (the car's own materials) or by the wheel parts draw.
             m.cull = cull && (m.sweep.is_some() || wheel.contains(&k));
+        }
+    }
+}
+
+impl Scene {
+    /// The right wheels' brakes are the left model mirrored (rim matrix × diag(1, 1, −1)), and the PS2 shows their
+    /// outer faces under the same cull 2 as the left ones: live on PCSX2 the disc draws on both sides with
+    /// `brake_rotor`'s cull 2 or 0 and on neither with 1, one state word (0xCA) for both. What compensates the
+    /// mirroring there is not traced. Here the mirrored instances draw a copy wound the other way.
+    fn wind_mirrored_brakes(&mut self) {
+        let mut copies = std::collections::HashMap::new();
+        for k in 0..self.instances.len() {
+            let i = &self.instances[k];
+            if !i.name.contains("brake.ppf#") || i.transform.determinant() >= 0.0 {
+                continue;
+            }
+            let source = i.mesh;
+            let copy = *copies.entry(source).or_insert_with(|| {
+                let mut mesh = self.meshes[source].clone();
+                for t in mesh.primitives.iter_mut().flat_map(|p| p.indices.chunks_exact_mut(3)) {
+                    t.swap(1, 2);
+                }
+                self.meshes.push(mesh);
+                self.meshes.len() - 1
+            });
+            self.instances[k].mesh = copy;
         }
     }
 }
@@ -1725,6 +1752,19 @@ mod data_tests {
         }
         assert_eq!(m[4].states, [(9, 15)]);
         assert!(m[5].states.is_empty());
+    }
+
+    /// The right wheels' brakes are mirrored: they draw a copy wound the other way, the left ones the model itself.
+    #[test]
+    fn mirrored_brakes_keep_their_outer_faces() {
+        let mesh = Mesh { name: "b".into(), primitives: vec![Primitive { vertices: vec![], indices: vec![0, 1, 2, 2, 1, 3], material: 0 }] };
+        let inst = |name: &str, x: f32| Instance { pass: Pass::Opaque, mesh: 0, transform: Mat4::from_scale(glam::Vec3::new(x, 1.0, 1.0)), name: name.into(), lod: None, rim_look: 0, parts: vec![], sphere: None, pvs: None, reflected: false, states: vec![], bone: None };
+        let brake = "resources/vehicle/brake.ppf#0";
+        let mut s = Scene { meshes: vec![mesh], instances: vec![inst(brake, 1.0), inst(brake, -1.0), inst(brake, -1.0), inst("badge", -1.0)], ..Default::default() };
+        s.resolve_material_states(gs::RenderState::CARS);
+        assert_eq!(s.instances.iter().map(|i| i.mesh).collect::<Vec<_>>(), [0, 1, 1, 0]);
+        assert_eq!(s.meshes[0].primitives[0].indices, [0, 1, 2, 2, 1, 3]);
+        assert_eq!(s.meshes[1].primitives[0].indices, [0, 2, 1, 2, 3, 1]);
     }
 
     #[test]

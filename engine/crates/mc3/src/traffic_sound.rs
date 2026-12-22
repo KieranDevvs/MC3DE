@@ -46,6 +46,8 @@ pub struct CarIn {
     pub wrecked: bool,
     pub stuck: bool,
     pub parked: bool,
+    /// The car goes on the siren's list when it is set up (FUN_00223810).
+    pub siren: bool,
     /// Physical (+0x148): Some(the body's speed when a wheel skids, else 0).
     pub skid: Option<f32>,
 }
@@ -148,10 +150,58 @@ impl Slot {
     }
 }
 
+/// The manager's +0x18 siren (FUN_00209A80, the police cars' class): one voice for all the emergency vehicles a race
+/// places. It sounds at one of them and moves to the one nearest the first view only while it cannot be heard.
+#[derive(Clone, Debug, Default)]
+pub struct Siren {
+    /// +0x1C (count +0x9C): the cars, in the order they were set up. They stay when they leave the world.
+    cars: Vec<usize>,
+    /// +0x10.
+    current: Option<usize>,
+    /// Where it sounds.
+    pub position: Option<Vec3>,
+    /// The voice's gain by distance (+0x60), from the audio.
+    pub gain: f32,
+}
+
+impl Siren {
+    /// The packed data at manager +0x14, the same in the four cities: `ReverbClosest`, `ReverbFurthest`, `NearDist`,
+    /// `FarDist` (volume 1).
+    pub const REVERB: (f32, f32) = (0.2, 0.8);
+    pub const RADII: (f32, f32) = (30.0, 125.0);
+
+    /// FUN_00216DB8's first part.
+    fn update(&mut self, views: &[View], cars: &[CarIn]) {
+        for c in cars.iter().filter(|c| c.siren) {
+            // FUN_00216A40.
+            if !self.cars.contains(&c.key) {
+                self.cars.push(c.key);
+            }
+        }
+        let at = |key: usize| cars.iter().find(|c| c.key == key).map(|c| c.position);
+        if let (Some(v), true) = (views.first(), self.gain < 0.005) {
+            let distance = |key: usize| at(key).map_or(f32::INFINITY, |p| p.distance_squared(v.listener));
+            let mut best = self.current.map_or(1e8, distance);
+            let before = self.current;
+            for &key in &self.cars {
+                let d = distance(key);
+                if d < best {
+                    (best, self.current) = (d, Some(key));
+                }
+            }
+            if self.current != before {
+                log::info!("traffic: siren on car {:?} of {} at {:.0} m", self.current, self.cars.len(), best.sqrt());
+            }
+        }
+        self.position = self.current.and_then(at);
+    }
+}
+
 /// The sound manager's slots.
 #[derive(Clone, Debug, Default)]
 pub struct TrafficSound {
     pub slots: [Slot; SLOTS],
+    pub siren: Siren,
     /// FUN_00208448: the sound bank the names are prefixed with (`Ambient_<city letter>`, `Ambient_L` with several local
     /// players).
     pub bank: String,
@@ -187,7 +237,7 @@ fn speed_t(b: &PoolSoundBlock, car: &CarIn, view: Option<&View>) -> f32 {
 
 impl TrafficSound {
     pub fn new(bank: String) -> TrafficSound {
-        TrafficSound { slots: Default::default(), bank, impacts: Vec::new(), impact_playing: Vec::new(), impact_events: Vec::new() }
+        TrafficSound { slots: Default::default(), siren: Siren::default(), bank, impacts: Vec::new(), impact_playing: Vec::new(), impact_events: Vec::new() }
     }
 
     /// The pool's audImpact runtime (made from its packed data on first use).
@@ -248,8 +298,9 @@ impl TrafficSound {
         }
     }
 
-    /// FUN_00216CD0: every slot freed.
+    /// FUN_00216CD0: every slot freed, the siren off and its list emptied.
     pub fn reset(&mut self) {
+        self.siren = Siren::default();
         for s in &mut self.slots {
             s.car = None;
             s.view = None;
@@ -305,6 +356,7 @@ impl TrafficSound {
     pub fn update(&mut self, views: &[View], cars: &[CarIn], pools: &[Option<PoolSounds>], grid: (f32, f32), dt: f32, rand: &mut impl FnMut() -> u32) {
         let find = |key: usize| cars.iter().find(|c| c.key == key);
         self.impact_events.clear();
+        self.siren.update(views, cars);
         for i in 0..SLOTS {
             let s = &mut self.slots[i];
             if let Some(car) = s.car.and_then(find) {
@@ -584,6 +636,29 @@ mod tests {
             s = s.wrapping_mul(0x343FD).wrapping_add(0x269EC3);
             (s >> 16) & 0x7FFF
         }
+    }
+
+    #[test]
+    fn the_siren_moves_on_only_once_it_cannot_be_heard() {
+        let mut ts = TrafficSound::new("Ambient_a".into());
+        let at = |x: f32| View { listener: Vec3::new(x, 0.0, 100.0), ..Default::default() };
+        let mut cars: Vec<_> = [0.0, 400.0, 10.0].iter().enumerate().map(|(k, &x)| CarIn { siren: k < 2, ..car(k, x) }).collect();
+        let mut r = rand();
+        let mut run = |ts: &mut TrafficSound, x: f32, cars: &[CarIn]| {
+            ts.update(&[at(x)], cars, &[None], (0.0, 0.0), 0.04, &mut r);
+            ts.siren.position.map(|p| p.x)
+        };
+        // Car 2 is nearer but has no siren.
+        assert_eq!(run(&mut ts, 50.0, &cars), Some(0.0));
+        ts.siren.gain = 0.4;
+        assert_eq!(run(&mut ts, 390.0, &cars), Some(0.0));
+        ts.siren.gain = 0.0;
+        assert_eq!(run(&mut ts, 390.0, &cars), Some(400.0));
+        // A car taken out of the world keeps its place on the list.
+        cars[0] = CarIn { active: false, siren: false, ..cars[0] };
+        assert_eq!(run(&mut ts, 50.0, &cars), Some(0.0));
+        ts.reset();
+        assert_eq!(run(&mut ts, 50.0, &[car(5, 0.0)]), None);
     }
 
     #[test]

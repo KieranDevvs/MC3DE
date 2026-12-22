@@ -1,6 +1,6 @@
 //! The race editor's user races: the memory card's `file01` (savegame.md, race.md "User races"), and the race a
 //! record sets up (FUN_003D3A68, race.md "Racing a user race").
-#![allow(dead_code, reason = "the race editor (G-07) and the card writer (X-21) are not ported yet")]
+#![allow(dead_code, reason = "the format's fields are kept whole; the race editor uses only some")]
 
 use anyhow::{bail, Result};
 use glam::Vec3;
@@ -455,7 +455,7 @@ pub struct UpdateOutcome {
     pub full: bool,
     /// Square closed the map: the HUD map's vt+0x40(1).
     pub map_closed: bool,
-    /// e+0x10 is set: the frame goes to the sub-menu FUN_003181E8 (not ported here).
+    /// e+0x10 is set: the frame goes to FUN_003181E8, which waits for the card write (instant here).
     pub submenu: bool,
 }
 

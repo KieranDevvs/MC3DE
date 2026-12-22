@@ -245,7 +245,7 @@ load / save: `HasBeenAnnounced`, `AlreadyWon`), vt+0x48 FUN_004A9A40 (the script
     speech's narrator name +0xE4 becomes `AudioAnnounce` (FUN_001A4578 → FUN_001B88B0), which the speech set-up's
     FUN_001B88B8 then loads as `narrator/<name>` (+0xE0). The map record +0x78 gets the short name, the
     description (copied to +0x100), the image, the start, the city and the two rewards' texts. With flow control
-    the activation is the race's (`ContinueTournament`, `TournamentInput`, `TournamentResultsMenu`; not ported).
+    the activation is the race's (`ContinueTournament`, `TournamentInput`, `TournamentResultsMenu`; ported, `taskmgr.rs`).
   - Deactivate FUN_004A7A70: the marker, the label style, the description copy and the two menus freed.
   - Update FUN_004A7B60's cruise branch: nothing when the knowledge base's city is not +0x86 and either is 3
     (Tokyo). With FUN_003E97A0 clear the map record is added (FUN_0028A570) and, not yet announced: the text

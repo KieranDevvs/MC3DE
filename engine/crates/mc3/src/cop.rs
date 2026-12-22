@@ -922,8 +922,17 @@ pub struct Candidate {
     pub busy: bool,
     /// Its powerup is Stealth (4).
     pub stealth: bool,
+    /// A local player's car (FUN_00412538's first loop, +0x1DC = 1); the AI racers are its second.
+    pub local: bool,
     /// The watch may take it (a player's vt+0x34; a racer's record +0x84 ≠ 3).
     pub live: bool,
+}
+
+impl Candidate {
+    /// Whether the watch looks at the car (FUN_00412538): a local player under Stealth is passed over, an AI racer is not.
+    fn watched(&self) -> bool {
+        self.live && !(self.local && self.stealth)
+    }
 }
 
 /// The cop itself this frame.
@@ -1215,8 +1224,9 @@ impl CopAi {
             if self.target.is_none() {
                 let seen = cars
                     .iter()
-                    .filter(|c| c.live && !c.stealth && self.watch.sees(c.pos))
-                    .filter(|c| !self.keys.players_only || c.id == TargetId::Player)
+                    // Only the players' loop leaves out a car in Stealth.
+                    .filter(|c| c.watched() && self.watch.sees(c.pos))
+                    .filter(|c| !self.keys.players_only || c.local)
                     .take(8);
                 for c in seen {
                     let level = g.map_or(0, |g| offence(g, c.pos, c.vel, c.z_row, c.id != TargetId::Player));
@@ -1433,12 +1443,22 @@ mod tests {
         assert_eq!(backup_candidates(0, &[(0, 6, Vec3::ZERO), (1, 1, Vec3::ZERO), (2, 2, Vec3::new(500.0, 0.0, 0.0)), (3, 3, Vec3::new(2000.0, 0.0, 0.0))], Vec3::ZERO), vec![2]);
     }
 
+    /// FUN_00412538: Stealth hides a local player's car from the watch, not an AI racer's.
+    #[test]
+    fn stealth_hides_players_only_from_the_watch() {
+        let car = |local, stealth, live| Candidate { id: TargetId::Player, pos: Vec3::ZERO, vel: Vec3::ZERO, z_row: Vec3::Z, busy: false, stealth, local, live };
+        assert!(car(true, false, true).watched());
+        assert!(!car(true, true, true).watched());
+        assert!(car(false, true, true).watched());
+        assert!(!car(false, false, false).watched());
+    }
+
     #[test]
     fn cop_spots_and_chases_a_speeder() {
         let mut cop = CopAi::new(CopKeys { tactics: [true; 4], ..Default::default() });
         let me = CopCar { pos: Vec3::ZERO, rot: Mat3::IDENTITY, vel: Vec3::ZERO, speed: 0.0, steer: 0.0, width: 1.0, length: 2.5 };
         // No graph: the offence test sees no road, so nobody offends and the cop stays parked.
-        let player = Candidate { id: TargetId::Player, pos: Vec3::new(0.0, 0.0, -25.0), vel: Vec3::new(0.0, 0.0, -50.0), z_row: Vec3::Z, busy: false, stealth: false, live: true };
+        let player = Candidate { id: TargetId::Player, pos: Vec3::new(0.0, 0.0, -25.0), vel: Vec3::new(0.0, 0.0, -50.0), z_row: Vec3::Z, busy: false, stealth: false, local: true, live: true };
         let (mut seed, mut r01) = (1u32, || 0.5f32);
         let mut wanted = Wanted::default();
         let players = [(Vec3::new(0.0, 0.0, -25.0), Vec3::Z)];

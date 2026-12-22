@@ -227,7 +227,9 @@ The game loads `libsd`, `scream` (SCREAM.IRX, the 989snd library, 62 exports) an
   construction, FUN_00206DB8), so an untouched stereo setting keeps the init's mode 0. (SNDSCRM's own command is
   0x1013 with 24 / 25 / 27.) Ported: `mc3_audio::set_output_mode`, `settings::sync_sound_mode`. Rear half in mode 0: with the previous volumes (L, R) both ≥ 0 the smaller side
   is negated (L on a tie); L < 0 ≤ R keeps negating L; R < 0 ≤ L keeps negating R; both < 0 negates R if L < R,
-  else L. A front pan after negative volumes takes a ratio path (0xE600..0xE6E8, not ported; needs moving pans).
+  else L. A front pan after negative volumes (0xE5EC..0xE6E8): one
+  negative gives both sides the louder one's sign (its value over its magnitude, so ±1), both negative keep it. Ported
+  2026-12-22 for playing voices (`mc3_audio::carry_pan`).
   Shipped tone pans are 0–359°; three tones sit behind (180° ×2, 207°).
 - SPU2 levels (SNDSCRM init 0x1170.., the same in AUDVAG): MMIX 0xFC0 / 0xFCC, core 1 AVOL (core 0 input) 0x7FFF,
   core 0 and core 1 MVOL 0x3FFF, effect returns EVOL 0. SCREAM's `SetMasterVolume(group, v)` (export 13, 0xE358)
@@ -926,8 +928,7 @@ player car's vehicle class (DAT_006E0170 + class × 0x1C, +0x08: 0 tuner, 1 SUV,
 (music section). Other speech pools: pedestrian reactions from a table at 0x63B028 (`city/<c>/ped/ped_male_drastic`,
 `…_high`, `…_slight`, `ambient_hit`, …, with a `_quick` variant; FUN_001B95B8), pre-race chatter `prerace/generic`,
 `prerace/chopper`, `prerace/muscle` (FUN_001B8790), `narrator/prerace_<race or hookman>`, and the cop radio lists
-`city/<c>/cop/cop_*` (`warning`, `entering_pursuit`, `request_backup`, …). When each of these is triggered is still
-to trace.
+`city/<c>/cop/cop_*` (`warning`, `entering_pursuit`, `request_backup`, …). The table below has their triggers.
 
 ### Speech triggers
 
@@ -938,7 +939,7 @@ id; each handler plays one pool with FUN_001BABF8 (whose first two arguments set
 |---|---|---|
 | 0x07 | FUN_001BA000 | pre-race chatter: only outside network play (FUN_004B7218), with the career root's left state (FUN_004C0928: DAT_00619E00 +0x24, the root state last left for a front end, 3 = the cruise) ≠ 3 and AI cars (FUN_003D9FE0: vehicles − players > 0); `prerace/chopper` (+0xE8) when a car of the vehicle list DAT_0070E584 is class 5, else `prerace/muscle` (+0xEC) for class 4, else `prerace/generic` (+0xF0), gap −1; then FUN_00205A20(manager, 1, 13) moves the speech slot's voice to mix group 13 (`Prop Whoosh Bys`, option category 0, so the SFX volume) and clears its beep byte; the next line's FUN_002058B0 puts it back in group 1. Raised by FUN_003DF4D8 from the pre-race state's enter FUN_003EDB50 (0x3EDBC0) when no intro cutscene runs and the race has a pre-race camera (+0x734) |
 | 0x1F | FUN_001BA428 | garage pool +0x28 (`win…`), career and offline with DAT_00618B68 +4 set, after the `Speech` mix event, gap 1, delay 2; no FUN_001A4660 call passes 0x1F |
-| 0x24 | FUN_001BA158 | pedestrian reaction: only when the player's speed is between 10 and 125 mph (DAT_00614504 / 08); pool +0x38 + 4 × (speed > 85 mph, DAT_0061450C) + 0x20 × (argument) |
+| 0x24 | FUN_001BA158 | pedestrian reaction: only when the player's speed is between 10 and 125 mph (DAT_00614504 / 08); pool +0x38 + 4 × (speed > 85 mph, DAT_0061450C) + 0x20 × (argument: a woman). Raised by FUN_00461260 (from FUN_004610B0) when a pedestrian starts a dive or run other than its current one. Ported (`Peds::speech`, `GameAudio::ped_speech`) |
 | 0x25 | FUN_001BA368 | cop `detain` (+0xB8) |
 | 0x26 | FUN_001BA398 | cop / heli `warning` (+0xA8, +0x24 for the helicopter) |
 | 0x27 | FUN_001BA298 | cop / heli `request_backup` |

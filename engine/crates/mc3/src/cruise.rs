@@ -137,7 +137,7 @@ pub fn offers(open: &[OpenRace], city: i8, class: i32, start: impl Fn(usize) -> 
 }
 
 /// The class's per-race state the pick reads.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Cruise {
     pub tune: Tune,
     /// +0x12C0: set on the first update in which no marker holds the player flashing (so a flash at the load does
@@ -155,6 +155,10 @@ pub struct Cruise {
     /// +0x1314: the running one-shot race's uid (0 none); +0x690: the race counts down (the base class's timed
     /// flag, FUN_003DE380); +0xA0 (player 0's racer +8): its time left.
     pub one_shot: u16,
+    /// The one-shot race that has just started, for the map's destination (`track_nav_target`); 0 none.
+    pub new_target: u16,
+    /// +0x13BC: the map name of the last hookman's race announced.
+    pub announced: String,
     pub timed: bool,
     pub time_left: f32,
 }
@@ -174,7 +178,7 @@ pub fn time_limit(t: &Tune, car: Vec3, start: Vec3, order: u8, first: u8, last: 
 
 impl Cruise {
     pub fn new(tune: Tune) -> Cruise {
-        Cruise { tune, armed: false, picked: false, next: 0.0, exhausted: false, scheduled: false, shown: None, one_shot: 0, timed: false, time_left: 0.0 }
+        Cruise { tune, armed: false, picked: false, next: 0.0, exhausted: false, scheduled: false, shown: None, one_shot: 0, new_target: 0, timed: false, time_left: 0.0, announced: String::new() }
     }
 
     /// FUN_003E6628(race, first): the next activation at `now` + a draw from the knowledge base's seed (+0xAE4, the
@@ -222,6 +226,7 @@ impl Cruise {
         let first = kb.orders.first().map_or(0, |o| o.0);
         self.time_left = time_limit(&self.tune, car, start, kb.p.career_order, first, last);
         kb.set_start(Some(i));
+        self.new_target = self.one_shot;
         true
     }
 
@@ -642,6 +647,23 @@ mod tests {
         assert_eq!(time_limit(&t, Vec3::new(10.0, 0.0, 0.0), Vec3::ZERO, 10, 10, 200), 15.0);
     }
 
+    /// FUN_003E5FA0: with a destination chosen on the map, or in another city, the race goes back.
+    #[test]
+    fn a_one_shot_race_waits_for_a_free_map() {
+        for (chosen, city) in [(true, 0), (false, 1)] {
+            let mut kb = Kb::new(&crate::career::Tables::default(), 0, 34, 0);
+            let mut one = aside(0, 7, 2, 1);
+            one.o.flags |= 4;
+            one.o.r.uid = 0x21;
+            kb.put_aside = vec![one];
+            let mut c = Cruise::new(Tune::default());
+            c.next = 0.0;
+            let i = c.activate(&mut kb, 0, 1.0).unwrap();
+            assert!(!c.start_one_shot(&mut kb, i, city, chosen, Vec3::X, Vec3::ZERO));
+            assert_eq!((c.one_shot, c.new_target, c.timed, kb.open.len(), kb.put_aside.len(), kb.start_uid), (0, 0, false, 0, 1, 0));
+        }
+    }
+
     #[test]
     fn a_one_shot_race_runs_until_picked_or_missed() {
         let t = crate::career::Tables::default();
@@ -656,7 +678,7 @@ mod tests {
         let i = c.activate(&mut kb, 0, 1.0).unwrap();
         assert!(one_shot(&kb.open[i]));
         assert!(c.start_one_shot(&mut kb, i, 0, false, Vec3::new(3000.0, 0.0, 0.0), Vec3::ZERO));
-        assert_eq!((c.one_shot, c.timed, kb.start_uid), (0x21, true, 0x21));
+        assert_eq!((c.one_shot, c.new_target, c.timed, kb.start_uid), (0x21, 0x21, true, 0x21));
         assert!(c.time_left >= 10.0);
         // Nothing activates while it runs; the next activation waits past its time.
         assert_eq!(c.activate(&mut kb, 0, 1000.0), None);

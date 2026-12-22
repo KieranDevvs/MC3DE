@@ -284,7 +284,7 @@ cars, `Game::main_menu_context`), the layout, the
 when `--profile` chose the save already).
 Quit Game, Race Editor and Garage open MenuConfirm's box (`frontend::ConfirmLook`, `Paused::open_confirm`; `mc3
 <scene> --main-menu --menu-select 5 --confirm --shot x.png`): yes to Quit Game returns to the title screen with no
-profile; the race editor's and garage's yes are not ported and close the box. `mc3 <scene> --main-menu --shot x.png` renders it.
+profile; the race editor's and garage's yes open them. `mc3 <scene> --main-menu --shot x.png` renders it.
 
 ## Arcade
 
@@ -609,7 +609,7 @@ activation vt+0xDC FUN_003504B0, deactivation vt+0xE0 FUN_00350620 (MenuSimple's
 Ported (`frontend::options_items`, `Paused::options`, 2026-12-08): the front end's screen with the PAL disc's eight
 entries; triangle returns to the main menu; cross on `CM_AudioOptions` / `CM_Hud_Options` / `CM_GameOptions` /
 `CM_Camera_Options` / `CM_LanguageSelect` opens MenuAudio / MenuHud / MenuGameOptions / MenuCamera /
-MenuLanguage (below), the other linked screens are not ported (cross logs it). `mc3 <scene>
+MenuLanguage (below). `mc3 <scene>
 --main-menu --options --shot x.png`.
 
 ## Audio options (MenuAudio)
@@ -936,8 +936,7 @@ Ported (`frontend::RaceTypeOptions`, `frontend::BattleOptions`, 2026-12-08): the
 (FUN_0033EB28's defaults at MenuArcade's cross); cross on MenuCustom opens it, triangle goes back, cross loads the
 race with the lap override (`--laps`, applied to race +0x664), Last Man Out (`--last-man-out`, race.md "Last Man
 Out") and the limit +0x2C (`--point-limit`: frenzy's target, FUN_003F7640 copying session +0x2C to +0x13E4; 0 leaves
-only the clock, FUN_003F7FC0). Open: what the other battle options do in the race (the battle and paint race
-classes are not ported) and the flag transfer swap's effect: types 10 and 15 build the same race class (FUN_003E0988,
+only the clock, FUN_003F7FC0). The battle and paint race classes are ported (race.md). The flag transfer swap: types 10 and 15 build the same race class (FUN_003E0988,
 race.md "Race classes"), which reads the session type itself (G-02).
 
 ## Loading screens
@@ -1193,8 +1192,8 @@ have `menuvideo.ui` too), so the port has no screen for it.
   - `CM_GameOptions` 0x41, `CM_Hud_Options` 8, `CM_AudioOptions` 9, `CM_Camera_Options` 0x3C.
   - No cheats, language or credits.
   Back (MenuSimple's triangle) returns to the pause list. Ported (`frontend::race_options_items`,
-  `Paused::open_race_options`, `--pause --options`): the list, back and the tuning confirm. Not ported: the
-  screen 0x3A. The controller line opens MenuCtrlConfig over the pause, its list on the ingame
+  `Paused::open_race_options`, `--pause --options`): the list, back and the tuning confirm, with the
+  screen 0x3A (below). The controller line opens MenuCtrlConfig over the pause, its list on the ingame
   `controllerconfiglist.ui` / `menuctrlconfig.ui` with the heading `Configure`; it works as in the front end and
   triangle's leave returns to the Options list (`App::open_race_ctrl_config`).
 - In-race tuner (MenuIGTune, screen 0x3A, constructor FUN_00352AE0, vtable 0x629968 on MenuSimple; activation
@@ -1307,7 +1306,7 @@ have `menuvideo.ui` too), so the port has no screen for it.
 
 Ported (`mc3::pause`, 2026-12-07): the offline item list, the list layout, colours, pulse, zoom and wrap, the
 `pause.swf` globals, PAUSE / start to toggle, POPUP_UP / DOWN and POPUP_SELECT; Continue resumes; Restart reloads
-the race behind the loading screen (below); the other actions are not ported; the heading is fed as `sectionName` (above). On unpause the panel stays 0.3 s over the resumed race. Next Race walks the city's `.loc` / `.locinf` list (`pause::next_race`, every race taken as available) and reloads with the race's time / weather variant. The previous selection (+0x300 per group, the row draw's
+the race behind the loading screen (below); the other actions are described below; the heading is fed as `sectionName` (above). On unpause the panel stays 0.3 s over the resumed race. Next Race walks the city's `.loc` / `.locinf` list (`pause::next_race`, every race taken as available) and reloads with the race's time / weather variant. The previous selection (+0x300 per group, the row draw's
 stack arguments; FUN_0058B370 copies the selection +0x2D0 into it before each move, the reset zeroes both) fades back
 by 1 − move (ported 2026-12-07). Open: the other actions, the menuOn / showMenus close handshake, and the network variants.
 
@@ -1444,8 +1443,8 @@ sound manager's +0x38, mix group 10 `Pause` (FUN_0044A868).
 Ported (2026-12-08): the keyboard's sounds (`keyboard::SOUND_*`), MenuSimple's left / right on value items
 (`PauseMenu::side`, MenuCareer and MenuArcade / MenuCustom / MenuCustomRaceType) and the lists' up / down sounds (`pause::take_sounds`, `GameAudio::play_menu`; `Hud_MC3_FE` while
 the title / front end runs, else `Hud_MC3`), at the voice level as the HUD sounds are (the group's `Pause` volume and
-the event ramps are not applied). The ported screens play no appear / disappear sounds (above). Open: the
-unported screens' own sounds.
+the event ramps are not applied). The ported screens play no appear / disappear sounds (above). The front-end camera's moves play
+`FRONT_END_TRANSITION` ("Front-end city camera").
 
 ## Front-end city camera
 
@@ -1792,8 +1791,8 @@ career map element.
   Only the destination (DAT_00615C1C for an open race, the kb's target name for a location, FUN_0028AAA8) pulses:
   colour and size go from the plain to the `…Selected` / `…Max` values by sin(t · ActiveCheckpointBlinkSpeedModifier)
   · 0.5 + 0.5 (FUN_0028A190 / FUN_0028A200). The cursor itself is only the movie's box. Inferred: garages before
-  movers (categories 4 and 5 hold one of each); not ported: a hookman idling while another challenge runs is not
-  drawn (FUN_003FE6B8).
+  movers (categories 4 and 5 hold one of each); a hookman idling while another challenge runs is not
+  drawn (FUN_003FE6B8; ported, `nav_events.rs`).
 - **Sounds (traced 2026-12-20).** The element's three sound objects (FUN_0026D4E0 at 0x26D76C: FUN_00449AF8 on the
   `common.txt` entries DAT_006B50C0 +0xC0 `SelectLeft` → +0x278, +0xC8 `SelectRight` → +0x27C, +0xB0
   `ScreenDisappear` → +0x280, all bound to the manager's +0x38, group 10 `Pause`) are stopped (vt+0x20) and started

@@ -194,7 +194,8 @@ car's matrix position (FUN_0051B808 → +0x34) and the racer records (race +0x98
   last entry (race +0x12FC [count − 1]) or FUN_0035CB18 holds: outside session mode 2 (DAT_00619B00) the best splits
   become this lap's (the last entry = the best lap); in mode 2 the race is cut short (+0x664 −= remaining − 1,
   remaining = 1). The split table is then cleared to −1, the one-player best lap race +0x12E4 = min with +0x24 (one
-  local player, DAT_0061B1E0 +0x28 = 1), and the base lap FUN_003F3608 runs. Not ported (the port keeps +0x24 only).
+  local player, DAT_0061B1E0 +0x28 = 1), and the base lap FUN_003F3608 runs. Ported for autocross, the
+  only class with splits (`mc3::autocross`; the career's early end 2026-12-22).
   The splits are written by FUN_003F26C8 (the circuit race's vtable slot at 0x630664, which also gives every
   non-local racer the 599 finish of the results): for each local player with k = passed count (+0x44) − 1 < 20 and
   split k unset (< 0), split k = the last pass time (+0x2C) − the lap start (+0x18) and racer +0x60 = split k − the
@@ -211,7 +212,7 @@ car's matrix position (FUN_0051B808 → +0x34) and the racer records (race +0x98
 - Laps (+0x664): `NumOfLaps` (the parser FUN_003D49D0 at 0x3D4B64), replaced by the byte DAT_00619D84 (= DAT_00619D78
   +0x0C) when that is non-zero; its only writer (0x1B49C0) copies byte +23 of a front-end settings record, so it is 0
   unless a menu sets it. The setup FUN_003D3A68 first sets +0x664 = byte 0x6C2DE2 (the random-race generator's
-  record +0xDA) and +0x668 = 0. Race classes then rewrite it (traced 2026-12-06, not ported): the circuit lap handler
+  record +0xDA) and +0x668 = 0. Race classes then rewrite it (traced 2026-12-06, ported since with each class): the circuit lap handler
   FUN_003F24C0 (laps − its argument + 1 at 0x3F25D0), FUN_003F7640 (3 when byte +0x13EE is set, else 0x7FFFFFFF:
   endless), and FUN_003F8728 (the racer count − 1, kept at +0x12E4, both decremented later: an elimination count).
   Owners (2026-12-06): FUN_003F24C0 is the autocross class's slot +0x138 (vtable 0x630628), FUN_003F7640 the frenzy
@@ -253,6 +254,15 @@ AI routes get their own lap count through FUN_00407C88 (+0x14 laps, +0x16 laps �
 (hudLapCounter, draw FUN_0027B860, tunes `lap_counter_*`, fonts spaceout-bold / fe_font) draws from its own state
 (+0x98/+0xA0 lap values, per-lap times +0xC0..) and the race manager at +0xE8 (+0x12E0), filled by an event path
 still to trace.
+
+### Finished message and checkpoint sound (traced and ported 2026-12-22)
+
+- **Checkpoint sound** FUN_003F3DC8: a passed checkpoint that does not complete a lap plays `HUD_WAYPOINT`, except in race
+  types 21 and 22, whose class set-up FUN_003F3100 sets +0x12D0 (`race::checkpoint_sounds`).
+- **Finished message** FUN_003F4C20: `%s %s` of the racer's name and `PL_Finished` as splash 11 on the local players' HUDs, with
+  `HUD_PLAYER_FINISHED`. An AI racer's finish (FUN_003F5568) shows it to all, a local player's finish or time-out
+  (FUN_003F4D10) to the others; not in Last Man Out nor in race states 7, 10 and 11 (`finished_message`).
+- FUN_003F5568 ends by testing the race end at once, so the results do not wait for the next frame (`clock.results_due`).
 
 ## `.rinf` (FUN_004BE080 → FUN_004BE178)
 
@@ -418,8 +428,7 @@ FUN_003F4D10), +0x138 FUN_003F8980, +0x13C FUN_003F8A00.
   while the leader has more than 1 lap left each active local player's +0x14 −1; then the base FUN_003DEE48. Not
   ported (no network play).
 - HUD: the place display FUN_00291D78 shows +0x12E4 as the total. The post-race results list FUN_0035D850 shows a
-  racer that finished with a time ≤ 1 or timed out (+2) as `hud_eliminated` instead of `hud_time_up` (0x35DC38; the
-  results list is not ported). The racer record's +3 clear makes the base won test lose (race.md "Racer won flag").
+  racer that finished with a time ≤ 1 or timed out (+2) as `hud_eliminated` instead of `hud_time_up` (0x35DC38). The racer record's +3 clear makes the base won test lose (race.md "Racer won flag").
 - Racer names (record vt+0x18): the local players' records 0x62FE50 return their inline +0x64, the opponents'
   0x62FE30 their +0x5C, set through vt+0x14 (FUN_003D1740, a copy of the wide string). FUN_003DD2D0 names the
   opponents after the racers are set up: online from FUN_003DF9E8's ids, career ones by FUN_004AB348's list, and
@@ -1440,9 +1449,8 @@ z test 2 and z write).
 Ported (`icons`, 2026-12-08; the type-3 icons of capture the flag and tag, their pulse and immune flashes and sizes
 2026-12-14): FUN_003DB3E8's icons over the AI racers (cops colour 0, the rest 1: no team modes)
 and the other local players (colour 0), hidden while paused or with the HUD off and for Last Man Out's ghosts
-(`Car::ghost`); `fx_opponent_icon` lit through its distance-scaled matrix (texture `none`, white; the rig dots keep the scale, so the sum saturates: GU-94, closed 2026-12-21); the depth test is chosen at the load. Not ported:
-colour 2 (career hookmen, type-1 records), find_hook's slot, and per-view sets in split screen (every view shows player 0's: the other local players' icons
-over their own cars too).
+(`Car::ghost`); `fx_opponent_icon` lit through its distance-scaled matrix (texture `none`, white; the rig dots keep the scale, so the sum saturates: GU-94, closed 2026-12-21); the depth test is chosen at the load. Colour 2
+(career hookmen, `icons::racer_color`, 2026-12-22) and each split-screen view's own set are ported too.
 
 ## Cruise race offers: `tune/race/careercruise.race` (`race`, fields FUN_003E9A18)
 
@@ -1507,8 +1515,9 @@ player's map location list (FUN_0028A718 → FUN_0028A630 over six lists, FUN_00
 FUN_00289B60(name), callers 0x26DB08.. in the map menu) and by the map elements' update FUN_0027D2F0 / FUN_00289A30
 (career, cruise race states 4..6, vtables 0x625EBC / 0x625F74 / 0x626054 / 0x626134): while +0x12C8 or +0x12CC is set
 the waypoint follows that car's race (FUN_003E88A0) with the start block (FUN_004C7A40); the loss clears both
-(FUN_00281578). Ported 2026-12-14 (`find_hook_point`: the arrow in the cruise, the cops' destination) for the two
-hookman branches; the waypoint and the named start wait on the map screen (U-04).
+(FUN_00281578). Ported (`find_hook_point`: the arrow in the cruise, the map, the cops' destination). The
+destination chosen on the map is `nav_target`; since 2026-12-22 it also steers the cops' respawn, holds back a one-shot race
+(FUN_003E5FA0 below), and a one-shot race that starts becomes it (`track_nav_target`).
 
 **One-shot races** (traced 2026-12-08). FUN_003E5FA0(race, open index) sets the timed flag +0x690 = 1 and +0x1314 =
 the race's uid; when vt+0xF0 (FUN_003E8050: a point to go to — a hookman chased +0x12C8 or followed +0x12CC, the map
@@ -2114,7 +2123,7 @@ also setting the green time +0x14 to −1, which FUN_005073F8 treats as held. FU
 index green, the others red (FUN_00507950). FUN_00507328 finds signal number f2 in the group list (+0x28; the count
 when absent) and sets +0x26 = 1 for positions 0..1, else 2, with the group update's green / red (FUN_00507790).
 The shipped events: 2,402 with mode 0 (f2 a signal number), 13 with mode 1, 21 with −1; f3 = −1 (held) in 2,359.
-The update's hold FUN_00507AF8 (objects of the controller's +0x30 list near it) is not modelled.
+The update's hold FUN_00507AF8 (a car near a drawbridge signal) is in roadgraph.md, ported.
 
 **Controlled trains (`numControlledTrains`, kind 12, traced 2026-12-07).** FUN_003D6970 reads n records into race
 +0x728 (0x1C bytes, count +0x72C; constructor FUN_003EE880: train −1, speed 20). The reader FUN_003EE8F0 takes
@@ -2342,8 +2351,10 @@ atan2(m[6], m[8]) = atan2(−dx, −dz)), the controller's +0x34 = 1, vt+0x24(1)
 FUN_00402F08 → FUN_0051B790: FUN_0051B718 stores the point as the car's respawn +0x80 / +0x8C, FUN_002DCFD8 drops
 it onto the ground (ray y + 1 → y − 3, mask 0x800, ground-aligned), the controller's reset moves the car; then the
 driver state is cleared), with the nitro charges (car +0x180 +0x12) kept across the reset and the held powerup
-"re-applied" (FUN_002DB538(+0x44, its +0x3C, 0, 0), a no-op: this reset leaves the holder alone, so it is
-full or holds 0x10, and an unforced give then returns 0; checked 2026-12-08); the reset point is put back, car +8 +0x13C = 1, and the car goes
+given back (FUN_002DB538(+0x44, its saved +0x3C, 0, 0)): FUN_0051B790 runs the owner's reset (vtable 0x6276A0 +0xC,
+FUN_002C2FF0), whose FUN_002DADB8 → FUN_002DADE8 ends the running effect and any seeking shot and empties the holder, so the
+give succeeds and shows a local player's pickup notice (FUN_002DBE58) again (corrected 2026-12-22; the note of 2026-12-08
+called it a no-op); the reset point is put back, car +8 +0x13C = 1, and the car goes
 to special mode 4 (FUN_002DD890) unless already. Then 60 times: the world step FUN_004F2630(DAT_0070E518) and each
 car's FUN_002C3338 (vehicle-physics.md "Per-frame order"). The skip bit +0x15C bit 0 is the start-line mode.
 Ported (`Race::finish_spot`, `Game::place_on_finishing_grid`): the placement with the charges kept and the 60-step

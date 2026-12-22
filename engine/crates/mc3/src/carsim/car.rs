@@ -4,7 +4,7 @@
 //!
 //! The frame follows the game's dispatcher FUN_002C3338; the body's velocity step is the game's (implicit suspension
 //! damping), and Rapier only moves the body and resolves its collisions. Interim choices (checklist "Known guesses
-//! to replace", GU-16): the chassis collider is a box (the game's bound is not ported); the axle anti-roll runs
+//! to replace", GU-16): the chassis collider is a box (V-01: Rapier's contacts, not the game's bound); the axle anti-roll runs
 //! after the tyres; gravity is added to the body force before the step (GU-06).
 
 use super::drivetrain::Axle;
@@ -354,7 +354,7 @@ impl CarSim {
     /// scale. `arcade_blocks`: the arcade controller is absent or busy (V+0x12 lean or V+0x10 nonzero).
     /// `up_y` is owner +0x18 +0x20: the phInst matrix (+0x10, rows of 12 bytes; FUN_004DB030 copies it) row 1 y,
     /// i.e. the body's up vector y. Returns the bound material's (friction, elasticity) for this frame (written to
-    /// owner +0x4C → +0x10 by FUN_003A3240 / FUN_003A3248). Not ported: the burnout engine floor. `pos`: the phInst's position (owner +0x18 → +0x34), for the take-off
+    /// owner +0x4C → +0x10 by FUN_003A3240 / FUN_003A3248). `pos`: the phInst's position (owner +0x18 → +0x34), for the take-off
     /// point and the jump statistics' distance.
     pub fn wrapper_kinematics(&mut self, arcade_blocks: bool, up_y: f32, pos: Vec3) -> (f32, f32) {
         // Bound material: blended from the tune's toward (1, 0.25) as the car tips over; elasticity is WD4 while

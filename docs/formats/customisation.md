@@ -155,8 +155,7 @@ Charger and Magnum DUB, Eclipse presets, SL55, `vp_ext_03`, the Saleen's `Logos 
   the paint's reflections), the props' glows and the debris light nodes read the garage library there
   (`Game::prop_library`), and the bodies are the garage library's (`<variant>_garage_props_physics.json`, written by
   the `world` export as the street library's are; in all 36 variants it has no archetypes and no bodies, the
-  garage props being class 1 / 2 parts, which make none, city.md). Not ported: the garage's front-end screens that
-  drive the moves (C-01).
+  garage props being class 1 / 2 parts, which make none, city.md). The garage's screens drive the moves (C-01).
 - **Camera control** (FUN_00337180 each frame unless the save message is up, +0x734: FUN_00336690, Start's app
   event 0x23, then FUN_00332B58 while a move is on, +0x708, and the camera's vt+0x30). The camera's angles are the
   eulers `zxy` (FUN_0023FB18) of the look-at matrix (FUN_002410D8, its z row the target-to-eye direction): +0xA8 =
@@ -258,6 +257,13 @@ the first price found is bought), repeated until a whole round buys nothing. A p
 money and the config (+4 = 0x81). A real run shows `AutoUpgradeDone` "%s $%d.00" with the cost and `Fortune`, and
 for a car (model +0x3814 ≠ 2) sets the brake model slot 9 by the brake level: `brake_plain`, `brake_drilled`,
 `brake_slotdrill` (the menu's own level change does the same, FUN_00330A70 / FUN_00331EC8).
+
+**Brakes on the shown car** (ported 2026-12-22). The Brakes list puts the highlighted level's disc and caliper on the car:
+levels 0 / 1 / 2 take models 0 / 2 / 3, whose size limits are 15 / 17 / 19 inches in front and 2 less behind (FUN_00304278).
+Leaving puts the fitted level's back; a purchase or Auto Upgrade keeps the new ones in the record. A bike keeps its discs. The
+models come from the `rims` export (`rims/brake_<n>.glb`); without them the car keeps its own and a warning is logged.
+Seen on PCSX2 (Scion tC: a plain disc at Stock, a larger drilled one at Level 1, $550) and the same in the port. The level's
+description stays under the manufacturer's box (FUN_0032B5F8 builds `%s_desc` from the level's row, not the brand).
 
 **Single parts, visual parts and paint** are sold by the shop movies themselves (`ds_` / `ms_` / `ps_` /
 `vs_vp_<car>.pck`): their ActionScript charges the price, lowers its `Fortune` text and sets `updateMoney` = 1. The

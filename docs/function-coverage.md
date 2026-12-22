@@ -8,12 +8,12 @@ Functions: 17395; unaccounted for: 0; gaps: 0.
 
 | Status | Functions | Code bytes | Meaning |
 |---|---|---|---|
-| cited | 5071 | 2199200 | the port's source names the function's address |
-| ported | 2310 | 369472 | its effect is in the port, found by reading it; no citation of its own |
+| cited | 5082 | 2200728 | the port's source names the function's address |
+| ported | 2302 | 368356 | its effect is in the port, found by reading it; no citation of its own |
 | helper | 510 | 8020 | accessor, constant, wrapper or empty function with no behaviour of its own |
-| replaced | 5825 | 1229576 | platform or engine plumbing the PC port does another way |
-| network | 1927 | 399936 | online / LAN play only (M-04, deferred) |
-| unused | 1749 | 190388 | nothing in the shipped game reaches it |
+| replaced | 5844 | 1231396 | platform or engine plumbing the PC port does another way |
+| network | 1927 | 399832 | online / LAN play only (M-04, deferred) |
+| unused | 1727 | 188260 | nothing in the shipped game reaches it |
 | gap | 0 | 0 | game behaviour the port lacks; see its checklist item |
 | open | 3 | 332 | read, but not settled whether the shipped game runs it; see its checklist item |
 | unaccounted | 0 | 0 | no citation and no verdict |

@@ -287,7 +287,7 @@ impl Font {
     /// As [`Self::layout`] in the draw routine's monospace mode (text box flag bit 7): every character takes one
     /// cell (`cell`, or the font's widest w + b when None; a text box may override it at +0x24) and glyphs are
     /// centred in it.
-    /// Not called yet: the HUD/front end that uses monospace boxes is not ported (F-92, X-15).
+    /// Not called: the HUD's text boxes clear bit 7 (FUN_0028E830, FUN_00274E58, FUN_002927D8, FUN_0027C9F8).
     #[allow(clippy::too_many_arguments, dead_code)]
     pub fn layout_mono(&self, text: &str, x: f32, y: f32, scale: f32, color: [f32; 4], cell: Option<f32>, out: &mut Vec<Sprite>) {
         self.layout_with(text, x, y, scale, color, Some(cell.unwrap_or(self.cell)), out);

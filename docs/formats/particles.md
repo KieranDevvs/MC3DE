@@ -471,8 +471,8 @@ its +0x44 is below 0.5, two calls of int(dt · 1500) sparks of life 2 + rand, fl
 0x389310, city.md "Prop effects"). Ported: `Sparks::scatter` with the flag (`Sparks::updated`), emitted for the R*
 logo where the race props report it (GU-132) and for the contact sparks. The explosion's are (`explosion.rs`, F-17,
 2026-12-14); the Shield's glow and rings are (2026-12-14, G-10: their spread (1, 1, 1) and colours (0.2, 0.2, 1,
-1) → (0.2, 0.2, 1, 0) from the disassembly at 0x2F56F8..0x2F5728); the shot's owner is not ported (its draw: G-10),
-nor are the props' effects objects (W-04).
+1) → (0.2, 0.2, 1, 0) from the disassembly at 0x2F56F8..0x2F5728); the shot's owner is (its draw: G-10), as are the
+props' effects objects (W-04).
 
 ## Lightning bolts (FUN_001D2CD8; traced and ported 2026-12-14, `bolt.rs`)
 

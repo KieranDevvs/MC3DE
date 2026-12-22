@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 444 / 453 items checked (98%)**
+**Progress: 445 / 454 items checked (98%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -2373,8 +2373,8 @@ values below are interim placeholders that keep the engine runnable; each must b
         glow); a garage side view (detroit, `--garage --garage-view 1`) changes 16,205 px by at most 18 levels, all
         darker, a smooth patch of the glow under the front rim (its frame alpha now the specular map's), no edges.
         Checked against PCSX2 (gu128_onoff `x_off`, the GS frame at page 0x800): the player Jetta's badge writes 48,
-        the map's intensity alpha, over the whole quad. Not ported (inference): `bike_brake_rotor`'s mem 42.w also
-        scales its pass 1 alpha, so a cold ring would lay no chrome on the PS2 (vu1.md; GU-169's).
+        the map's intensity alpha, over the whole quad. `bike_brake_rotor`'s mem 42.w also
+        scales its pass 1 alpha, so a cold ring lays no chrome: confirmed on PCSX2 and ported 2026-12-22 (GU-200, vu1.md).
         Material audit (glow.md): 94 vehicle files, all 86 windows and 522 emissive lights resolve to
         ALWAYS and 688 opaque rig materials to TypeOpaque. All 198 lit_textured materials mask alpha
         even on FB_ONLY. Five missing state lists use the named PS2 template's first-pass states.
@@ -3171,6 +3171,24 @@ values below are interim placeholders that keep the engine runnable; each must b
       ColorShift_reward also opening Pearlescent (FUN_00329128). Customisation.md "The Hud menu's preview". The texts,
       title and movie values were not seen on screen. Closed earlier by fa7151dc: the other paint type locks, the help
       texts and the plate Letters row.
+- [x] GU-200 Second pass of the function audit (opened and closed 2026-12-22): the port's own notes, unread fields and
+      uncalled code against the executable. Ported or corrected:
+      - Opponents: air control sticks, stunts, wheelies and tucks, riders thrown by a hard slide, the give-up reset's nitro
+        (opponent-ai.md, vehicle-arcade.md); powerup teams; the turbo's shake and sounds; Stealth against cops, map and mirror.
+      - Race: checkpoint sound, finished message and immediate results (race.md); the hold while the cars settle; the held
+        powerup given back on the finishing grid; nitro topped up on each lap; the career autocross's early end; the one-shot
+        race's announcement, its place on the map as the destination and its wait while another is chosen; the cops' respawn
+        ahead of the chosen destination; the statistics gNIT, gSST, gBRN, gHOP, gHPR, gm2W, gZON, gAGR, gROR.
+      - Garage: the shown car takes the highlighted brakes; an upgrade's description under the manufacturer's box
+        (customisation.md); the front-end camera's `FRONT_END_TRANSITION`.
+      - Drawing: right-hand brake discs, missing on every four-wheeled car (car-definition.md); a bike's brake ring fades in
+        with heat (vu1.md); hookman map icons; the chase camera over fluid.
+      - Sound: a moving pan keeps its polarity (audio.md); the vehicles a race places have their engine, horn, skid and impact
+        voices, and the police cars, ambulances and fire trucks among them share a siren (traffic.md).
+      Verified by unit tests; against PCSX2 pictures for the discs, the ring and the brake menu with a purchase, and
+      its memory for the siren. The
+      opponents' stunts, the race messages and sounds and the pan were not compared live. The brake models need the shared
+      data's `rims` export run again.
 - [ ] GU-198 Unsettled functions. Settled 2026-12-22: FUN_002DCF20 lowers the centre of mass on every contact (caller
       found and rule measured in PCSX2, vehicle-physics.md), FUN_001A3D50 settles the cars for 60 steps at session start,
       FUN_0031A308 keeps or drops a user race on returning to the front end (frontend.md; unit tests only, not driven
@@ -7168,10 +7186,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       transfer, moved to G-02, and `ActivateOnBump` (+4) has no reader in a scan of the type table's loads),
       the Disruptor's screen overlay (traced and its three quads ported 2026-12-14, `powerups::DisruptorOverlay`, GU-161; its sphere 2026-12-14, GU-162) and the draws (the Shield's bubble (traced 2026-12-14, abilities.md "Shield's draw"; its glow and bubble ported 2026-12-14, `powerups::ShieldFx`, `mc3_render::Distort`, GU-162) FUN_002F4788 with its deflection rings
       FUN_002F3B38 / glow FUN_002F3E80 (ported 2026-12-14 with the rings FUN_002F50B8 and the bolt FUN_001D2CD8, `bolt.rs`, GU-162), which are draw state only, Stealth's +0x281, the cloaked draw, traced in abilities.md: a 256 × 256 frame-buffer copy drawn through the vehicle model object's `distort.shadert` (+0x386C, VU1 `distort_dc`, its texgen traced in vu1.md) and the rider's `rider_stealth.shadert` (+0x3870); its passes and mem 51 (−0.045, DAT_00616320) traced; the pass registers change only the texture (class 0x3D FUN_003C3A60): the screen copy `__metalflake__` (DAT_00616220, 256 × 256), the pack's inline texture, `__envmap__`; the copy is a render into that texture (vt+0x70 / +0x74) and the cloak's mem 53 is (0.4, 0, 0.2, 1); texture 1 is the pack's `noalpha` (alpha 0: its pass changes nothing); ported (`Renderer::set_cloak`, the flicker in `powerup_step`, Last Man Out's ghost cloaked too; GU-103 for its interim parts); the shot and effect draws; from R-18 2026-12-13: their sparks (FUN_001D5410, `Sparks::scatter` ported): the Shield glow's spray at a ≥ 0.9 impact (0x2F4060), the deflection rings' (0x2F5724) and the shot draw FUN_002F1868 → FUN_002F1360's at the target (0x2F17EC), particles.md "Sparks"); the
-      held powerup's restart on the finishing grid (from GU-98) is a no-op, closed 2026-12-08: that reset
-      (FUN_0051B790) never reaches the holder reset FUN_002DADE8 (its only callers are the owner update's wreck
-      recovery 0x2C3814, the set-up wrapper FUN_002DADB8 and Last Man Out's 0x3F8EB4), so FUN_002DB538(holder, +0x3C,
-      0, 0) meets a holder that is full or holds 0x10 and returns 0, as the port, which keeps both). Closed
+      held powerup's restart on the finishing grid (from GU-98; corrected 2026-12-22: not a no-op, FUN_0051B790 →
+      FUN_002C2FF0 → FUN_002DADB8 ends the running effect and the held type is given back with its notice, ported in
+      `place_on_finishing_grid`; not watched on the PS2)). Closed
       2026-12-14: the Shield's glow, bubble, deflection and rings, the lightning bolt (`bolt.rs`), the shot draw, Ice's
       cube and the Disruptor's sphere ported (GU-161, GU-162 for the interims and the pending live checks); the bump
       transfer stays with G-02.

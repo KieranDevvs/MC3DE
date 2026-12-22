@@ -1,8 +1,6 @@
 //! The AI navigator's spline (vtable 0x630F48 over 0x636710, FUN_005B3EB0; opponent-ai.md "Corridor and spline
 //! classes"): each frame its plan (vt+0x18, FUN_005B55F8) picks a signed turning radius through the corridor and
-//! vt+0x28 (FUN_0040A0C0) turns it into the goal on that circle. Port in progress (GU-54): the radius cap, the arc
-//! goal and the strategy choice (FUN_005B5DC0) are here; the corridor tests that fill the candidates are not yet,
-//! so nothing calls this module outside its tests.
+//! vt+0x28 (FUN_0040A0C0) turns it into the goal on that circle (`plan`).
 #![allow(dead_code)]
 
 /// FUN_0040A270: the smallest turning radius at a speed (spline +0x40): 16 m, or 8 m below 26.8224 m/s (60 mph),
@@ -1830,7 +1828,8 @@ pub struct Goal {
 /// and b both found, c is the side fit (vt+0x4C without extending) that turns with the turn sign (a's, else b's).
 /// Otherwise (no arcs, a or b missing) +0x5E clears and the second set fills the slots: the side fits extended (d, c),
 /// the bend circle (vt+0x5C: b) and the next-edge arc through b's touching point (vt+0x60: a). Then the strategy
-/// (FUN_005B5DC0) and the goal (vt+0x28, FUN_0040A0C0). The look-ahead distances (+0x1C / +0x20) are not ported.
+/// (FUN_005B5DC0) and the goal (vt+0x28, FUN_0040A0C0). The look-ahead distances (+0x1C / +0x20) are left out: they only
+/// reach a limit the corner speed discards (opponent-ai.md).
 pub fn plan(v: &NavView, state: &mut TurnState) -> Option<Goal> {
     let cells = &v.corridor.cells;
     if cells.len() < v.current + 2 {

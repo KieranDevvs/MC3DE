@@ -33,6 +33,8 @@ pub struct Hold {
     pub stop: bool,
     /// +0x168: the clock time the launch starts.
     pub launch_at: f32,
+    /// FUN_003FDA50 on +0x160 (100·r; nothing advances it): this path's rider wheelies when it is below 10 modulo 16.
+    pub wheelies: bool,
 }
 
 /// What the hold asks of the driver (FUN_00417300's forced modes).
@@ -96,8 +98,11 @@ impl Hold {
         let _t140 = wait_a(r);
         let wiggle_wait = wiggle_wait(r);
         let rev_wait = rev_wait(r);
-        let _t160 = r() * 100.0;
-        Hold { wiggle: -1, wiggle_left: 0.0, wiggle_wait, launch: false, rev_left: 0.0, rev_throttle: 0.0, rev_wait, rev_curve: None, stop: false, launch_at: 0.0 }
+        let mut t160 = r() * 100.0;
+        while 16.0 < t160 {
+            t160 -= 16.0;
+        }
+        Hold { wiggle: -1, wiggle_left: 0.0, wiggle_wait, launch: false, rev_left: 0.0, rev_throttle: 0.0, rev_wait, rev_curve: None, stop: false, launch_at: 0.0, wheelies: t160 < 10.0 }
     }
 
     /// FUN_003FA660 for one frame of `dt` at race clock `clock`, the racer's start time `start`; `launch_ok` is

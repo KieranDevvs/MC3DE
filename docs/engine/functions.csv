@@ -1318,7 +1318,7 @@ address,status,purpose,where
 002166B0,ported,"Traffic horn, engine voices and nearest-car slots",traffic_sound.rs
 002166F0,ported,"Traffic horn, engine voices and nearest-car slots",traffic_sound.rs
 00216830,replaced,destructor,Rust drop
-00216A40,unused,Lists cars for an extra manager voice,pool flag +0x680 is 0 in every pack
+00216A40,ported,put a race's emergency vehicle on the siren's list,traffic_sound.rs
 00216AA8,ported,"Traffic horn, engine voices and nearest-car slots",traffic_sound.rs
 00216D98,ported,whether traffic sound slot is available,traffic_sound.rs
 00217498,helper,Accessor,its callers
@@ -1435,7 +1435,7 @@ address,status,purpose,where
 0022ADA0,unused,Uploads and clears a traffic dent table,traffic shader program 15 has no morph stage (R-20)
 0022D6A8,ported,Traffic loose part bodies and their reset,traffic_parts.rs
 0022D720,replaced,destroy pooled traffic physics or train object,Rust drop
-0022D940,unused,"No call, pointer or table reaches it",
+0022D940,ported,a traffic wheel's steering direction from the heading table (called by 22DD90),traffic_body.rs
 0022D970,ported,"Car path cursor, edge placement and update",traffic.rs
 0022D998,replaced,Pointer fix-up of packed city traffic or train data,exporter and mc3-assets
 0022DD30,replaced,static initialiser of file globals,C++ start-up; Rust statics
@@ -2009,7 +2009,7 @@ address,status,purpose,where
 0025D280,unused,Skylight direction for the car rig,car +0x280 is never set
 0025D320,replaced,Registers sky and lighting tune fields,exported tunes
 0025D358,unused,"No call, pointer or table reaches it",
-0025D360,unused,"No call, pointer or table reaches it",
+0025D360,replaced,destructor called by the city teardown 257260,Rust drop
 0025D3B8,unused,"No call, pointer or table reaches it",
 0025D3C8,unused,"No call, pointer or table reaches it",
 0025D4A0,replaced,"City manager pack fix-up, load or destruction","exporter, ModelLoader.cs"
@@ -3062,7 +3062,7 @@ address,status,purpose,where
 002B9D40,replaced,Points drawing at a texture target and back,wgpu render passes
 002BA078,replaced,Points drawing at a texture target and back,wgpu render passes
 002BA110,replaced,"Texture library lookup, creation and fix-up","ModelLoader.cs, mc3-assets"
-002BA158,unused,"No call, pointer or table reaches it",
+002BA158,replaced,destructor called by the city teardown 257260,Rust drop
 002BA1E8,unused,"No call, pointer or table reaches it",
 002BA660,replaced,"Texture library lookup, creation and fix-up","ModelLoader.cs, mc3-assets"
 002BA6C8,replaced,"Texture library lookup, creation and fix-up","ModelLoader.cs, mc3-assets"
@@ -3646,10 +3646,10 @@ address,status,purpose,where
 00314AE0,ported,fire generic scene event,cutscene.rs GENERIC
 00314B18,ported,parse generic scene event,cutscene.rs GENERIC
 00314B78,ported,Parse cutscene animation and entity entries,cutscene.rs
-00314CA0,unused,"No call, pointer or table reaches it",
+00314CA0,ported,read an ENTITYANIM scene event (table 628450),cutscene.rs
 00314DC8,ported,Parse cutscene animation and entity entries,cutscene.rs
-00314EE8,unused,"No call, pointer or table reaches it",
-00314F28,unused,"No call, pointer or table reaches it",
+00314EE8,unused,SETVISIBILITY scene event: apply,event absent from shipped events.cs
+00314F28,unused,SETVISIBILITY scene event: read,event absent from shipped events.cs
 00315028,unused,scene event method (visibility family),event absent from shipped events.cs
 00315090,unused,scene event parser (visibility family),event absent from shipped events.cs
 00315138,ported,end-of-scene event,cutscene.rs ENDSCENE
@@ -3790,7 +3790,7 @@ address,status,purpose,where
 003304F0,ported,Paint Shop context help text,garage_movie/help.rs
 00330730,ported,Detail Shop context help text,garage_movie/help.rs
 003308B8,ported,top level garage help text,garage_movie.rs help
-00331EC8,ported,play shop sounds on performance level change,"garage.rs, garage_movie/body.rs"
+00331EC8,ported,put the fitted brake level's discs back on the shown car,garage_movie/body.rs
 00332088,unused,"No call, pointer or table reaches it",
 00332660,ported,leave the garage from save error,main.rs garage exit; error box has no PC cause
 00333108,ported,duplicate profile name check,garage_movie/vehicles.rs ID_Error_Duplicate
@@ -3859,7 +3859,7 @@ address,status,purpose,where
 0033CEE0,ported,arcade menu deactivation,frontend.rs
 0033CF30,helper,Accessor,its callers
 0033D150,ported,arcade menu update headings,"frontend.rs, main.rs"
-0033E210,unused,"No call, pointer or table reaches it",
+0033E210,network,game version item of the arcade menu; shown only online (DAT_00617AE0),M-04
 0033E928,helper,Empty,its callers
 0033E930,unused,splits opponent car slots by team; slots are identical,MenuCustom gives all eight slots the same car
 0033F508,ported,list draw and item animation,"frontend.rs, pause.rs"
@@ -5117,7 +5117,7 @@ address,status,purpose,where
 003A9C10,network,Online / LAN library,M-04
 003A9CC8,network,Online / LAN library,M-04
 003A9DA8,network,Online / LAN library,M-04
-003A9E00,unused,"No call, pointer or table reaches it",
+003A9E00,replaced,library identification string,not needed
 003A9E10,unused,"No call, pointer or table reaches it",
 003A9E18,network,Online / LAN library,M-04
 003A9E58,network,Online / LAN library,M-04
@@ -5513,10 +5513,10 @@ address,status,purpose,where
 003C40F0,replaced,Static set-up and packet size for rendering,GS/VIF packet building: mc3-render
 003C4128,unused,"No call, pointer or table reaches it",
 003C4148,helper,Returns a constant,its callers
-003C4150,unused,"No call, pointer or table reaches it",
-003C4240,unused,"No call, pointer or table reaches it",
+003C4150,unused,geometry class whose only constructor 3C73E8 has no caller,class never made
+003C4240,unused,geometry class whose only constructor 3C73E8 has no caller,class never made
 003C42D8,unused,"No call, pointer or table reaches it",
-003C56E0,unused,"No call, pointer or table reaches it",
+003C56E0,unused,geometry class whose only constructor 3C73E8 has no caller,class never made
 003C59E8,unused,"No call, pointer or table reaches it",
 003C59F0,unused,"No call, pointer or table reaches it",
 003C5DC0,unused,"No call, pointer or table reaches it",
@@ -5526,9 +5526,9 @@ address,status,purpose,where
 003C73C8,unused,"No call, pointer or table reaches it",
 003C73D8,helper,Returns a constant,its callers
 003C73E8,unused,"No call, pointer or table reaches it",
-003C77B8,unused,"No call, pointer or table reaches it",
-003C77C0,unused,"No call, pointer or table reaches it",
-003C77C8,unused,"No call, pointer or table reaches it",
+003C77B8,unused,geometry class whose only constructor 3C73E8 has no caller,class never made
+003C77C0,unused,geometry class whose only constructor 3C73E8 has no caller,class never made
+003C77C8,unused,geometry class whose only constructor 3C73E8 has no caller,class never made
 003C77F8,unused,"No call, pointer or table reaches it",
 003C7848,unused,"No call, pointer or table reaches it",
 003C7CE0,unused,"No call, pointer or table reaches it",
@@ -5549,7 +5549,7 @@ address,status,purpose,where
 003C83A0,replaced,Sends sound commands to the audio processor queue,IOP plumbing: mc3-audio / sound.rs
 003C83C8,replaced,Sends sound commands to the audio processor queue,IOP plumbing: mc3-audio / sound.rs
 003C83F8,replaced,Sends sound commands to the audio processor queue,IOP plumbing: mc3-audio / sound.rs
-003C8430,unused,"No call, pointer or table reaches it",
+003C8430,replaced,queue a mix-bus volume command for the sound processor (44C968),mc3-audio
 003C8460,helper,Empty,its callers
 003C8468,replaced,Sends sound commands to the audio processor queue,IOP plumbing: mc3-audio / sound.rs
 003C8498,helper,Returns a constant,its callers
@@ -5815,7 +5815,7 @@ address,status,purpose,where
 003F3A40,ported,credit skipped checkpoints to opponent,main.rs ordered hit
 003F3B28,ported,Credits an AI racer with checkpoints it passed,race.rs / main.rs AI checkpoint tests (3F47D8)
 003F3B70,ported,Credits an AI racer with checkpoints it passed,race.rs / main.rs AI checkpoint tests (3F47D8)
-003F4C20,network,show online finished message,M-04
+003F4C20,ported,show a racer's finished message,main.rs
 003F5990,network,network checkpoint race receive,M-04
 003F6978,ported,Upgrade range of a car for dynamic difficulty,dyndiff.rs (3F6628)
 003F73A0,unused,frenzy nearby-car list,list always empty
@@ -5863,7 +5863,8 @@ address,status,purpose,where
 003FC588,ported,"new waypoint, tell behaviour",ai_driver.rs
 003FC6F0,ported,Gives a reset AI car its starting speed,race.rs / cop.rs / hookman.rs resets
 003FC908,ported,Clears the personality settings of an AI racer,main.rs AI racer set-up
-003FDA50,ported,apply rubber band speed limit,ai_driver.rs
+003FD850,unused,ask for a nitro burn: vtable slot +0x68 with no caller,opponent-ai.md
+003FDA50,ported,pick an AI rider's wheelie and tuck flags,"prerace.rs, ai_driver.rs"
 003FDAB8,ported,Clears an AI driving goal,ai_driver.rs / avoid.rs
 003FDC88,replaced,"Destroys a race, path or route object and its lists",destructor; Rust drop
 003FDD48,ported,Same body as FUN_0031AD58,FUN_0031AD58
@@ -6136,7 +6137,7 @@ address,status,purpose,where
 0041FB30,replaced,"Flash movie widget: load, play, draw, close",flash.rs player
 0041FB58,replaced,"Flash movie widget: load, play, draw, close",flash.rs player
 0041FB80,replaced,"Animated picture widget: frames, loop and speed",flash.rs / frontend.rs
-0041FBD8,unused,"No call, pointer or table reaches it",
+0041FBD8,replaced,logging helper of 41FE80,log crate
 0041FCB0,replaced,"Animated picture widget: frames, loop and speed",flash.rs / frontend.rs
 0041FD50,unused,"No call, pointer or table reaches it",
 0041FD58,replaced,"Animated picture widget: frames, loop and speed",flash.rs / frontend.rs
@@ -9798,7 +9799,7 @@ address,status,purpose,where
 00547350,replaced,Console system library or C runtime,"std, winit, wgpu, kira"
 005473B8,replaced,Console system library or C runtime,"std, winit, wgpu, kira"
 00547490,replaced,Console system library or C runtime,"std, winit, wgpu, kira"
-00547568,unused,"No call, pointer or table reaches it",
+00547568,replaced,wake a thread from an interrupt,OS threads
 00547600,unused,"No call, pointer or table reaches it",
 00547608,replaced,Console system library or C runtime,"std, winit, wgpu, kira"
 005476D0,replaced,Console system library or C runtime,"std, winit, wgpu, kira"
@@ -9809,7 +9810,7 @@ address,status,purpose,where
 00547A78,replaced,Console system library or C runtime,"std, winit, wgpu, kira"
 00547B38,unused,"No call, pointer or table reaches it",
 00547B78,replaced,Console system library or C runtime,"std, winit, wgpu, kira"
-00547C28,unused,"No call, pointer or table reaches it",
+00547C28,replaced,console character output,log crate
 00547C60,replaced,Console system library or C runtime,"std, winit, wgpu, kira"
 00547CF8,replaced,Console system library or C runtime,"std, winit, wgpu, kira"
 00547E60,replaced,Console system library or C runtime,"std, winit, wgpu, kira"
@@ -10849,13 +10850,13 @@ address,status,purpose,where
 00597D08,unused,chrome garage car draw built by shader name,only the by-name factory installs it; packs do not
 00597D98,unused,chrome garage car draw built by shader name,only the by-name factory installs it; packs do not
 00597DF8,replaced,Texture and shader pointer fixup,.NET pack export
-00597EB4,unused,"No call, pointer or table reaches it",
-00597ECC,unused,"No call, pointer or table reaches it",
-00597EE4,unused,"No call, pointer or table reaches it",
-00597EFC,unused,"No call, pointer or table reaches it",
-00597F20,unused,"No call, pointer or table reaches it",
-00597F44,unused,"No call, pointer or table reaches it",
-00597F68,unused,"No call, pointer or table reaches it",
+00597EB4,replaced,case of a switch inside the shader fix-up; not a function of its own,pack loader
+00597ECC,replaced,case of a switch inside the shader fix-up; not a function of its own,pack loader
+00597EE4,replaced,case of a switch inside the shader fix-up; not a function of its own,pack loader
+00597EFC,replaced,case of a switch inside the shader fix-up; not a function of its own,pack loader
+00597F20,replaced,case of a switch inside the shader fix-up; not a function of its own,pack loader
+00597F44,replaced,case of a switch inside the shader fix-up; not a function of its own,pack loader
+00597F68,replaced,case of a switch inside the shader fix-up; not a function of its own,pack loader
 00597FD0,helper,Accessor,its callers
 00597FF0,unused,"No call, pointer or table reaches it",
 00598068,replaced,"city shader set-up, texture name mapping and buffers","ModelLoader.cs, CityMaterials.cs"
@@ -11369,7 +11370,7 @@ address,status,purpose,where
 005BE730,unused,"No call, pointer or table reaches it",
 005BE7B8,unused,"No call, pointer or table reaches it",
 005BE7C8,unused,"No call, pointer or table reaches it",
-005BE840,unused,"No call, pointer or table reaches it",
+005BE840,unused,destructor of a class made only by 5BE7C8,which has no caller
 005BE890,replaced,"Compiler-generated container, sort, serialiser or destructor code",Rust std
 005BE8B8,replaced,"Compiler-generated container, sort, serialiser or destructor code",Rust std
 005BE8E0,unused,"No call, pointer or table reaches it",
@@ -11472,7 +11473,7 @@ address,status,purpose,where
 005C16D8,unused,"No call, pointer or table reaches it",
 005C16F0,replaced,"Compiler-generated container, sort, serialiser or destructor code",Rust std
 005C17A8,replaced,"Compiler-generated container, sort, serialiser or destructor code",Rust std
-005C17C8,unused,"No call, pointer or table reaches it",
+005C17C8,replaced,template instance: make a default object for a handle,Rust std
 005C1828,unused,"No call, pointer or table reaches it",
 005C1840,replaced,"Compiler-generated container, sort, serialiser or destructor code",Rust std
 005C18D0,replaced,"Compiler-generated container, sort, serialiser or destructor code",Rust std
@@ -11780,7 +11781,7 @@ address,status,purpose,where
 005CAB18,replaced,"Compiler-generated container, sort, serialiser or destructor code",Rust std
 005CAB78,replaced,"Compiler-generated container, sort, serialiser or destructor code",Rust std
 005CABA0,unused,"No call, pointer or table reaches it",
-005CABD8,unused,"No call, pointer or table reaches it",
+005CABD8,replaced,template instance: make a default object for a handle,Rust std
 005CAC40,unused,"No call, pointer or table reaches it",
 005CAC58,replaced,"Compiler-generated container, sort, serialiser or destructor code",Rust std
 005CAD08,unused,"No call, pointer or table reaches it",
@@ -11789,7 +11790,7 @@ address,status,purpose,where
 005CADA0,unused,"No call, pointer or table reaches it",
 005CADB8,replaced,"Compiler-generated container, sort, serialiser or destructor code",Rust std
 005CAE30,unused,"No call, pointer or table reaches it",
-005CAE48,unused,"No call, pointer or table reaches it",
+005CAE48,replaced,vector growth in 41FE80,Rust std
 005CAFF0,replaced,"Compiler-generated container, sort, serialiser or destructor code",Rust std
 005CB020,replaced,"Compiler-generated container, sort, serialiser or destructor code",Rust std
 005CB0B0,unused,"No call, pointer or table reaches it",
@@ -11802,13 +11803,13 @@ address,status,purpose,where
 005CB3A8,unused,"No call, pointer or table reaches it",
 005CB3C8,replaced,"Compiler-generated container, sort, serialiser or destructor code",Rust std
 005CB428,replaced,"Compiler-generated container, sort, serialiser or destructor code",Rust std
-005CB448,unused,"No call, pointer or table reaches it",
+005CB448,replaced,template instance: make a default object for a handle,Rust std
 005CB4B0,unused,"No call, pointer or table reaches it",
 005CB4D0,replaced,"Compiler-generated container, sort, serialiser or destructor code",Rust std
 005CB530,unused,"No call, pointer or table reaches it",
 005CB550,replaced,"Compiler-generated container, sort, serialiser or destructor code",Rust std
 005CB5E0,replaced,"Compiler-generated container, sort, serialiser or destructor code",Rust std
-005CB600,unused,"No call, pointer or table reaches it",
+005CB600,replaced,template instance: make a default object for a handle,Rust std
 005CB678,unused,"No call, pointer or table reaches it",
 005CB690,replaced,"Compiler-generated container, sort, serialiser or destructor code",Rust std
 005CB738,unused,"No call, pointer or table reaches it",
