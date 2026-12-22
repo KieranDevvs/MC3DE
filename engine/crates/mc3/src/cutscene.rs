@@ -11,6 +11,8 @@
 //! matrix × the scene transform) to the instance (FUN_0045F890), whose draw poses the skeleton from the values with
 //! FUN_00458C88 (root position = values 0..2) and places it by that matrix (FUN_00460350). [`Cutscene::actors`].
 
+#[cfg(test)]
+use mc3_assets::fs::OnDisk as _;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
@@ -494,9 +496,9 @@ mod tests {
         assert!(!first_pass_opaque(&cloth.replace("alphafunc always", "")));
         assert!(!first_pass_opaque(&cloth.replace("ps2blend 0 0 As Cs 0", "ps2blend Cs Cd As Cd 0")));
         let lib = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/shaderlib");
-        if let Ok(t) = std::fs::read_to_string(lib.join("rider_cloth.shadert")) {
+        if let Ok(t) = mc3_assets::fs::read_to_string(lib.join("rider_cloth.shadert")) {
             assert!(first_pass_opaque(&t));
-            assert!(!first_pass_opaque(&std::fs::read_to_string(lib.join("rider_visor_normal.shadert")).unwrap()));
+            assert!(!first_pass_opaque(&mc3_assets::fs::read_to_string(lib.join("rider_visor_normal.shadert")).unwrap()));
         }
     }
 
@@ -523,7 +525,7 @@ mod tests {
     fn released_starter_uses_the_city_idle_and_leaves_all_views() {
         use crate::peds::Zone;
         let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets");
-        if !assets.join("tune/ped").is_dir() { return; }
+        if !assets.join("tune/ped").dir_on_disk() { return; }
         let skin = mc3_assets::skin::Skin::load(assets.join("../engine/riders/rider_62.glb"));
         for city in ["sd", "atlanta", "detroit", "tokyo"] {
             for name in ["DETstarter02_m", "SANstarter00_f"] {
@@ -554,7 +556,7 @@ mod tests {
         assert_eq!(rider_slot(text, "detstarter02_m"), Some(10));
         assert_eq!(rider_slot(text, "nobody"), None);
         let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/tune/vehicle/customdata/customriders.txt");
-        if let Ok(t) = std::fs::read_to_string(shipped) {
+        if let Ok(t) = mc3_assets::fs::read_to_string(shipped) {
             assert_eq!(rider_slot(&t, "DETstarter02_m"), Some(62));
         }
     }
@@ -572,7 +574,7 @@ mod tests {
     #[test]
     fn plays_a_shipped_cutscene() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/cutscene/racestart_13l_puffy_2c_1");
-        if !dir.is_dir() {
+        if !dir.dir_on_disk() {
             return;
         }
         let mut cs = Cutscene::load(&dir, false).unwrap();
@@ -608,7 +610,7 @@ mod tests {
     #[test]
     fn the_skip_goes_to_the_next_bookmark() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/cutscene");
-        let Ok(dirs) = std::fs::read_dir(&root) else { return };
+        let Ok(dirs) = mc3_assets::fs::read_dir(&root) else { return };
         let Some(mut scene) = dirs.flatten().filter_map(|d| Cutscene::load(&d.path(), false).ok()).find(|c| c.bookmarks.first().is_some_and(|b| 0.0 < *b) && 0.0 < c.camera_length()) else { return };
         let first = scene.bookmarks[0];
         assert!(scene.skip());

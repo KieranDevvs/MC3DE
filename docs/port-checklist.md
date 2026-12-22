@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 450 / 457 items checked (98%)**
+**Progress: 450 / 458 items checked (98%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -7775,6 +7775,15 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       - Setting `dlss`, `--dlss`, and a line in PC Options that applies at once. `--dlss-check N DIR` measures it.
       - Checked at 1280 x 720 against a 16-sample picture, eight frames in each of three drives (Atlanta; Tokyo in rain;
         San Diego in tyre smoke); mean error / worst 0.1 % of pixels, of 255:
+- [ ] PC-09 PC-only: a browser build beside the Windows app (2026-12-22, asked for by Kieran; not PS2 behaviour) (partial:
+      `tools/release_web.py`, docs/engine/browser.md. The page takes the player's disc image and plays from it: raw files
+      and sound streams are read in place, models are made by the disc tool when first opened. Played in Edge from the
+      real image: set-up, title, new profile, garage and car purchase, first career race with traffic and three
+      opponents, pause, stats, Tokyo cruise, save kept over a reload, resizing, removing the game files. The desktop
+      pictures are unchanged. Found on the way and fixed for the desktop: `setup` left out most of `out/assets` and
+      `out/png`, so a new installation had no loading screens, garage screens, occluders or effect textures;
+      `fs_train_alpha` had no value after `discard`, which stopped `--backend dx12`. Remaining: the movies; a gamepad and
+      the remembered disc image are written but not tried; busy race views fall to about 34 fps)
 
         | | Off (no antialiasing) | DLAA | Quality | Performance | Ultra Performance |
         |---|---|---|---|---|---|

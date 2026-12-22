@@ -265,7 +265,7 @@ FillerRaces
     #[test]
     fn shipped_file_has_sets_in_every_flow() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/tune/progress/definitions.rubberbanding");
-        let Ok(text) = std::fs::read_to_string(&path) else { return };
+        let Ok(text) = crate::fs::read_to_string(&path) else { return };
         let r = RubberBanding::parse(&text);
         assert_eq!(r.flows.iter().map(Vec::len).sum::<usize>(), 10);
         assert!(r.flows.iter().all(|f| !f.is_empty()));

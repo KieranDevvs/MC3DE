@@ -224,7 +224,7 @@ mod tests {
     #[test]
     fn ducati_pack_holds_the_rider_clips_and_table() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/resources/vehicle/vp_ducati_999r_04/vp_ducati_999r_04_g.pck");
-        let Ok(d) = std::fs::read(&path) else { return };
+        let Ok(d) = crate::fs::read(&path) else { return };
         let clips = read_all(&d).unwrap();
         assert_eq!(clips.len(), 42);
         assert_eq!(clips[0].name, "vp_ducati_999r_04_steer_stop");
@@ -244,7 +244,7 @@ mod tests {
     #[test]
     fn rider_records_hold_the_cloth_clips() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/resources/vehicle");
-        let (Ok(decal), Ok(ppf)) = (std::fs::read(dir.join("decal.pck")), std::fs::read(dir.join("rider.ppf"))) else { return };
+        let (Ok(decal), Ok(ppf)) = (crate::fs::read(dir.join("decal.pck")), crate::fs::read(dir.join("rider.ppf"))) else { return };
         let c = read_cloth(&decal, &ppf, 0).unwrap();
         assert_eq!(c.each_ref().map(|c| (c.name.as_str(), c.frames, c.channels)), [("cjrider_cloth_slow", 16, 105), ("cjrider_cloth_med", 10, 105), ("cjrider_cloth_fast", 8, 105)]);
         let mut v = vec![0.0; 105];

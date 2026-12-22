@@ -1,4 +1,6 @@
 //! Resolve the movie's part names against the exported 24-entry vehicle tables.
+#[cfg(test)]
+use mc3_assets::fs::OnDisk as _;
 use super::*;
 
 #[derive(Clone)]
@@ -1026,7 +1028,7 @@ fn wheel_catalog(app: &App, p: &mut flash::Player, mut fit: crate::garage::Fitme
         let name = paint::entry(p, kind.names(), i + 1);
         let index = names.iter().position(|key| key.eq_ignore_ascii_case(&name))?;
         if index >= 200 { return None; }
-        let exists = |path: String| mc3_assets::overlay::resolve(app.game.scene_dir.join(path)).is_file();
+        let exists = |path: String| mc3_assets::overlay::resolve(app.game.scene_dir.join(path)).file_on_disk();
         match kind {
             WheelKind::Rim => if !exists(format!("rims/rim_{index}.glb")) { return None; },
             WheelKind::Tyre => {
@@ -1054,7 +1056,7 @@ fn wheel_catalog(app: &App, p: &mut flash::Player, mut fit: crate::garage::Fitme
 fn rim_model_skips_commented_entries() {
     assert_eq!(wheel_names("tires { a }\nrims { first\n ;unused\n second ; note\n}", "rims"), ["first", "second"]);
     let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/tune/vehicle/customdata/customwheels.txt");
-    if let Ok(text) = std::fs::read_to_string(file) {
+    if let Ok(text) = mc3_assets::fs::read_to_string(file) {
         let names = wheel_names(&text, "rims");
         let tyres = wheel_names(&text, "tires");
         assert_eq!(tyres.len(), 11);
@@ -1067,7 +1069,7 @@ fn rim_model_skips_commented_entries() {
 #[test]
 fn part_rows_resolve_to_the_models_tables() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out");
-    let Ok(text) = std::fs::read_to_string(root.join("assets/tune/vehicle/customdata/customexhausts.txt")) else { return };
+    let Ok(text) = mc3_assets::fs::read_to_string(root.join("assets/tune/vehicle/customdata/customexhausts.txt")) else { return };
     let tips: Vec<String> = wheel_names(&text, "exhausts").into_iter().map(str::to_string).collect();
     for (vp, arrays, want) in [
         ("vp_belair_57", "HoodStyle", &[0u8, 2, 8, 4, 7, 9, 5, 10, 3, 6, 11, 13, 12, 14, 15] as &[u8]),
@@ -1082,7 +1084,7 @@ fn part_rows_resolve_to_the_models_tables() {
         ("vp_hummer_02", "FrontGrill", &[0, 1, 2, 3, 4, 5]),
     ] {
         let (movie, model) = (root.join(format!("assets/flash/vs_{vp}.pck")), root.join(format!("engine/{vp}.glb")));
-        if !movie.exists() || !model.exists() {
+        if !movie.on_disk() || !model.on_disk() {
             return;
         }
         let mut p = crate::load_flash(&movie).unwrap();
@@ -1161,9 +1163,9 @@ fn a_part_built_from_anothers_mesh_keeps_its_own_index() {
 fn every_shop_row_resolves() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out");
     let data = root.join("assets/tune/vehicle/customdata");
-    let read = |f: &str| std::fs::read_to_string(data.join(f));
+    let read = |f: &str| mc3_assets::fs::read_to_string(data.join(f));
     let (Ok(exhausts), Ok(riders), Ok(wheels), Ok(movies)) = (read("customexhausts.txt"), read("customriders.txt"),
-        read("customwheels.txt"), std::fs::read_dir(root.join("assets/flash"))) else { return };
+        read("customwheels.txt"), mc3_assets::fs::read_dir(root.join("assets/flash"))) else { return };
     let tips: Vec<String> = wheel_names(&exhausts, "exhausts").into_iter().map(str::to_string).collect();
     let riders = rider_names(&riders);
     let [rims, tyres, bike_tyres] = ["rims", "tires", "biketires"].map(|g| wheel_names(&wheels, g));

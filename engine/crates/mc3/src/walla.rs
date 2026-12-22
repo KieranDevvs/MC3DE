@@ -2,6 +2,8 @@
 //! radio is off. The object (FUN_001BC4E0, 0x44 bytes, audio events object +8) is built at the level state's enter
 //! FUN_001A8E70 and updated each frame by FUN_001BD108 (from FUN_001A4360).
 
+#[cfg(test)]
+use mc3_assets::fs::OnDisk as _;
 use crate::audio_mix::{MixCurve, Piece};
 use crate::sound::{GameRand, Playlist};
 use glam::Vec3;
@@ -363,7 +365,7 @@ mod tests {
     #[test]
     fn the_shipped_data_loads() {
         let tune = Path::new("../../../out/assets/tune/audio");
-        if !tune.is_dir() {
+        if !tune.dir_on_disk() {
             return;
         }
         let (w, reg) = CityWalla::load(tune, "sd", CITY_BOUNDS[0], true, false, true, &mut GameRand::new(1));

@@ -1,5 +1,7 @@
 //! Career-map title layout (FUN_0026E3A0, FUN_002A15D0). Unlike brace-delimited tunes,
 //! the title's item/end_item tree has repeated keys and ordered siblings.
+#[cfg(test)]
+use mc3_assets::fs::OnDisk as _;
 use anyhow::{Context, Result, ensure};
 use std::path::Path;
 
@@ -108,7 +110,7 @@ mod tests {
     fn localized_titles_have_four_ordered_textures() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/tune");
         for lang in ["de", "en", "es", "fr", "it", "jp"] {
-            if !dir.join(format!("navtitleps2_{lang}.txt")).is_file() {
+            if !dir.join(format!("navtitleps2_{lang}.txt")).file_on_disk() {
                 continue;
             }
             let tiles = load(&dir, lang).unwrap();

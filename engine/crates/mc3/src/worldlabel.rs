@@ -6,6 +6,8 @@
 //! Positions are in GS units, the frame's pixel p at p + 2048 − size / 2 (the screen matrix FUN_00530F30 with the
 //! offsets DAT_0070E5B8 = 2048 − W / 2, DAT_0070E5BC = 2048 − H / 2 and DAT_0061C390 / 394 = 0).
 
+#[cfg(test)]
+use mc3_assets::fs::OnDisk as _;
 /// One label (the arguments of FUN_003EED00).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Label {
@@ -362,7 +364,7 @@ mod tests {
     fn both_start_prompts_resolve_in_the_exported_tables() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/engine/strings");
         for lang in ["en", "es", "fr", "de", "it"] {
-            if !dir.join(format!("mcstrings02_pal.{lang}.json")).exists() { continue; }
+            if !dir.join(format!("mcstrings02_pal.{lang}.json")).on_disk() { continue; }
             let strings = crate::strings::Strings::load(&dir, lang);
             for circle in [false, true] {
                 let prompt = start_prompt(&strings, circle);

@@ -1,6 +1,7 @@
 //! Showroom test drive (FUN_00335140, FUN_003389F8). The displayed vehicle
 //! is temporary. Keep the entire career, including unsaved changes, out of
 //! the free drive and its trip accounting.
+use mc3_assets::fs::OnDisk as _;
 use crate::{App, Args, career_root, flash, pause, save, stats};
 
 pub(crate) struct Drive {
@@ -36,7 +37,7 @@ pub(crate) fn pause_menu(style: pause::Style) -> pause::PauseMenu {
 impl App {
     pub(super) fn start_test_drive(&mut self, model: &str, row: i32, paint: Option<[u8; 2]>) {
         let file = self.game.scene_dir.join(format!("{model}.glb"));
-        if !file.is_file() || self.career.is_none() || self.test_drive.is_some() {
+        if !file.file_on_disk() || self.career.is_none() || self.test_drive.is_some() {
             return;
         }
         self.test_drive = Some(Box::new(Drive {

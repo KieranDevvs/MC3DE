@@ -6,6 +6,9 @@ license.workspace = true
 
 [dependencies]
 anyhow = "1.0.105"
-cpal = "0.18.2"
 log = "0.4.35"
 mc3-assets = { path = "../mc3-assets" }
+
+# The browser build (PC-09) hands the mixed sound to the page instead.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+cpal = "0.18.2"

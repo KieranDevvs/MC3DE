@@ -1,4 +1,5 @@
 //! MenuGarage (FUN_00335140). Let the original timelines own selection and confirmation.
+use mc3_assets::fs::OnDisk as _;
 mod body;
 mod dealer;
 mod detail;
@@ -967,7 +968,7 @@ mod tests {
     fn garage_overlay_and_return() {
         let dir =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/flash");
-        if !dir.join("garage.pck").exists() || !dir.join("toplevel.pck").exists() {
+        if !dir.join("garage.pck").on_disk() || !dir.join("toplevel.pck").on_disk() {
             return;
         }
         let mut root = load_flash(&dir.join("toplevel.pck")).unwrap();
@@ -998,7 +999,7 @@ mod tests {
     fn turbo_confirmation() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../../out/assets/flash/ms_vp_350z_04.pck");
-        if !path.exists() {
+        if !path.on_disk() {
             return;
         }
         let mut p = load_flash(&path).unwrap();

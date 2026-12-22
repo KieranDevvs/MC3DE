@@ -2,6 +2,8 @@
 //! (FUN_004D7500) asks, the name tables its id converters look names up in, and the profile state its condition
 //! tests read (the knowledge base, career +0x0C).
 
+#[cfg(test)]
+use mc3_assets::fs::OnDisk as _;
 use mc3_assets::unlock::Row;
 use std::collections::HashSet;
 
@@ -1276,7 +1278,7 @@ mod tests {
     #[test]
     fn shipped_rules_unlock_the_abilities_on_a_fresh_profile() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/tune");
-        if !root.join("progress/unlockingrules.csv").exists() {
+        if !root.join("progress/unlockingrules.csv").on_disk() {
             return;
         }
         let (t, u) = load(&root).unwrap();
@@ -1324,7 +1326,7 @@ mod tests {
         let prize = r.base(&u, &p, false, &mut seed);
         assert!((500.0..=750.0).contains(&prize) && prize % 10.0 == 0.0, "{prize}");
         // Every name the rows use resolves (no row leans on a converter's fallback).
-        let csv = mc3_assets::unlock::decode(&std::fs::read(root.join("progress/unlockingrules.csv")).unwrap());
+        let csv = mc3_assets::unlock::decode(&mc3_assets::fs::read(root.join("progress/unlockingrules.csv")).unwrap());
         for row in mc3_assets::unlock::parse(&csv) {
             for (ty, id) in std::iter::once((&row.reward_type, &row.reward_id)).chain(row.conditions.iter().map(|(a, b)| (a, b))) {
                 let name = two_words(id).0.unwrap_or("");

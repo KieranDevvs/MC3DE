@@ -5,6 +5,8 @@
 //! The cutscene cameras carry 10 values per frame (e.g. position, rotation, 35 = the field of view, then two unused
 //! 0xCDCDCDCD fill words); what each value drives: cutscenes.md (position, Euler angles, focal length, aperture).
 
+#[cfg(test)]
+use crate::fs::OnDisk as _;
 use anyhow::{Result, bail};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -219,13 +221,13 @@ mod tests {
     #[test]
     fn every_cutscene_anim_parses() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/cutscene");
-        if !root.exists() {
+        if !root.on_disk() {
             return;
         }
         fn walk(dir: &std::path::Path, n: &mut usize) {
-            for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            for e in crate::fs::read_dir(dir).into_iter().flatten().flatten() {
                 let p = e.path();
-                if p.is_dir() {
+                if p.dir_on_disk() {
                     walk(&p, n);
                 } else if p.extension().is_some_and(|x| x == "anim") {
                     let data = crate::overlay::read(&p).unwrap();

@@ -6,6 +6,11 @@ it. A release needs its section here. Progress is tracked item by item in `docs/
 
 ## [Unreleased]
 
+- The game also runs in a web page, as another way in beside the Windows app: choose your own disc image and it plays from
+  it (`python tools/release_web.py`). The movies are not in the browser version yet.
+- `mc3de setup` now exports everything the engine reads. Loading screens, garage screens, shader templates, animations,
+  cutscenes, occluders and effect textures were missing from a new installation. Run setup again to add them.
+- `--backend dx12` no longer stops at the start.
 - New picture options under PC Options: texture filtering, ambient occlusion, road reflections, bloom and sharpening, and
   MSAA at 2x and 8x. All are off by default, as is everything the PS2 game does not do. The textures' 16x filtering,
   which was always on, is now off until chosen.

@@ -84,7 +84,7 @@ mod tests {
     fn pal_archive() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../../out/assets/tune/ps2movies.txt");
-        let Ok(text) = std::fs::read_to_string(path) else {
+        let Ok(text) = mc3_assets::fs::read_to_string(path) else {
             return;
         };
         assert_eq!(parse(&text, |_, _| true).len(), 76);

@@ -8,6 +8,8 @@
 //!   initialised to (0, 0, 1, 1).
 //! Lines starting with `;` are comments (the files' first line).
 
+#[cfg(test)]
+use crate::fs::OnDisk as _;
 use anyhow::{Context, Result, bail};
 use glam::{Vec2, Vec3};
 
@@ -113,12 +115,12 @@ mod tests {
     #[test]
     fn every_damage_parses() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/tune/vehicle/customdata");
-        if !dir.exists() {
+        if !dir.on_disk() {
             return;
         }
         let mut n = 0;
-        for car in std::fs::read_dir(&dir).unwrap().flatten() {
-            for f in std::fs::read_dir(car.path()).into_iter().flatten().flatten() {
+        for car in crate::fs::read_dir(&dir).unwrap().flatten() {
+            for f in crate::fs::read_dir(car.path()).into_iter().flatten().flatten() {
                 if f.path().extension().is_some_and(|x| x == "damage") {
                     parse(&crate::overlay::read_to_string(f.path()).unwrap()).unwrap_or_else(|e| panic!("{}: {e:#}", f.path().display()));
                     n += 1;

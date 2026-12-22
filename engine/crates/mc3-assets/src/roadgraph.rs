@@ -1015,7 +1015,7 @@ mod tests {
         assert!((r.radius - 18.51).abs() < 0.01 && (r.half_width - 11.57).abs() < 0.01 && (r.axis[0] + 0.51).abs() < 0.01, "{r:?}");
         if let Ok(p) = std::env::var("MC3_ROAD_DUMP") {
             let t: String = g.roads.iter().map(|r| format!("{} {} {} {} {} {}\n", r.centre[0], r.centre[1], r.axis[0], r.axis[1], r.radius, r.half_width)).collect();
-            std::fs::write(p, t).unwrap();
+            crate::fs::write(p, t).unwrap();
         }
     }
 

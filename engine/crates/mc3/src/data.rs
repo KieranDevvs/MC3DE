@@ -6,6 +6,7 @@
 //! from the working directory and from the executable's directory. Scene, car and collision arguments may then be
 //! short names (`atlanta_midnight_clear`, `vp_350z_04`) instead of paths.
 
+use mc3_assets::fs::OnDisk as _;
 use std::path::{Path, PathBuf};
 
 /// A file every engine export contains (the first city's collision), used to recognise the data folder.
@@ -33,14 +34,22 @@ pub fn locate(explicit: Option<&str>) -> Option<PathBuf> {
 
 fn search_up(start: &Path) -> Option<PathBuf> {
     start.ancestors().find_map(|dir| {
-        [dir.to_path_buf(), dir.join("out").join("engine")].into_iter().find(|c| c.join(MARKER).is_file())
+        [dir.to_path_buf(), dir.join("out").join("engine")].into_iter().find(|c| c.join(MARKER).file_on_disk())
     })
+}
+
+/// `image::open`, which reads the disk itself, through the engine's own files (`mc3_assets::fs`).
+pub fn open_image(path: impl AsRef<Path>) -> image::ImageResult<image::DynamicImage> {
+    #[cfg(not(target_arch = "wasm32"))]
+    return image::open(path);
+    #[cfg(target_arch = "wasm32")]
+    image::load_from_memory(&mc3_assets::fs::read(path)?)
 }
 
 /// A `.glb` argument: an existing path is used as given; otherwise a bare name is looked up in `root`.
 pub fn resolve_glb(root: Option<&Path>, name: &str) -> String {
     let path = Path::new(name);
-    if path.exists() {
+    if path.on_disk() {
         return name.to_owned();
     }
     let file = if path.extension().is_some() { name.to_owned() } else { format!("{name}.glb") };
@@ -53,7 +62,7 @@ pub fn resolve_glb(root: Option<&Path>, name: &str) -> String {
 /// The tune folder that `mc3de setup` extracts next to the engine data (`<data>/../assets/tune`).
 pub fn tune_dir(root: &Path) -> Option<PathBuf> {
     let dir = root.parent()?.join("assets").join("tune");
-    dir.is_dir().then_some(dir)
+    dir.dir_on_disk().then_some(dir)
 }
 
 /// The collision file that goes with a city scene: `<city>_collision.glb` beside it.

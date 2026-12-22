@@ -249,8 +249,8 @@ mod tests {
 
     fn shipped() -> Option<(DynTune, Mediator)> {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/tune/progress");
-        let d = Tune::parse(&std::fs::read_to_string(dir.join("dynamicdifficulty.progress")).ok()?);
-        let m = Tune::parse(&std::fs::read_to_string(dir.join("checkpoint.mediator")).ok()?);
+        let d = Tune::parse(&mc3_assets::fs::read_to_string(dir.join("dynamicdifficulty.progress")).ok()?);
+        let m = Tune::parse(&mc3_assets::fs::read_to_string(dir.join("checkpoint.mediator")).ok()?);
         Some((DynTune::load(&d), Mediator::load(&m)))
     }
 

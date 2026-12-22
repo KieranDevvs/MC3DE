@@ -1,4 +1,6 @@
 //! Plate styles use customplates.txt order. Vinyl IDs index the all block of decaltextures.txt.
+#[cfg(test)]
+use mc3_assets::fs::OnDisk as _;
 use super::{paint::entry, *};
 use crate::garage::Lettering;
 use mc3_assets::plate::{PlateStyle, parse_styles};
@@ -685,9 +687,9 @@ mod tests {
         let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets");
         let file = assets.join("flash/ds_vp_350z_04.pck");
         let dir = assets.join("resources/vehicle");
-        if !file.exists() || !dir.join("decal.pck").exists() || !dir.join("decal.ppf").exists() { return; }
+        if !file.on_disk() || !dir.join("decal.pck").on_disk() || !dir.join("decal.ppf").on_disk() { return; }
         let packs = mc3_assets::vinyl::VinylPacks::new(
-            std::fs::read(dir.join("decal.pck")).unwrap(), std::fs::read(dir.join("decal.ppf")).unwrap(),
+            mc3_assets::fs::read(dir.join("decal.pck")).unwrap(), mc3_assets::fs::read(dir.join("decal.ppf")).unwrap(),
         ).unwrap();
         let mut p = load_flash(&file).unwrap();
         p.step().unwrap();
@@ -736,7 +738,7 @@ mod tests {
     fn plate_movie_edits_separate_slots_and_only_confirms_on_accept() {
         let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../../out/assets/flash/ds_vp_350z_04.pck");
-        if !file.exists() { return; }
+        if !file.on_disk() { return; }
         for (exit, installed) in [(16, 0), (64, 1)] {
             let mut p = load_flash(&file).unwrap();
             p.step().unwrap();
@@ -770,7 +772,7 @@ mod tests {
     #[test]
     fn plate_styles_and_vinyls_open_on_the_fitted_row() {
         let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/flash/ds_vp_350z_04.pck");
-        if !file.exists() { return; }
+        if !file.on_disk() { return; }
         let mut p = load_flash(&file).unwrap();
         p.step().unwrap();
         let mut shop = Catalog {
@@ -820,12 +822,12 @@ mod tests {
         let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets");
         let file = assets.join("flash/ds_vp_350z_04.pck");
         let names = assets.join("tune/vehicle/customdata/decaltextures.txt");
-        if !file.exists() || !names.exists() { return; }
+        if !file.on_disk() || !names.on_disk() { return; }
         let mut p = load_flash(&file).unwrap();
         p.step().unwrap();
         let catalog = Catalog {
             styles: Vec::new(), editor: None, logos: logos::Shop::default(), color_preview: None, vinyl_preview: None, opened: None, pending: None, packs: None, model: "vp_350z_04".into(),
-            vinyls: vinyl_names(&std::fs::read_to_string(names).unwrap()),
+            vinyls: vinyl_names(&mc3_assets::fs::read_to_string(names).unwrap()),
         };
         let mut record = CarRecord::default();
         record.remember_vinyl(348);
@@ -871,8 +873,8 @@ mod tests {
     #[test]
     fn every_detail_shop_row_resolves() {
         let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets");
-        let read = |f: &str| std::fs::read_to_string(assets.join("tune/vehicle/customdata").join(f));
-        let (Ok(vinyls), Ok(plates), Ok(movies)) = (read("decaltextures.txt"), read("customplates.txt"), std::fs::read_dir(assets.join("flash"))) else { return };
+        let read = |f: &str| mc3_assets::fs::read_to_string(assets.join("tune/vehicle/customdata").join(f));
+        let (Ok(vinyls), Ok(plates), Ok(movies)) = (read("decaltextures.txt"), read("customplates.txt"), mc3_assets::fs::read_dir(assets.join("flash"))) else { return };
         let (vinyls, plates) = (vinyl_names(&vinyls), parse_styles(&plates));
         let mut missing = Vec::new();
         for file in movies.flatten() {

@@ -4,6 +4,7 @@
 //! The engine-sound mixing is ported from the game. Its inputs (engine RPM, gear, load) come from the car
 //! simulation; without one (the offline checks) `InterimDrivetrain` couples the engine to the road speed.
 
+use mc3_assets::fs::OnDisk as _;
 use crate::carsim::engine::{Engine, RAD_TO_RPM};
 use crate::carsim::transmission::Transmission;
 use crate::carsim::tune::{CarPhysics, CarTune};
@@ -1247,7 +1248,7 @@ impl Music {
         for _ in 0..2 {
             let Some(i) = self.playlist.pick(&mut self.rand) else { return };
             self.index = i as i32;
-            found = StreamVoice::path(&self.root, &self.playlist.songs[i]).exists();
+            found = StreamVoice::path(&self.root, &self.playlist.songs[i]).on_disk();
             if found {
                 break;
             }
@@ -1555,7 +1556,7 @@ struct Speech {
 
 /// The city's playlist folder name, when it has one.
 fn music_city(root: &Path, city: Option<&str>) -> Option<String> {
-    city.filter(|c| root.join("tune").join("playlist").join("city").join(c).is_dir()).map(str::to_ascii_lowercase)
+    city.filter(|c| root.join("tune").join("playlist").join("city").join(c).dir_on_disk()).map(str::to_ascii_lowercase)
 }
 
 impl Speech {
@@ -1644,7 +1645,7 @@ impl Speech {
         path.set_extension("rstm");
         log::info!("speech: {}", list.songs[i]);
         let (tx, rx) = channel();
-        std::thread::spawn(move || {
+        mc3_assets::jobs::spawn("speech load", None, move || {
             let _ = tx.send(mc3_audio::load_rstm(&path));
         });
         self.loading = Some(rx);
@@ -1666,13 +1667,13 @@ impl Speech {
         }
         (self.loading, self.ready) = (None, None);
         let path = self.root.join("streams/garage").join(format!("{class}.rstm"));
-        if !path.is_file() {
+        if !path.file_on_disk() {
             log::warn!("garage drive-out: no {}", path.display());
             return;
         }
         log::info!("speech: garage/{class}");
         let (tx, rx) = channel();
-        std::thread::spawn(move || {
+        mc3_assets::jobs::spawn("speech load", None, move || {
             let _ = tx.send(mc3_audio::load_rstm(&path));
         });
         self.loading = Some(rx);
@@ -2556,6 +2557,13 @@ impl CarAudio {
 }
 
 impl GameAudio {
+    /// The browser build: the next interleaved stereo frames at `rate` Hz.
+    #[cfg(target_arch = "wasm32")]
+    pub fn render_page(&self, out: &mut [f32], rate: f32) {
+        self.audio.render_page(out, rate);
+    }
+
+
     /// Plays a load-screen clip as the loader at 0x1AC3D0 does: `audio/loadscreen/<rand() % 18 + 1>.raw` at
     /// 24000 Hz. Its base volume is the sound manager's group 0 (`Music`, DAT_00619318 +0x10) getter vt+0x28
     /// (FUN_00208678): the group's level +0x10 (`volumegroup.mix` `Music.Volume`; 0 while muted on pause) × the Music
@@ -3792,7 +3800,7 @@ impl GameAudio {
         for s in pcm {
             bytes.extend_from_slice(&((s * 32767.0) as i16).to_le_bytes());
         }
-        std::fs::write(out, bytes)?;
+        mc3_assets::fs::write(out, bytes)?;
         Ok(())
     }
 
@@ -3855,7 +3863,7 @@ mod tests {
     #[test]
     fn the_music_fades_when_a_race_is_left() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/engine/audio");
-        if !root.join("tune/playlist/city/atlanta/music/frontend.play").exists() {
+        if !root.join("tune/playlist/city/atlanta/music/frontend.play").on_disk() {
             return;
         }
         let mut a = GameAudio::with(Audio::offline(), &root, None, Some("atlanta"), engine_sound::AudioLevels::default());
@@ -3877,7 +3885,7 @@ mod tests {
     #[test]
     fn front_end_and_garage_lists() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/engine/audio");
-        if !root.join("tune/playlist/city/atlanta/music/frontend.play").exists() {
+        if !root.join("tune/playlist/city/atlanta/music/frontend.play").on_disk() {
             return;
         }
         let mut a = GameAudio::with(Audio::offline(), &root, None, Some("atlanta"), engine_sound::AudioLevels::default());
@@ -3926,7 +3934,7 @@ mod tests {
     #[test]
     fn front_end_mix_event() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/engine/audio");
-        if !root.join("tune/mix/frontend.audeventdata").exists() {
+        if !root.join("tune/mix/frontend.audeventdata").on_disk() {
             return;
         }
         let mut a = GameAudio::with(Audio::offline(), &root, None, Some("atlanta"), engine_sound::AudioLevels::default());
@@ -3948,7 +3956,7 @@ mod tests {
     #[test]
     fn garage_music_and_mix_event() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/engine/audio");
-        if !root.join("tune/playlist/city/atlanta/music/garage.play").exists() {
+        if !root.join("tune/playlist/city/atlanta/music/garage.play").on_disk() {
             return;
         }
         let mut a = GameAudio::with(Audio::offline(), &root, None, Some("atlanta"), engine_sound::AudioLevels::default());
@@ -4028,7 +4036,7 @@ mod tests {
     fn garage_pools_load_from_the_playlists() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/engine/audio");
         let dir = root.join("tune").join("playlist");
-        if !dir.join("city").join("atlanta").join("mechanic").is_dir() {
+        if !dir.join("city").join("atlanta").join("mechanic").dir_on_disk() {
             return;
         }
         for (city, tokyo) in [("atlanta", false), ("sd", false), ("detroit", false), ("tokyo", true)] {
@@ -4045,7 +4053,7 @@ mod tests {
     fn train_voice_names_resolve() {
         let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out");
         let root = base.join("engine").join("audio");
-        if !root.join("banks").join("ambient_d.mc3bank").exists() {
+        if !root.join("banks").join("ambient_d.mc3bank").on_disk() {
             return;
         }
         let mut banks = Banks::new(&root);
@@ -4071,7 +4079,7 @@ mod tests {
     fn traffic_voice_names_resolve() {
         let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out");
         let root = base.join("engine").join("audio");
-        if !root.join("banks").join("ambient_a.mc3bank").exists() {
+        if !root.join("banks").join("ambient_a.mc3bank").on_disk() {
             return;
         }
         let mut banks = Banks::new(&root);

@@ -4,6 +4,7 @@
 //! relative path. Only existing files are replaced: a mod cannot add files the engine looks for by listing a
 //! folder (those listings read the exported folder). With no mods set every path is used as it is.
 
+use crate::fs::OnDisk as _;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -22,7 +23,7 @@ fn absolute(p: &Path) -> PathBuf {
 pub fn set(base: &Path, mods: Vec<PathBuf>) {
     let mods: Vec<PathBuf> = mods.iter().map(|m| absolute(m)).collect();
     for m in &mods {
-        if m.is_dir() {
+        if m.dir_on_disk() {
             log::info!("mods: {}", m.display());
         } else {
             log::warn!("mods: {} is not a folder", m.display());
@@ -58,7 +59,7 @@ fn pick(o: &Overlay, path: &Path) -> Option<PathBuf> {
     if rel.as_os_str().is_empty() {
         return None;
     }
-    o.mods.iter().map(|m| m.join(&rel)).find(|p| p.is_file())
+    o.mods.iter().map(|m| m.join(&rel)).find(|p| p.file_on_disk())
 }
 
 /// The file to read for `path`: a mod's copy when one exists, else `path` itself.
@@ -70,14 +71,14 @@ pub fn resolve(path: impl AsRef<Path>) -> PathBuf {
     }
 }
 
-/// `std::fs::read` through the overrides.
+/// `crate::fs::read` through the overrides.
 pub fn read(path: impl AsRef<Path>) -> std::io::Result<Vec<u8>> {
-    std::fs::read(resolve(path))
+    crate::fs::read(resolve(path))
 }
 
-/// `std::fs::read_to_string` through the overrides.
+/// `crate::fs::read_to_string` through the overrides.
 pub fn read_to_string(path: impl AsRef<Path>) -> std::io::Result<String> {
-    std::fs::read_to_string(resolve(path))
+    crate::fs::read_to_string(resolve(path))
 }
 
 #[cfg(test)]
@@ -88,15 +89,15 @@ mod tests {
     fn a_mod_file_replaces_the_exported_one() {
         let root = std::env::temp_dir().join(format!("mc3_overlay_{}", std::process::id()));
         let (base, m) = (root.join("engine"), root.join("mods").join("a"));
-        std::fs::create_dir_all(base.join("tune")).unwrap();
-        std::fs::create_dir_all(m.join("tune")).unwrap();
-        std::fs::write(base.join("tune").join("x.txt"), "base").unwrap();
-        std::fs::write(base.join("tune").join("y.txt"), "base").unwrap();
-        std::fs::write(m.join("tune").join("x.txt"), "mod").unwrap();
+        crate::fs::create_dir_all(base.join("tune")).unwrap();
+        crate::fs::create_dir_all(m.join("tune")).unwrap();
+        crate::fs::write(base.join("tune").join("x.txt"), "base").unwrap();
+        crate::fs::write(base.join("tune").join("y.txt"), "base").unwrap();
+        crate::fs::write(m.join("tune").join("x.txt"), "mod").unwrap();
         let o = Overlay { base: absolute(&base), mods: vec![absolute(&m)] };
         assert_eq!(pick(&o, &base.join("tune").join("x.txt")), Some(absolute(&m).join("tune").join("x.txt")));
         assert_eq!(pick(&o, &base.join("tune").join("y.txt")), None, "no mod copy");
         assert_eq!(pick(&o, &root.join("elsewhere.txt")), None, "outside the data folder");
-        let _ = std::fs::remove_dir_all(&root);
+        let _ = crate::fs::remove_dir_all(&root);
     }
 }

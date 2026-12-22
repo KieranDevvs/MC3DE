@@ -207,7 +207,7 @@ mod tests {
     #[test]
     fn san_diego_pack_parses() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/resources/city/sd_peds.pck");
-        let Ok(bytes) = std::fs::read(&path) else { return };
+        let Ok(bytes) = crate::fs::read(&path) else { return };
         let p = PedPack::parse(&bytes).unwrap();
         assert_eq!((p.vertices.len(), p.polygons.len(), p.edges.len()), (2293, 1178, 2166));
         // Every portal edge joins two valid vertices into a valid polygon, and each polygon lists its own edges.

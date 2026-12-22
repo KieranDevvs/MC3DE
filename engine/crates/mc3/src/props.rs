@@ -2716,7 +2716,7 @@ mod tests {
             "shapes":[{"type":1,"matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,0.5,0,1],"radius":0.35,"length":0.3}]}],
             "bodies":[{"archetype":0,"class":9,"index":0,"matrix":[1,0,0,0,0,1,0,0,0,0,1,0,10,0,0,1]}]}"#;
         let path = std::env::temp_dir().join("mc3_props_test.json");
-        std::fs::write(&path, json).unwrap();
+        mc3_assets::fs::write(&path, json).unwrap();
         let city = Scene {
             meshes: vec![],
             materials: vec![],

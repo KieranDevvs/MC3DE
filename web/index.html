@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MC3DE in the browser</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { color-scheme: dark; --ground: #101318; --panel: #1a1f27; --line: #2d3541; --text: #e8ecf1; --quiet: #9aa6b5; --accent: #ffb000; --bad: #ff8a75; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--ground); color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
+  [hidden] { display: none !important; }
+  main { max-width: 38rem; margin: 0 auto; padding: clamp(1.5rem, 8vh, 6rem) 1.25rem 2rem; }
+  h1 { font-size: 1.6rem; line-height: 1.2; margin: 0 0 .5rem; text-wrap: balance; }
+  p { margin: 0 0 1rem; }
+  .quiet { color: var(--quiet); font-size: .9rem; }
+  #drop { display: block; border: 1px dashed var(--line); border-radius: 8px; background: var(--panel); padding: 1.5rem; margin: 1.5rem 0 1rem; cursor: pointer; }
+  #drop:hover, #drop.over, #drop:focus-within { border-color: var(--accent); }
+  #drop strong { display: block; }
+  #image { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  button { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: .55rem 1.1rem; cursor: pointer; }
+  button.main { background: var(--accent); border-color: var(--accent); color: #1a1200; font-weight: 600; }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .row { display: flex; flex-wrap: wrap; gap: .75rem; margin: 1.5rem 0; }
+  progress { width: 100%; height: .6rem; accent-color: var(--accent); }
+  #step { min-height: 1.5em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  #problem { color: var(--bad); overflow-wrap: anywhere; }
+  #game { position: fixed; inset: 0; background: #000; }
+  #game canvas { display: block; width: 100%; height: 100%; outline: none; }
+</style>
+</head>
+<body>
+<main id="start">
+  <h1>Midnight Club 3: DUB Edition Remix</h1>
+  <p id="problem" role="alert" hidden></p>
+
+  <section id="choose" hidden>
+    <p id="first">This page holds the MC3DE engine but none of the game. Choose the disc image of your own copy: the game plays from it, here in your browser.</p>
+    <p id="again" hidden>Choose your disc image to go on playing. The game reads it while it runs.</p>
+    <label id="drop"><strong>Choose a disc image, or drop it here</strong><span class="quiet">The European release for PlayStation 2 (SLES-53717), as an .iso file</span><input id="image" type="file" accept=".iso"></label>
+    <p class="quiet">The image never leaves this computer. The page keeps up to 1 GB in the browser: shared game files, the places and cars you used last, and your saves.</p>
+  </section>
+
+  <section id="working" hidden>
+    <p>Getting ready. This happens once and takes about a minute.</p>
+    <progress id="bar" max="1" aria-label="Set-up"></progress>
+    <p id="step" class="quiet"></p>
+  </section>
+
+  <section id="ready" hidden>
+    <div class="row"><button id="play" class="main">Play</button><button id="other">Choose another image</button><button id="remove">Remove game files</button></div>
+    <p class="quiet">A new city takes some seconds longer to load the first time. Keyboard and gamepads both work; the key bindings are in the game's options. The movies are not in the browser version yet.</p>
+  </section>
+</main>
+<div id="game" hidden></div>
+<script type="module" src="main.js"></script>
+</body>
+</html>

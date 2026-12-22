@@ -9,6 +9,8 @@
 //! - FUN_004D95B8 (type `DAMP`): a `damping { … }` block of `linearC:` +0x40, `linearV:` +0x4C, `linearV2:` +0x58,
 //!   `angularC:` +0x64, `angularV:` +0x70, `angularV2:` +0x7C (vec3 each; present flags +0x88..+0x8D).
 
+#[cfg(test)]
+use crate::fs::OnDisk as _;
 use anyhow::{Context, Result, bail};
 use glam::Vec3;
 
@@ -191,13 +193,13 @@ mod tests {
     #[test]
     fn every_phys_parses() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/tune");
-        if !root.exists() {
+        if !root.on_disk() {
             return;
         }
         fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
-            for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            for e in crate::fs::read_dir(dir).into_iter().flatten().flatten() {
                 let p = e.path();
-                if p.is_dir() {
+                if p.dir_on_disk() {
                     walk(&p, out);
                 } else if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("phys")) {
                     out.push(p);

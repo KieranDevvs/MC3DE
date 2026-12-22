@@ -13,6 +13,8 @@ fn main() {
     match (os.as_str(), env.as_str()) {
         ("windows", "msvc") => println!("cargo:rustc-link-arg-bins=/STACK:{STACK}"),
         ("windows", "gnu") => println!("cargo:rustc-link-arg-bins=-Wl,--stack,{STACK}"),
+        // The browser build (PC-09): the worker's only stack.
+        ("unknown", _) => println!("cargo:rustc-link-arg-bins=-zstack-size={STACK}"),
         // Linux and macOS take the main thread's stack from the process limit (8 MiB by default).
         _ => {}
     }

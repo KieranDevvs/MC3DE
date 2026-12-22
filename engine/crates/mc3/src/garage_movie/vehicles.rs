@@ -1,6 +1,8 @@
 //! The top-level movie's host (FUN_00335370): Manage Vehicles, the showroom and the car swap. The movie owns every
 //! box, its choices and the version name editor; the engine answers its flags. customisation.md "Manage Vehicles,
 //! showroom and body parts".
+#[cfg(test)]
+use mc3_assets::fs::OnDisk as _;
 use super::*;
 use crate::save::Save;
 
@@ -38,7 +40,7 @@ pub(crate) fn editor_car(args: &crate::Args) -> Option<crate::Args> {
     let tune = args.tune.as_deref().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("../assets/tune"));
     let model = first_showroom_model(&tune.parent()?.join("flash/toplevel.pck"))?;
     let path = dir.join(format!("{model}.glb"));
-    path.is_file().then(|| crate::Args { car: Some(path.to_string_lossy().into_owned()), carcfg: None, body: Default::default(), chase: None, ..args.clone() })
+    path.file_on_disk().then(|| crate::Args { car: Some(path.to_string_lossy().into_owned()), carcfg: None, body: Default::default(), chase: None, ..args.clone() })
 }
 
 fn cell(p: &flash::Player, key: &str, index: usize) -> String {
@@ -228,7 +230,7 @@ impl App {
         let tune = std::path::Path::new(self.game.tune_dir.as_deref()?);
         let model = first_showroom_model(&tune.parent()?.join("flash/toplevel.pck"))?;
         let path = self.game.scene_dir.join(format!("{model}.glb"));
-        path.is_file().then(|| path.to_string_lossy().into_owned())
+        path.file_on_disk().then(|| path.to_string_lossy().into_owned())
     }
 
     /// The car swap runs (+0x734 not 0).
@@ -259,7 +261,7 @@ impl App {
         let v = c.t.vehicle(model);
         v < 0
             || !c.u.is_unlocked(&c.kb.p, career::Kind::Builtin(career::reward::VP), v, false)
-            || !self.game.scene_dir.join(format!("{model}.glb")).is_file()
+            || !self.game.scene_dir.join(format!("{model}.glb")).file_on_disk()
     }
 
     /// FUN_00334F88: the versions' list.
@@ -610,7 +612,7 @@ impl App {
                 return None;
             }
             let file = self.game.scene_dir.join(format!("{model}.glb"));
-            if !file.is_file() {
+            if !file.file_on_disk() {
                 return None;
             }
             args.car = Some(file.to_string_lossy().into_owned());
@@ -791,7 +793,7 @@ mod tests {
     fn the_movie_buys() {
         let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../../out/assets/flash/toplevel.pck");
-        let Some(mut p) = file.exists().then(|| load_flash(&file).unwrap()) else { return };
+        let Some(mut p) = file.on_disk().then(|| load_flash(&file).unwrap()) else { return };
         p.step().unwrap();
         for (key, v) in [("system", "ps2"), ("Fortune", "$22000.00")] {
             p.set_global(key, Value::Str(v.into()));
@@ -823,7 +825,7 @@ mod tests {
     fn shipped_showroom_and_profile_ids() {
         let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../../out/assets/flash/toplevel.pck");
-        if !file.exists() {
+        if !file.on_disk() {
             return;
         }
         let mut p = load_flash(&file).unwrap();

@@ -524,6 +524,9 @@ name = "cursor-icon"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "dasp_sample"
@@ -582,6 +585,9 @@ name = "dpi"
 version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "either"
@@ -1267,19 +1273,25 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "env_logger",
+ "getrandom",
  "gilrs",
  "glam 0.33.12",
  "image",
+ "js-sys",
  "log",
  "mc3-assets",
  "mc3-audio",
  "mc3-dlss",
  "mc3-render",
+ "miniz_oxide 0.8.9",
  "pollster",
  "rand",
  "rapier3d",
  "serde",
  "serde_json",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
  "wgpu",
  "winit",
 ]
@@ -1293,6 +1305,8 @@ dependencies = [
  "gltf",
  "log",
  "serde_json",
+ "wasm-bindgen",
+ "web-time",
 ]
 
 [[package]]
@@ -3437,6 +3451,7 @@ dependencies = [
  "redox_syscall 0.4.1",
  "rustix 0.38.44",
  "sctk-adwaita",
+ "serde",
  "smithay-client-toolkit",
  "smol_str",
  "tracing",

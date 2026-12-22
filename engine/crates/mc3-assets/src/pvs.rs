@@ -260,7 +260,7 @@ mod tests {
     #[test]
     fn atlanta_pvs() {
         let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/resources/city/atlanta_midnight_clear.pck");
-        let Ok(data) = std::fs::read(p) else { return };
+        let Ok(data) = crate::fs::read(p) else { return };
         let pvs = CityPvs::parse(&data).unwrap();
         assert_eq!((pvs.instances.len(), pvs.placements.len()), (651, 3608));
         assert_eq!((pvs.cells, pvs.width, pvs.height, pvs.origin), (3968, 64, 62, [-33, -34]));

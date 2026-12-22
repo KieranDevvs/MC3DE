@@ -60,7 +60,7 @@ impl Event {
         let index = match self.kind {
             EventKind::Hookman => {
                 let (_, id) = self.hookman.as_ref()?;
-                return hookman_image(&std::fs::read_to_string(tune.join("hud/hookmanImageMap.txt")).ok()?, id);
+                return hookman_image(&mc3_assets::fs::read_to_string(tune.join("hud/hookmanImageMap.txt")).ok()?, id);
             }
             EventKind::Club | EventKind::Tournament if (0..7).contains(&self.class) => self.class as usize,
             EventKind::Club => return None,
@@ -70,7 +70,7 @@ impl Event {
             EventKind::Garage => 14,
             EventKind::Mover => 15,
         };
-        let list = std::fs::read_to_string(tune.join("hud/raceinfotextures.txt")).ok()?;
+        let list = mc3_assets::fs::read_to_string(tune.join("hud/raceinfotextures.txt")).ok()?;
         list.split_whitespace().nth(4 + index).map(str::to_ascii_lowercase)
     }
 }

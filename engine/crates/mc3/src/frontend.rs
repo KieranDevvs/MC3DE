@@ -1527,8 +1527,8 @@ pub fn save_mode_items(saves: &[SaveSlotInfo], overwrite: &str) -> Vec<Item> {
 }
 
 /// FUN_001B1468: the first selection is the newest save (the greatest card timestamp, entry +0x2A), else row 0.
-pub fn newest_save(times: &[Option<std::time::SystemTime>]) -> usize {
-    let mut best: Option<(usize, std::time::SystemTime)> = None;
+pub fn newest_save(times: &[Option<mc3_assets::time::SystemTime>]) -> usize {
+    let mut best: Option<(usize, mc3_assets::time::SystemTime)> = None;
     for (i, t) in times.iter().enumerate().take(SAVE_SLOTS) {
         if let Some(t) = t {
             if best.is_none_or(|(_, b)| *t > b) {
@@ -1725,7 +1725,7 @@ mod tests {
         assert_eq!(l, ["=Overwrite Profile ( Kid)", "SS_SaveNewSavegame", "SS_SaveNewSavegame", "SS_SaveNewSavegame", "SS_SaveNewSavegame", "=", "=", "IO_ContinueNoSave"]);
         assert_eq!(v[0].action, Action::OverwriteSave(0));
         assert_eq!(v[1].action, Action::SaveAsNew);
-        let t0 = std::time::SystemTime::UNIX_EPOCH;
+        let t0 = mc3_assets::time::SystemTime::UNIX_EPOCH;
         let t1 = t0 + std::time::Duration::from_secs(5);
         assert_eq!(newest_save(&[Some(t0), Some(t1), None]), 1);
         assert_eq!(newest_save(&[]), 0);

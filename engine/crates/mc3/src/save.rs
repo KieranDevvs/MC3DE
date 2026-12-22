@@ -107,7 +107,7 @@ pub struct Save {
 pub struct Listed {
     pub path: PathBuf,
     pub save: Save,
-    pub modified: Option<std::time::SystemTime>,
+    pub modified: Option<mc3_assets::time::SystemTime>,
 }
 
 impl Save {
@@ -209,14 +209,14 @@ impl Save {
 
     /// The profiles in `dir` (`*.json` that parse), in file-name order; unreadable files are skipped with a warning.
     pub fn list(dir: &Path) -> Vec<Listed> {
-        let Ok(rd) = std::fs::read_dir(dir) else { return Vec::new() };
+        let Ok(rd) = mc3_assets::fs::read_dir(dir) else { return Vec::new() };
         let mut paths: Vec<PathBuf> = rd.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
         paths.sort();
         paths
             .into_iter()
             .filter_map(|path| match Save::load(&path) {
                 Ok(save) => {
-                    let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+                    let modified = mc3_assets::fs::metadata(&path).and_then(|m| m.modified()).ok();
                     Some(Listed { path, save, modified })
                 }
                 Err(e) => {
@@ -228,7 +228,7 @@ impl Save {
     }
 
     pub fn load(path: &Path) -> Result<Save> {
-        let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+        let text = mc3_assets::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
         Save::parse(&text)
     }
 
@@ -236,11 +236,11 @@ impl Save {
     pub fn store(&self, path: &Path) -> Result<()> {
         self.validate_performance()?;
         if let Some(d) = path.parent() {
-            std::fs::create_dir_all(d)?;
+            mc3_assets::fs::create_dir_all(d)?;
         }
         let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, serde_json::to_string_pretty(self)?)?;
-        std::fs::rename(&tmp, path)?;
+        mc3_assets::fs::write(&tmp, serde_json::to_string_pretty(self)?)?;
+        mc3_assets::fs::rename(&tmp, path)?;
         Ok(())
     }
 
@@ -549,6 +549,6 @@ mod tests {
         let s = Save::new("P1");
         s.store(&path).unwrap();
         assert_eq!(Save::load(&path).unwrap(), s);
-        let _ = std::fs::remove_dir_all(dir);
+        let _ = mc3_assets::fs::remove_dir_all(dir);
     }
 }

@@ -132,7 +132,7 @@ mod tests {
     #[test]
     fn reads_extracted_packs() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/resources/city");
-        let Ok(entries) = std::fs::read_dir(&dir) else { return };
+        let Ok(entries) = crate::fs::read_dir(&dir) else { return };
         for e in entries.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
             if name.ends_with("_fog.pck") {

@@ -8,6 +8,8 @@
 //! model = parent · local (column vectors). The exported rest pose has zero rotations, so the inverse bind matrices
 //! undo the offset chain alone.
 
+#[cfg(test)]
+use crate::fs::OnDisk as _;
 use anyhow::{bail, Context, Result};
 use glam::{Mat3, Mat4, Vec3};
 use std::path::Path;
@@ -37,7 +39,7 @@ impl Skin {
     /// Reads the file's first skin; joints must come before their children (as `RiderGltf` writes them).
     pub fn load(path: impl AsRef<Path>) -> Result<Skin> {
         let path = path.as_ref();
-        let (doc, buffers, _) = gltf::import(crate::overlay::resolve(path)).with_context(|| format!("loading {}", path.display()))?;
+        let (doc, buffers, _) = crate::import_glb(path).with_context(|| format!("loading {}", path.display()))?;
         let skin = doc.skins().next().context("no skin")?;
         let nodes: Vec<usize> = skin.joints().map(|n| n.index()).collect();
         let mut parent_of = vec![-1i32; doc.nodes().count()];
@@ -211,7 +213,7 @@ mod tests {
     fn pedestrian_rest_pose_is_the_bind_pose_and_a_walk_frame_stays_whole() {
         let glb = out().join("engine/peds/sd_mped01_lod0.glb");
         let clip = out().join("assets/ped/anim/sdmped01_walk01.anim");
-        if !glb.exists() || !clip.exists() {
+        if !glb.on_disk() || !clip.on_disk() {
             return;
         }
         let scene = Scene::load(&glb).unwrap();
@@ -234,7 +236,7 @@ mod tests {
         }
         assert_eq!(checked, 611);
 
-        let anim = crate::anim1::parse(&std::fs::read(&clip).unwrap()).unwrap();
+        let anim = crate::anim1::parse(&crate::fs::read(&clip).unwrap()).unwrap();
         assert_eq!(anim.values_per_frame, 69);
         let pose = skin.pose(&anim.frames[anim.frames.len() / 2]).unwrap();
         let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));

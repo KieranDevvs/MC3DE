@@ -90,7 +90,7 @@ impl Font {
         let mut outline = Vec::new();
         let read_page = |file: String| -> Result<image::RgbaImage> {
             let png = dir.join(file);
-            Ok(image::open(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8())
+            Ok(crate::data::open_image(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8())
         };
         // A page past the textures the disc has (`bigstencil` names 9 pages, with 3 symbols on its page 8, and ships
         // 8) draws with the renderer's default texture, the white DAT_006F4864 (FUN_00522618 gives 0 for a missing

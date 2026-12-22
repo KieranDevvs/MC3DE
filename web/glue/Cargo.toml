@@ -1,0 +1,13 @@
+# Writes the JavaScript that joins the browser build's engine to the page (PC-09; run by tools/release_web.py). A crate of
+# its own, so that the desktop build does not depend on it; its version must be the engine's wasm-bindgen.
+[package]
+name = "web-glue"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+anyhow = "1"
+wasm-bindgen-cli-support = "=0.2.130"
+
+[workspace]

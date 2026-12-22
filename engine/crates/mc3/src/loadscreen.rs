@@ -1,6 +1,8 @@
 //! The loading screen's movie and `_global` values (FUN_001AB138, the front end's loading-screen builder; object
 //! constructor FUN_001AB090). docs/engine/frontend.md "Loading screens".
 
+#[cfg(test)]
+use mc3_assets::fs::OnDisk as _;
 use crate::strings::Strings;
 
 /// The mode names (table 0x6390C8, indexed by the builder's +0x17): `ModeID`, and `ls_<mode>` for `Mode`.
@@ -368,7 +370,7 @@ mod tests {
     #[test]
     fn a_new_profile_starts_with_the_knowledgebase_money() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/tune");
-        if dir.join("progress").join("tune.knowledgebase").exists() {
+        if dir.join("progress").join("tune.knowledgebase").on_disk() {
             assert_eq!(career_start_money(&dir), 22000);
         }
         assert_eq!(career_start_money(std::path::Path::new("no/such/dir")), 30000);

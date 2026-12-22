@@ -9,6 +9,7 @@
 //! ```
 //! One block with `Key value...` lines. Nested blocks are flattened with `Outer.Inner` key prefixes.
 
+use crate::fs::OnDisk as _;
 use anyhow::{Context, Result};
 use glam::Vec3;
 use std::collections::HashMap;
@@ -25,7 +26,7 @@ pub fn ui_path(tune_dir: &Path, ingame: bool, lang: &str, name: &str) -> std::pa
     }
     let file = format!("{}.ui", name.trim_end_matches(".ui"));
     let own = dir.join(lang).join(&file);
-    if crate::overlay::resolve(&own).is_file() { own } else { dir.join("en").join(file) }
+    if crate::overlay::resolve(&own).file_on_disk() { own } else { dir.join("en").join(file) }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -125,13 +126,13 @@ mod tests {
     fn ui_files_fall_back_to_english() {
         let root = std::env::temp_dir().join(format!("mc3_ui_{}", std::process::id()));
         for (l, f) in [("en", "a.ui"), ("en", "b.ui"), ("fr", "a.ui")] {
-            std::fs::create_dir_all(root.join("ui").join("ingame").join(l)).unwrap();
-            std::fs::write(root.join("ui").join("ingame").join(l).join(f), "type: a").unwrap();
+            crate::fs::create_dir_all(root.join("ui").join("ingame").join(l)).unwrap();
+            crate::fs::write(root.join("ui").join("ingame").join(l).join(f), "type: a").unwrap();
         }
         let ig = root.join("ui").join("ingame");
         assert_eq!(ui_path(&root, true, "fr", "a"), ig.join("fr").join("a.ui"));
         assert_eq!(ui_path(&root, true, "fr", "b.ui"), ig.join("en").join("b.ui"));
         assert_eq!(ui_path(&root, false, "de", "c"), root.join("ui").join("en").join("c.ui"));
-        let _ = std::fs::remove_dir_all(&root);
+        let _ = crate::fs::remove_dir_all(&root);
     }
 }

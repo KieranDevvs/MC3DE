@@ -621,7 +621,8 @@ propWindows.SetAction(r =>
 // mc3de world <ASSETS.DAT> <out>   every city x time x weather (+ collision) as engine glTF
 var worldOut = new Argument<DirectoryInfo>("out") { Description = "Output directory for the engine assets." };
 var forceOpt = new Option<bool>("--force") { Description = "Re-export everything, ignoring the up-to-date stamps." };
-var world = new Command("world", "Export all four cities in every time/weather variant, plus collision, for the engine.") { archiveArg, worldOut, forceOpt };
+var worldOnly = new Option<string?>("--only") { Description = "Only one variant, e.g. tokyo_dusk_rainy, or `collision` for the four collision files." };
+var world = new Command("world", "Export all four cities in every time/weather variant, plus collision, for the engine.") { archiveArg, worldOut, forceOpt, worldOnly };
 world.SetAction(r =>
 {
     string archivePath = r.GetValue(archiveArg)!.FullName;
@@ -635,11 +636,12 @@ world.SetAction(r =>
     var stamps = new ExportStamps(Path.Combine(outDir.FullName, ".export-stamps.json"), archivePath, texDat, r.GetValue(forceOpt));
     string[] cities = ["atlanta", "detroit", "sd", "tokyo"], times = ["dawn", "dusk", "midnight"], weathers = ["clear", "cloudy", "rainy"];
     int total = cities.Length * times.Length * weathers.Length, done = 0;
+    string? only = r.GetValue(worldOnly);
     foreach (var city in cities)
     {
         string bnd = $"resources/city/{city}_bnd.pck";
         string collisionOut = Path.Combine(outDir.FullName, $"{city}_collision.glb");
-        if (!stamps.UpToDate(collisionOut))
+        if (only is null or "collision" && !stamps.UpToDate(collisionOut))
         {
             var bounds = MC3DE.Formats.Physics.CityBounds.Read(archive.Read(archive.Entries.First(e => e.Name.Equals(bnd, StringComparison.OrdinalIgnoreCase))));
             var parts = CollisionParts(archive, bnd, bounds);
@@ -650,6 +652,7 @@ world.SetAction(r =>
             foreach (var weather in weathers)
             {
                 string name = $"{city}_{time}_{weather}";
+                if (only is not null && only != name) { done++; continue; }
                 string path = $"resources/city/{name}.pck";
                 if (!archive.Entries.Any(e => e.Name.Equals(path, StringComparison.OrdinalIgnoreCase))) { Console.WriteLine($"{name}: not on the disc"); done++; continue; }
                 string glb = Path.Combine(outDir.FullName, $"{name}.glb"), physics = Path.Combine(outDir.FullName, $"{name}_props_physics.json");
@@ -680,7 +683,8 @@ world.SetAction(r =>
 
 // mc3de audio <ASSETS.DAT> <out>   streams (named), sound banks, playlists and engine tables for the engine
 var audioOut = new Argument<DirectoryInfo>("out") { Description = "Output directory (e.g. out/engine/audio)." };
-var audio = new Command("audio", "Export audio for the engine: named RSTM streams, .mc3bank sound banks, playlists, engine .td tables.") { archiveArg, audioOut };
+var streamList = new Option<bool>("--stream-list") { Description = "List the streams' places in STREAMS.DAT (streams.txt: name, offset, size) instead of copying them." };
+var audio = new Command("audio", "Export audio for the engine: named RSTM streams, .mc3bank sound banks, playlists, engine .td tables.") { archiveArg, audioOut, streamList };
 audio.SetAction(r =>
 {
     string assetsPath = r.GetValue(archiveArg)!.FullName, dir = Path.GetDirectoryName(assetsPath)!;
@@ -692,14 +696,21 @@ audio.SetAction(r =>
     using (var streamsDat = MC3DE.Formats.Archives.HashArchive.Open(Path.Combine(dir, "STREAMS.DAT")))
     {
         int named = 0;
+        var list = r.GetValue(streamList) ? new List<string>() : null;
         for (int i = 0; i < streamsDat.Entries.Count; i++)
         {
             uint hash = streamsDat.NameHashes[i];
             string rel = names.TryGetValue(hash, out var p) ? p.Replace('\\', '/') + ".rstm" : $"_unnamed/{hash:x8}.rstm";
             if (names.ContainsKey(hash)) named++;
+            if (list is not null) { list.Add($"streams/{rel}\t{streamsDat.Entries[i].Offset}\t{streamsDat.Entries[i].Size}"); continue; }
             string file = Path.Combine(outDir, "streams", rel);
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
             File.WriteAllBytes(file, streamsDat.Read(streamsDat.Entries[i]));
+        }
+        if (list is not null)
+        {
+            Directory.CreateDirectory(outDir);
+            File.WriteAllLines(Path.Combine(outDir, "streams.txt"), list);
         }
         Console.WriteLine($"streams: {streamsDat.Entries.Count} ({named} named)");
     }
@@ -1045,7 +1056,9 @@ var gameOpt = new Option<DirectoryInfo>("--game") { Description = "Where to extr
 var engineOpt = new Option<DirectoryInfo>("--out") { Description = "Where to write the engine assets.", DefaultValueFactory = _ => new DirectoryInfo(Path.Combine("out", "engine")) };
 var checkOnlyOpt = new Option<bool>("--check-only") { Description = "Only validate the disc." };
 var setupMovies = new Option<bool>("--movies") { Description = "Include resumable engine movie export (requires ffmpeg)." };
-var setup = new Command("setup", "One-step setup: validate the disc, extract it and export everything the engine loads.") { isoArg, gameOpt, engineOpt, checkOnlyOpt, setupMovies };
+// The browser build (PC-09) keeps only the shared files and makes the rest from the disc image as the engine opens them.
+var onDemandOpt = new Option<bool>("--on-demand") { Description = "Export only the shared files; list the cities, cars, traffic and race props with the command that makes each (on-demand.txt), and the sound streams' places on the disc." };
+var setup = new Command("setup", "One-step setup: validate the disc, extract it and export everything the engine loads.") { isoArg, gameOpt, engineOpt, checkOnlyOpt, setupMovies, onDemandOpt };
 RootCommand? rootRef = null;
 setup.SetAction(r =>
 {
@@ -1080,7 +1093,20 @@ setup.SetAction(r =>
     string assetsDat = Path.Combine(game.FullName, "ASSETS.DAT");
     var sw = System.Diagnostics.Stopwatch.StartNew();
     int Run(params string[] a) { Console.WriteLine($"> mc3de {string.Join(' ', a)}"); return rootRef!.Parse(a).Invoke(); }
-    int rc = Run("world", assetsDat, outDir.FullName);
+    // on-demand.txt: per line a file and the arguments that make it, tab-separated.
+    var later = r.GetValue(onDemandOpt) ? new List<string>() : null;
+    void Later(string output, params string[] a) => later!.Add($"{Path.GetRelativePath(outDir.FullName, output).Replace('\\', '/')}\t{string.Join('\t', a)}");
+    int rc = 0;
+    if (later is null) rc = Run("world", assetsDat, outDir.FullName);
+    else
+    {
+        rc = Run("world", assetsDat, outDir.FullName, "--only", "collision");
+        using var assets = GameArchive.Open(assetsDat);
+        foreach (var e in assets.Entries.Select(e => e.Name.ToLowerInvariant()).Distinct())
+            if (e.StartsWith("resources/city/") && Path.GetFileNameWithoutExtension(e) is var name && e.EndsWith(".pck") && name.Split('_') is [_, "dawn" or "dusk" or "midnight", "clear" or "cloudy" or "rainy"])
+                foreach (var file in new[] { ".glb", "_props_physics.json", "_garage_props.glb", "_garage_props_physics.json" })
+                    Later(Path.Combine(outDir.FullName, name + file), "world", assetsDat, outDir.FullName, "--only", name);
+    }
     // Model exports are skipped when already written by this tool build from this disc (P-08, ExportStamps).
     var stamps = new ExportStamps(Path.Combine(outDir.FullName, ".export-stamps.json"), assetsDat, Path.Combine(game.FullName, "TEXTURE.DAT"), false);
     int Gltf(string model, string output)
@@ -1089,6 +1115,13 @@ setup.SetAction(r =>
         int code = Run("gltf", assetsDat, model, output);
         if (code == 0) stamps.Done(output);
         return code;
+    }
+    // A model of one car or place: made now, or listed for later.
+    int OneGltf(string model, string output)
+    {
+        if (later is null) return Gltf(model, output);
+        Later(output, "gltf", assetsDat, model, output);
+        return 0;
     }
     // Whole commands writing a folder: skipped when they finished with the current stamp and the folder exists.
     int Step(string key, string folder, params string[] a)
@@ -1100,17 +1133,25 @@ setup.SetAction(r =>
     }
     if (r.GetValue(setupMovies))
         rc |= Run("movies", Path.Combine(game.FullName, "VIDEO"), Path.Combine(outDir.FullName, "movies"), "--engine", "--resume");
-    rc |= Step("audio", Path.Combine(outDir.FullName, "audio"), "audio", assetsDat, Path.Combine(outDir.FullName, "audio"));
+    rc |= later is null ? Step("audio", Path.Combine(outDir.FullName, "audio"), "audio", assetsDat, Path.Combine(outDir.FullName, "audio"))
+        : Run("audio", assetsDat, Path.Combine(outDir.FullName, "audio"), "--stream-list");
     rc |= Step("strings", Path.Combine(outDir.FullName, "strings"), "strings", assetsDat, Path.Combine(outDir.FullName, "strings"));
     rc |= Step("hud", Path.Combine(outDir.FullName, "hud"), "hud", assetsDat, Path.Combine(outDir.FullName, "hud"));
     rc |= Step("screens", Path.Combine(outDir.FullName, "screens"), "screens", assetsDat, Path.Combine(outDir.FullName, "screens"));
-    // City variant tunes (.parfileio fog/sky, effects/*.mccolorfilter) where the engine looks by default: out/assets/tune.
-    rc |= Step("extract tune/", Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "extract", assetsDat, Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "--filter", "tune/");
-    // Trains (F-43): each city's road graph (<city>_city.aib, the tracks), the train vehicles' bounds (car lengths)
-    // and their models.
-    rc |= Step("extract _city.aib", Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "extract", assetsDat, Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "--filter", "_city.aib");
-    // Road reflectors (F-44): the reflector rails and the stud model.
-    rc |= Step("extract _reflector.ait", Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "extract", assetsDat, Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "--filter", "_reflector.ait");
+    // The disc's own files, which the engine reads as they are from out/assets: tunes, shader templates, flash packs,
+    // city packs, animations, cutscenes, bounds, road graphs. All of them: a list of folders goes out of date unseen.
+    if (later is null) rc |= Step("extract", Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "extract", assetsDat, Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"));
+    else
+    {
+        // assets.txt: name, offset in ASSETS.DAT, size, stored size (raw DEFLATE when it is another).
+        using var assets = GameArchive.Open(assetsDat);
+        File.WriteAllLines(Path.Combine(outDir.FullName, "assets.txt"), assets.Entries.Where(e => !e.Name.EndsWith('/'))
+            .DistinctBy(e => e.Name, StringComparer.OrdinalIgnoreCase).Select(e => $"{e.Name}\t{e.Offset}\t{e.Size}\t{(e.IsCompressed ? e.StoredSize : e.Size)}"));
+    }
+    // The effects' and icons' loose textures, as out/png.
+    string pngDir = Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "png");
+    rc |= Step("textures", pngDir, "textures", assetsDat, pngDir);
+    // Road reflectors (F-44): the stud model.
     rc |= Gltf("fx/fx_reflector/fx_reflector.type", Path.Combine(outDir.FullName, "fx_reflector.glb"));
     // Race markers (X-12): the models FUN_003C9758 loads for the checkpoints, the CTF flag and the opponent icon.
     foreach (var fx in new[] { "checkpoint_arrow", "ctf_flag", "fx_opponent_icon", "checkpoint_flare", "checkpoint_flaretop", "checkpoint_flare_short" })
@@ -1126,7 +1167,7 @@ setup.SetAction(r =>
     Directory.CreateDirectory(Path.Combine(outDir.FullName, "props"));
     int propFailures = 0;
     foreach (var pack in propPacks)
-        if (Gltf($"{pack}:prop", Path.Combine(outDir.FullName, "props", Path.GetFileNameWithoutExtension(pack).ToLowerInvariant() + ".glb")) != 0) propFailures++;
+        if (OneGltf($"{pack}:prop", Path.Combine(outDir.FullName, "props", Path.GetFileNameWithoutExtension(pack).ToLowerInvariant() + ".glb")) != 0) propFailures++;
     // Their physics archetypes (props/<pack>_physics.json, no bodies): the engine makes a body per banger.
     using (var assets = GameArchive.Open(assetsDat))
         Console.WriteLine(WriteRacePropPhysics(assets, Path.Combine(outDir.FullName, "props")));
@@ -1143,7 +1184,6 @@ setup.SetAction(r =>
     // the records' shared archetype.
     foreach (var m in new[] { "agro_chunk0", "agro_chunk1", "agro_chunk2" })
         rc |= Gltf($"fx/{m}/{m}.type", Path.Combine(outDir.FullName, m + ".glb"));
-    rc |= Step("extract fx/agro_chunk0/bound/", Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "extract", assetsDat, Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "--filter", "fx/agro_chunk0/bound/");
     // Roar's shockwave ring (damage.md "Explosion draws", FUN_001C04C8: `$/fx/fx_shockwave_roar_2`).
     rc |= Gltf("fx/fx_shockwave_roar_2/fx_shockwave_roar_2.type", Path.Combine(outDir.FullName, "fx_shockwave_roar_2.glb"));
     // The powerup pickups' model (abilities.md "Draw", FUN_00553618: `hud_powerup`).
@@ -1160,8 +1200,7 @@ setup.SetAction(r =>
             .Distinct(StringComparer.OrdinalIgnoreCase).Order().ToList();
     foreach (var t in trainTypes)
     {
-        rc |= Step($"extract vehicle/{t}/bound/", Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "extract", assetsDat, Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "--filter", $"vehicle/{t}/bound/");
-        rc |= Gltf($"vehicle/{t}/{t}.type", Path.Combine(outDir.FullName, t + ".glb"));
+        rc |= OneGltf($"vehicle/{t}/{t}.type", Path.Combine(outDir.FullName, t + ".glb"));
     }
     // Traffic and special vehicles (F-20): every other `vehicle/va_<x>/va_<x>.type` model with its bound; their tunes
     // (tune/traffic/*.vehicle, .mcambientwindow, .density) come with the tune/ extract above.
@@ -1172,10 +1211,7 @@ setup.SetAction(r =>
             .Select(n => n.Split('/')[1]).Distinct().Except(trainTypes, StringComparer.OrdinalIgnoreCase).Order().ToList();
     foreach (var t in trafficTypes)
     {
-        rc |= Step($"extract vehicle/{t}/bound/", Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "extract", assetsDat, Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "--filter", $"vehicle/{t}/bound/");
-        // The skeleton gives the traffic pool's `whl_l0` axle offset (traffic.md "Pool sizes").
-        rc |= Step($"extract vehicle/{t}/{t}.skel", Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "extract", assetsDat, Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "--filter", $"vehicle/{t}/{t}.skel");
-        rc |= Gltf($"vehicle/{t}/{t}.type", Path.Combine(outDir.FullName, t + ".glb"));
+        rc |= OneGltf($"vehicle/{t}/{t}.type", Path.Combine(outDir.FullName, t + ".glb"));
     }
     List<string> cars;
     using (var assets = GameArchive.Open(assetsDat))
@@ -1185,7 +1221,7 @@ setup.SetAction(r =>
     {
         string vp = cars[i];
         Console.WriteLine($"[car {i + 1}/{cars.Count}]");
-        rc |= Gltf(vp + ":car", Path.Combine(outDir.FullName, Path.GetFileNameWithoutExtension(vp) + ".glb"));
+        rc |= OneGltf(vp + ":car", Path.Combine(outDir.FullName, Path.GetFileNameWithoutExtension(vp) + ".glb"));
     }
     rc |= Step("tires", Path.Combine(outDir.FullName, "tires"), "tires", assetsDat, Path.Combine(outDir.FullName, "tires"));
     rc |= Step("rims", Path.Combine(outDir.FullName, "rims"), "rims", assetsDat, Path.Combine(outDir.FullName, "rims"));
@@ -1195,9 +1231,25 @@ setup.SetAction(r =>
     // The riders' novelty heads (G-12 `getheadj..m`): shared_tex.ppf slots 17..20 as heads/head_N.glb.
     rc |= Step("heads", Path.Combine(outDir.FullName, "heads"), "heads", assetsDat, Path.Combine(outDir.FullName, "heads"));
     rc |= Step("peds", Path.Combine(outDir.FullName, "peds"), "peds", assetsDat, Path.Combine(outDir.FullName, "peds"));
+    if (later is not null) File.WriteAllLines(Path.Combine(outDir.FullName, "on-demand.txt"), later);
     Console.WriteLine($"Exports took {sw.Elapsed.TotalSeconds:N0} s.");
     Console.WriteLine(rc == 0 ? $"Setup complete: run the engine with {Path.Combine(outDir.FullName, "atlanta_midnight_clear.glb")}" : "Setup finished with errors (see above).");
     return rc;
+});
+
+// mc3de disc <iso>   validate the disc and list its files as `path<TAB>offset<TAB>size` (PC-09: the browser build reads them in place)
+var disc = new Command("disc", "Validate the disc image and list its files with their offsets.") { isoArg };
+disc.SetAction(r =>
+{
+    using var iso = Ps2Iso.Open(r.GetValue(isoArg)!.FullName);
+    var cnf = iso.Find("SYSTEM.CNF") is { } c ? System.Text.Encoding.ASCII.GetString(iso.Read(c)) : null;
+    if (MC3DE.Formats.Archives.DiscCheck.Problem(cnf, name => iso.Find(name) is { } e ? iso.Read(e) : null) is { } problem)
+    {
+        Console.Error.WriteLine(problem);
+        return 1;
+    }
+    foreach (var e in iso.Entries) Console.WriteLine($"{e.Path}\t{e.Lba * Ps2Iso.Sector}\t{e.Size}");
+    return 0;
 });
 
 // mc3de play [--iso iso] [--game game] [--out out/engine] [-- engine args]   the launcher (D-02): runs the one-step setup
@@ -1239,7 +1291,7 @@ play.SetAction(r =>
     return p.ExitCode;
 });
 
-var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car, ppf, flash, slots, streams, banks, citytex, gltf, rims, exhausts, tires, riders, heads, peds, collision, propPhysics, racePropPhysics, propWindows, world, audio, strings, setup, inventory, hud, screens, movies, play };
+var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car, ppf, flash, slots, streams, banks, citytex, gltf, rims, exhausts, tires, riders, heads, peds, collision, propPhysics, racePropPhysics, propWindows, world, audio, strings, setup, inventory, hud, screens, movies, disc, play };
 rootRef = root;
 return root.Parse(args).Invoke();
 

@@ -3,6 +3,8 @@
 //! classes) before the checkpoint markers (FUN_003DB608); capture the flag's (FUN_003E4580) and tag's (FUN_003CE540)
 //! `ctf_flag` (type 3) over the carrier / the it car.
 
+#[cfg(test)]
+use mc3_assets::fs::OnDisk as _;
 use mc3_assets::{FlagDepth, Layer, Material, Pass, Scene, TextureData, tune::Tune};
 use glam::{Mat4, Quat, Vec3, Vec4};
 
@@ -161,7 +163,7 @@ pub fn flag_scene(mut scene: Scene, textures: Option<&std::path::Path>) -> anyho
             Some("noise") => one.base,
             Some(name) => {
                 let path = textures.map(|t| t.join(format!("fx_ctf_flag_{name}.png")));
-                let Some(Ok(img)) = path.as_ref().map(image::open) else {
+                let Some(Ok(img)) = path.as_ref().map(crate::data::open_image) else {
                     log::warn!("flag icon: no {name} pass");
                     continue;
                 };
@@ -239,7 +241,7 @@ mod tests {
         let bare = flag_scene(scene.clone(), None).unwrap();
         assert_eq!(bare.instances.iter().map(|i| i.pass).collect::<Vec<_>>()[..], [Pass::Flag(FlagDepth::Icon, 0), Pass::Flag(FlagDepth::Icon, 3)]);
         let textures = root.join("png/texture");
-        if !textures.join("fx_ctf_flag_stripe.png").exists() {
+        if !textures.join("fx_ctf_flag_stripe.png").on_disk() {
             return;
         }
         let s = flag_scene(scene, Some(&textures)).unwrap();

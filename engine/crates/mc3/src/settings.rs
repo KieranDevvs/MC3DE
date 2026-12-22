@@ -327,7 +327,10 @@ impl Settings {
                 return Some(PathBuf::from(p));
             }
         }
-        let dir = if cfg!(windows) {
+        let dir = if cfg!(target_arch = "wasm32") {
+            // The page's own files (PC-09).
+            PathBuf::from("user")
+        } else if cfg!(windows) {
             PathBuf::from(std::env::var_os("APPDATA")?).join("MC3DE")
         } else if let Some(x) = std::env::var_os("XDG_CONFIG_HOME") {
             PathBuf::from(x).join("mc3de")
@@ -355,9 +358,9 @@ impl Settings {
             Err(_) => {
                 let s = Settings::default();
                 if let Some(dir) = path.parent() {
-                    let _ = std::fs::create_dir_all(dir);
+                    let _ = mc3_assets::fs::create_dir_all(dir);
                 }
-                match serde_json::to_string_pretty(&s).map(|t| std::fs::write(&path, t)) {
+                match serde_json::to_string_pretty(&s).map(|t| mc3_assets::fs::write(&path, t)) {
                     Ok(Ok(())) => log::info!("settings: wrote defaults to {}", path.display()),
                     _ => log::warn!("settings: could not write {}", path.display()),
                 }
@@ -408,9 +411,9 @@ impl Settings {
     pub fn save(&self) {
         let Some(path) = Self::path() else { return };
         if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
+            let _ = mc3_assets::fs::create_dir_all(dir);
         }
-        match serde_json::to_string_pretty(self).map(|t| std::fs::write(&path, t)) {
+        match serde_json::to_string_pretty(self).map(|t| mc3_assets::fs::write(&path, t)) {
             Ok(Ok(())) => log::info!("settings: saved {}", path.display()),
             _ => log::warn!("settings: could not write {}", path.display()),
         }

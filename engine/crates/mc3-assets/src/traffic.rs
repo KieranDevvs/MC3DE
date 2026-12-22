@@ -703,10 +703,10 @@ mod tests {
     fn a_tune_gives_the_voices_its_packed_pool_holds() {
         let near = |a: f32, b: f32| (a - b).abs() < 1e-3;
         for city in ["atlanta", "detroit", "sd", "tokyo"] {
-            let Ok(pck) = std::fs::read(traffic_dir().join(format!("../../resources/city/{city}_traffic.pck"))) else { return };
+            let Ok(pck) = crate::fs::read(traffic_dir().join(format!("../../resources/city/{city}_traffic.pck"))) else { return };
             for p in packed_pools(&pck).unwrap() {
                 // Tokyo's bus has no file.
-                let Ok(t) = std::fs::read(traffic_dir().join(format!("{}.vehicle", p.name))) else { continue };
+                let Ok(t) = crate::fs::read(traffic_dir().join(format!("{}.vehicle", p.name))) else { continue };
                 let (ours, theirs) = (VehicleTune::parse(&String::from_utf8_lossy(&t)).unwrap().pool_sounds(), &p.sounds);
                 for (a, b) in [(&ours.drive, &theirs.drive), (&ours.whoosh, &theirs.whoosh), (&ours.music, &theirs.music), (&ours.squeal, &theirs.squeal)] {
                     assert_eq!((&a.name, a.flag, a.inner_radius, a.outer_radius), (&b.name, b.flag, b.inner_radius, b.outer_radius), "{city} {}", p.name);
@@ -747,7 +747,7 @@ mcAmbientWindow {
         assert_eq!(w.windows[0].height, 1.0);
         assert!(w.chunks.is_empty() && !w.force_chunk_color);
         assert_eq!(w.chunk_color, [1.0; 4]);
-        let Ok(entries) = std::fs::read_dir(traffic_dir()) else { return };
+        let Ok(entries) = crate::fs::read_dir(traffic_dir()) else { return };
         let mut n = 0;
         for e in entries.flatten() {
             let p = e.path();
@@ -821,7 +821,7 @@ mcAmbientWindow {
     #[test]
     fn all_traffic_files_parse() {
         let dir = traffic_dir();
-        let Ok(entries) = std::fs::read_dir(&dir) else { return };
+        let Ok(entries) = crate::fs::read_dir(&dir) else { return };
         let mut names = std::collections::HashSet::new();
         for e in entries.flatten() {
             let p = e.path();

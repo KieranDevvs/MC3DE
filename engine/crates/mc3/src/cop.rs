@@ -4,6 +4,8 @@
 //! per frame by `CopAi::step`.
 #![allow(dead_code)]
 
+#[cfg(test)]
+use mc3_assets::fs::OnDisk as _;
 use crate::ai_route::{AiRoute, RouteWalk, linking_roads};
 use glam::{Mat3, Vec3};
 use mc3_assets::race::{CopKeys, Route, RouteNode};
@@ -1646,7 +1648,7 @@ mod tests {
     #[test]
     fn a_race_to_the_start_plans_as_the_game() {
         let path = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../out/assets/city/sd/sd_city.aib"));
-        if !path.exists() {
+        if !path.on_disk() {
             return;
         }
         let g = RoadGraph::load(path).unwrap();

@@ -78,8 +78,12 @@ pub struct Input {
     /// Pad 0's buttons and stick directions last read: a new one makes the prompts the pad's.
     last_pad: u32,
     menu_repeat: MenuRepeat,
-    menu_clock: std::time::Instant,
+    menu_clock: mc3_assets::time::Instant,
+    #[cfg(not(target_arch = "wasm32"))]
     gilrs: Option<gilrs::Gilrs>,
+    /// The page's gamepads (PC-09, `web.rs`).
+    #[cfg(target_arch = "wasm32")]
+    pub page_pads: [Option<PadState>; 4],
     keyboard_steer: f32,
     map: KeyboardMap,
     /// The PS2 pad map the gamepad goes through (None: the map file was not found).
@@ -108,6 +112,7 @@ pub struct Input {
     music_held: (bool, bool),
     /// The first force-feedback gamepad's two motor effects (small / weak, large / strong), played continuously
     /// and scaled by gain; the motor bytes last applied.
+    #[cfg(not(target_arch = "wasm32"))]
     ff: Option<(gilrs::GamepadId, gilrs::ff::Effect, gilrs::ff::Effect)>,
     motors: [u8; 2],
     /// Each local controller selects its own live map. Keep profile edits even during a switch.
@@ -199,6 +204,9 @@ impl Input {
     }
 
     pub fn new(map: Option<KeyboardMap>, pad_map: Option<PadMap>, mouse_map: Option<PadMap>, physical_pads: bool, manual: bool, sensitivity: f32) -> Self {
+        #[cfg(target_arch = "wasm32")]
+        let _ = physical_pads;
+        #[cfg(not(target_arch = "wasm32"))]
         let gilrs = physical_pads.then(gilrs::Gilrs::new).and_then(|result| match result {
             Ok(g) => {
                 for (_, pad) in g.gamepads() {
@@ -214,11 +222,20 @@ impl Input {
         let map = map.unwrap_or_else(|| KeyboardMap::default().with_port_keys());
         crate::prompts::set_map(&map);
         crate::prompts::set_keyboard(true);
-        Input { last_pad: 0, menu_repeat: MenuRepeat::default(), menu_clock: std::time::Instant::now(), gilrs, keyboard_steer: 0.0, map, pad_map, pad2_map: None, mouse_map, mouse: MouseState { x: 0.5, y: 0.5, buttons: 0 }, manual, sensitivity, shift_held: (false, false), cam_held: false, skip_held: 0, pan_held: false, pad_cam_held: [false; 4], pad_pan_held: [false; 4], pad_edges_held: [[false; 4]; 4], zone_held: false, music_held: (false, false), ff: None, motors: [0, 0], hydraulics_on: [false; 4], hydraulics_map: PadMap::from_bindings(&crate::controlmap::hydraulics_bindings()), script_pad: None, agent_sticks: None, agent_drive: None }
+        Input { last_pad: 0, menu_repeat: MenuRepeat::default(), menu_clock: mc3_assets::time::Instant::now(),
+            #[cfg(not(target_arch = "wasm32"))]
+            gilrs,
+            #[cfg(target_arch = "wasm32")]
+            page_pads: [None; 4],
+            keyboard_steer: 0.0, map, pad_map, pad2_map: None, mouse_map, mouse: MouseState { x: 0.5, y: 0.5, buttons: 0 }, manual, sensitivity, shift_held: (false, false), cam_held: false, skip_held: 0, pan_held: false, pad_cam_held: [false; 4], pad_pan_held: [false; 4], pad_edges_held: [[false; 4]; 4], zone_held: false, music_held: (false, false),
+            #[cfg(not(target_arch = "wasm32"))]
+            ff: None,
+            motors: [0, 0], hydraulics_on: [false; 4], hydraulics_map: PadMap::from_bindings(&crate::controlmap::hydraulics_bindings()), script_pad: None, agent_sticks: None, agent_drive: None }
     }
 
     /// Drives the first gamepad's motors with the game's act-direct bytes (rumble.rs): motor 0 (the small motor,
     /// 0 / 1) on the weak motor, motor 1 (the large one, 0..255) on the strong motor.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn set_motors(&mut self, motors: [u8; 2]) {
         if motors == self.motors {
             return;
@@ -250,6 +267,17 @@ impl Input {
             let _ = strong.set_gain(motors[1] as f32 / 255.0);
         }
         self.motors = motors;
+    }
+
+    /// The browser build: kept for the page, which drives the motors.
+    #[cfg(target_arch = "wasm32")]
+    pub fn set_motors(&mut self, motors: [u8; 2]) {
+        self.motors = motors;
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub fn motors(&self) -> [u8; 2] {
+        self.motors
     }
 
     /// The first gamepad's buttons as the game's pad word (DAT_006BB57C): ~(data[2] << 8 | data[3]) of the libpad
@@ -284,6 +312,9 @@ impl Input {
 
     /// The connected gamepads (gilrs order: player n + 1 on pad n).
     pub fn pad_count(&self) -> usize {
+        #[cfg(target_arch = "wasm32")]
+        return self.page_pads.iter().flatten().count();
+        #[cfg(not(target_arch = "wasm32"))]
         self.gilrs.as_ref().map_or(0, |g| g.gamepads().count())
     }
 
@@ -320,6 +351,12 @@ impl Input {
         out
     }
 
+    #[cfg(target_arch = "wasm32")]
+    fn real_pad_state(&mut self, n: usize) -> Option<PadState> {
+        self.page_pads.iter().flatten().nth(n).copied()
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     fn real_pad_state(&mut self, n: usize) -> Option<PadState> {
         let g = self.gilrs.as_mut()?;
         while g.next_event().is_some() {}

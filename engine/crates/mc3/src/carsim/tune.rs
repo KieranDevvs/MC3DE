@@ -475,7 +475,7 @@ mod tests {
     #[test]
     fn every_exported_car_tune_parses() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/engine/audio/vehicles");
-        let Ok(entries) = std::fs::read_dir(&dir) else { return };
+        let Ok(entries) = mc3_assets::fs::read_dir(&dir) else { return };
         let mut n = 0;
         for e in entries.flatten() {
             let p = e.path();

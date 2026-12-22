@@ -1,6 +1,7 @@
 //! Ambient traffic (AI-02; docs/formats/traffic.md): pools per density row, the area-weighted spawner, the signal
 //! cycle that holds the stop vertices, and the per-car driving (cruise, braking, edge advance).
 
+use mc3_assets::fs::OnDisk as _;
 use crate::engine_sound::Lcg;
 use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
 use mc3_assets::roadgraph::RoadGraph;
@@ -816,7 +817,7 @@ impl TrafficModel {
         // The bound file is named by the model's `.type` (`bound.bnd`, `root_bound_bound.bnd`, …): the folder's
         // first `.bnd`.
         let dir = assets.join("vehicle").join(name).join("bound");
-        let bnd = std::fs::read_dir(&dir)
+        let bnd = mc3_assets::fs::read_dir(&dir)
             .with_context(|| format!("reading {}", dir.display()))?
             .flatten()
             .map(|e| e.path())
@@ -904,7 +905,7 @@ impl CityTraffic {
     /// the shared one is stepped by the tests running on other threads.
     pub fn load_with(assets: &Path, data: &Path, city: &str, time: &str, mut rand: Lcg) -> anyhow::Result<Option<CityTraffic>> {
         let density_path = assets.join("tune").join("traffic").join(city).join(format!("{city}_{time}.density"));
-        if !density_path.exists() {
+        if !density_path.on_disk() {
             return Ok(None);
         }
         let density = Density::parse(&String::from_utf8_lossy(&mc3_assets::overlay::read(&density_path)?))?;

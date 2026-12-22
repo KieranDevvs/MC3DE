@@ -3,6 +3,8 @@
 //! FUN_005A0410. Each movie has two: `<name>` (font `minidub`, a centred box) and `<name>_h` (`bigstencil`, left,
 //! orange); with the subtitles option off the names take `_tut` (FUN_00364758).
 
+#[cfg(test)]
+use mc3_assets::fs::OnDisk as _;
 use std::path::Path;
 
 /// The PS2 frame the boxes are placed in (DAT_0070E510 × DAT_0070E514; the PSS movies are the same size).
@@ -269,7 +271,7 @@ mod tests {
     #[test]
     fn pal_story_and_forced_tutorial_tracks_have_five_language_columns() {
         let tune = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/tune");
-        if !tune.join("subtitle").is_dir() { return; }
+        if !tune.join("subtitle").dir_on_disk() { return; }
         for (movie, enabled) in [("Story/Sgameint", true), ("Tutorial/T180", false)] {
             let mut track = Subtitles::load(&tune, &names(movie, enabled)[0], Kind::Main).unwrap();
             track.update(track.lines[0].start + 0.01);

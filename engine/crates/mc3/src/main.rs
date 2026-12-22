@@ -25,6 +25,10 @@
 //! Drive controls: see `input.rs`; C toggles chase/fly camera; Esc quits. PAUSE (P, pad start) opens the pause menu
 //! (arrows / Enter, pad d-pad / cross); `--pause` draws it into a --shot.
 
+// The browser build leaves out the command line's tools.
+#![cfg_attr(target_arch = "wasm32", allow(dead_code, unused_imports))]
+
+use mc3_assets::fs::OnDisk as _;
 mod ability;
 mod dlss;
 mod control;
@@ -163,6 +167,8 @@ mod traffic_sound;
 mod triggers;
 mod trains;
 mod vehicle;
+#[cfg(target_arch = "wasm32")]
+mod web;
 mod wheel_sound;
 mod worldlabel;
 
@@ -173,7 +179,7 @@ use mc3_assets::{Scene, tune::Tune};
 use mc3_render::{ModelId, Renderer, Site};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use std::time::Instant;
+use mc3_assets::time::Instant;
 
 /// The process start, the origin of the system clock (`hud::HudInput::system_clock`).
 static BOOT: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
@@ -594,7 +600,7 @@ fn arcade_race_setup(game: &Game, tune: &std::path::Path, vp: &str, performance:
     let progress = tune.join("progress");
     let load = |n: &str| Tune::load(progress.join(n)).ok();
     let mut m = mediator::Mediator::new(load("tune.racesetup").as_ref(), load("vehilcesetup.progress").as_ref());
-    let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos() as i32).unwrap_or(1);
+    let seed = mc3_assets::time::SystemTime::now().duration_since(mc3_assets::time::UNIX_EPOCH).map(|d| d.subsec_nanos() as i32).unwrap_or(1);
     let mut kb = kb::Kb::new(t, 0, 34, seed);
     kb.p = p.clone();
     let mut sel_seed = kb.seed;
@@ -826,7 +832,7 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
                 let v = value()?;
                 let (file, n) = v.rsplit_once(':').context("--user-race FILE:N")?;
                 let n: usize = n.parse()?;
-                let races = userraces::UserRaces::from_file(&std::fs::read(file).with_context(|| file.to_string())?)?;
+                let races = userraces::UserRaces::from_file(&mc3_assets::fs::read(file).with_context(|| file.to_string())?)?;
                 out.user_race = Some(races.0.get(n).cloned().with_context(|| format!("no user race {n}"))?);
             }
             "--last-man-out" => out.last_man_out = true,
@@ -1008,7 +1014,7 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
     settings::set_graphics(&out.settings);
     // `--profile`'s options, as the save game select loads them.
     let path = out.profile.as_deref().and_then(|n| Some(save::Save::file(&save::Save::dir()?, n)));
-    if let Some(o) = path.filter(|p| p.is_file()).and_then(|p| save::Save::load(&p).ok()?.options) {
+    if let Some(o) = path.filter(|p| p.file_on_disk()).and_then(|p| save::Save::load(&p).ok()?.options) {
         o.apply(&mut out.settings);
     }
     out.force_options();
@@ -1017,7 +1023,7 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
     out.car = out.car.map(|c| data::resolve_glb(root.as_deref(), &c));
     out.collision = out.collision.map(|c| data::resolve_glb(root.as_deref(), &c));
     if out.car.is_some() && out.collision.is_none() {
-        out.collision = data::collision_for(&out.scene).filter(|c| std::path::Path::new(c).is_file());
+        out.collision = data::collision_for(&out.scene).filter(|c| std::path::Path::new(c).file_on_disk());
         if out.collision.is_none() {
             bail!("--car needs --collision (no <city>_collision.glb beside the scene)");
         }
@@ -1870,7 +1876,7 @@ fn empty_roam((before, countdown, hidden): (f32, f32, bool)) -> mc3_assets::race
 
 fn load_race(tune: &std::path::Path, name: &str) -> Result<(mc3_assets::race::Race, std::path::PathBuf)> {
     let direct = std::path::Path::new(name);
-    let path = if direct.is_file() {
+    let path = if direct.file_on_disk() {
         direct.to_path_buf()
     } else {
         // A `.loc` name (`follow\easy\…`) is found by its file name.
@@ -1879,9 +1885,9 @@ fn load_race(tune: &std::path::Path, name: &str) -> Result<(mc3_assets::race::Ra
         let mut stack = vec![tune.join("race")];
         let mut found = None;
         while let (None, Some(d)) = (&found, stack.pop()) {
-            for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            for e in mc3_assets::fs::read_dir(&d).into_iter().flatten().flatten() {
                 let p = e.path();
-                if p.is_dir() {
+                if p.dir_on_disk() {
                     stack.push(p);
                 } else if p.file_name().is_some_and(|f| f.to_string_lossy().eq_ignore_ascii_case(&file)) {
                     found = Some(p);
@@ -1903,7 +1909,7 @@ fn variant_scene(scene: &str, city: &str, time: &str, weather: &str) -> String {
         Some(ext) => p.with_file_name(format!("{stem}.{}", ext.to_string_lossy())).to_string_lossy().into_owned(),
         None => stem,
     };
-    if p.extension().is_none() || std::path::Path::new(&candidate).is_file() {
+    if p.extension().is_none() || std::path::Path::new(&candidate).file_on_disk() {
         candidate
     } else {
         scene.to_string()
@@ -2332,7 +2338,7 @@ fn build_exhaust(scene: &Scene, cfg: Option<&Tune>, tune_dir: &std::path::Path, 
 /// The car effects' sheet `fx_carparticles_4x4` (FUN_002ED250).
 fn exhaust_texture(assets: &std::path::Path) -> Result<(u32, u32, Vec<u8>)> {
     let png = assets.parent().context("no out folder")?.join("png").join("texture").join("fx_carparticles_4x4.png");
-    let img = image::open(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
+    let img = crate::data::open_image(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
     Ok((img.width(), img.height(), img.into_raw()))
 }
 
@@ -4334,21 +4340,21 @@ impl Game {
         let png = game.scene_dir.parent().map(|p| p.join("png").join("texture")).unwrap_or_default();
         game.glow_textures = ["fx_hlight_glow", "fx_starpattern", "fx_glowstar", "fx_glowcone"]
             .iter()
-            .filter_map(|n| image::open(mc3_assets::overlay::resolve(png.join(format!("{n}.png")))).map_err(|e| log::warn!("glow texture {n}: {e}")).ok())
+            .filter_map(|n| crate::data::open_image(mc3_assets::overlay::resolve(png.join(format!("{n}.png")))).map_err(|e| log::warn!("glow texture {n}: {e}")).ok())
             .map(|i| {
                 let i = i.to_rgba8();
                 (i.width(), i.height(), i.into_raw())
             })
             .collect();
         let backdrop = if game.garage { "fx_static_envmap_garage" } else { "fx_static_envmap_night" };
-        game.env_backdrop = image::open(mc3_assets::overlay::resolve(png.join(format!("{backdrop}.png"))))
+        game.env_backdrop = crate::data::open_image(mc3_assets::overlay::resolve(png.join(format!("{backdrop}.png"))))
             .map_err(|e| log::warn!("envmap backdrop {backdrop}: {e}"))
             .ok()
             .map(|i| {
                 let i = i.to_rgba8();
                 (i.width(), i.height(), i.into_raw())
             });
-        game.env_glow_texture = image::open(mc3_assets::overlay::resolve(png.join("fx_envmap_glow.png")))
+        game.env_glow_texture = crate::data::open_image(mc3_assets::overlay::resolve(png.join("fx_envmap_glow.png")))
             .map_err(|e| log::warn!("envmap glow: {e}"))
             .ok()
             .map(|i| {
@@ -4405,7 +4411,7 @@ impl Game {
             // 255 255`, `ps2blend Cs 0 As Cd` (additive by the texel alpha), `slides waveform 1.0 sine 1.0 time 0.0 0.5`:
             // the parser FUN_002AEB80 knows `sin`, not `sine`, and takes other names as sawtooth, so u += frac(t + 0.5). The exported model carries only %0 (`fx_cparrow_envmap`), so its texture is swapped.
             let stripe = tune_root.parent().and_then(|a| a.parent()).map(|o| o.join("png").join("texture").join("fx_cparrow_stripe.png"));
-            match (Scene::load(game.scene_dir.join("checkpoint_arrow.glb")), stripe.map(image::open)) {
+            match (Scene::load(game.scene_dir.join("checkpoint_arrow.glb")), stripe.map(crate::data::open_image)) {
                 (Ok(mut scene), Some(Ok(img))) => {
                     let img = img.to_rgba8();
                     scene.textures = vec![mc3_assets::TextureData { width: img.width(), height: img.height(), rgba: img.into_raw(), mips: Vec::new(), ..Default::default() }];
@@ -4613,7 +4619,7 @@ impl Game {
         if let Some(name) = &args.cutscene {
             let tune_dir = std::path::Path::new(args.tune.as_deref().unwrap_or("../out/assets/tune"));
             let dir = tune_dir.parent().unwrap_or(tune_dir).join("cutscene").join(name);
-            let curve = !dir.join("cast.ian").exists();
+            let curve = !dir.join("cast.ian").on_disk();
             match cutscene::Cutscene::load(&dir, curve) {
                 Ok(mut cs) => {
                     if let Some((p, d)) = args.cutscene_at {
@@ -4793,7 +4799,7 @@ impl Game {
                 let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
                 let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
                 let p = root.join("tune").join("camera").join(format!("{}_chase1.camtrackcs", sound::vp_name(car_path)));
-                p.exists().then_some(p)
+                p.on_disk().then_some(p)
             });
             let tune = match chase_path {
                 Some(p) => ChaseTune::from_tune(&Tune::load(&p)?),
@@ -4902,7 +4908,7 @@ impl Game {
                 if n.is_none() && !args.garage { return Ok(None); }
                 let png = assets.parent().context("no out folder")?.join("png");
                 let read = |p: std::path::PathBuf| -> Result<(u32, u32, Vec<u8>)> {
-                    let img = image::open(mc3_assets::overlay::resolve(&p)).with_context(|| format!("reading {}", p.display()))?.to_rgba8();
+                    let img = crate::data::open_image(mc3_assets::overlay::resolve(&p)).with_context(|| format!("reading {}", p.display()))?.to_rgba8();
                     Ok((img.width(), img.height(), img.into_raw()))
                 };
                 let glow = read(png.join("texture").join("fx_car_neon_glow.png"))?;
@@ -4962,7 +4968,7 @@ impl Game {
             }
             // The slipstream trail's texture (FUN_002ED250: `fx_ssttrail_smoke`, the exhaust object's +0x10).
             let trail_png = assets.parent().map(|p| p.join("png").join("texture").join("fx_ssttrail_smoke.png"));
-            match trail_png.as_ref().map(image::open) {
+            match trail_png.as_ref().map(crate::data::open_image) {
                 Some(Ok(img)) => {
                     let img = img.to_rgba8();
                     game.trail_texture = Some((img.width(), img.height(), img.into_raw()));
@@ -4972,7 +4978,7 @@ impl Game {
                 None => {}
             }
             // The cars' drop shadow's texture (`vp_shadow`, which FUN_002F6B68 registers before any car loads).
-            match image::open(assets.parent().map(|p| p.join("png/vehicle/shared_texture/texture/vp_shadow.png")).unwrap_or_default()) {
+            match crate::data::open_image(assets.parent().map(|p| p.join("png/vehicle/shared_texture/texture/vp_shadow.png")).unwrap_or_default()) {
                 Ok(img) => {
                     let img = img.to_rgba8();
                     game.shadow_texture = Some((img.width(), img.height(), img.into_raw()));
@@ -4981,7 +4987,7 @@ impl Game {
                 Err(e) => log::warn!("car shadow texture: {e}"),
             }
             // The tyre tracks' texture (FUN_004526A8: `tire_track`).
-            match image::open(assets.parent().map(|p| p.join("png").join("texture").join(format!("{}.png", tyre_tracks::TEXTURE))).unwrap_or_default()) {
+            match crate::data::open_image(assets.parent().map(|p| p.join("png").join("texture").join(format!("{}.png", tyre_tracks::TEXTURE))).unwrap_or_default()) {
                 Ok(img) => {
                     let img = img.to_rgba8();
                     game.track_texture = Some((img.width(), img.height(), img.into_raw()));
@@ -4991,9 +4997,9 @@ impl Game {
             // The explosion pool's set-up (FUN_001C2B28, in the race load): the ramp `tune/effects/expl` (raw, 0x400
             // bytes into DAT_00679A28), then the eight objects, each fireball's 64 puffs drawing `rand()` (FUN_001C1C78)
             // with its texture `fx_explosion_particle`.
-            game.explosion_ramp = std::fs::read(tune_dir.join("effects").join("expl.raw")).unwrap_or_default();
+            game.explosion_ramp = mc3_assets::fs::read(tune_dir.join("effects").join("expl.raw")).unwrap_or_default();
             game.explosions.build_puffs(&mut || sound::GameRand::shared().next());
-            match image::open(assets.parent().map(|p| p.join("png").join("texture").join("fx_explosion_particle.png")).unwrap_or_default()) {
+            match crate::data::open_image(assets.parent().map(|p| p.join("png").join("texture").join("fx_explosion_particle.png")).unwrap_or_default()) {
                 Ok(img) => {
                     let img = img.to_rgba8();
                     game.explosion_texture = Some((img.width(), img.height(), img.into_raw()));
@@ -5001,7 +5007,7 @@ impl Game {
                 Err(e) => log::warn!("explosion texture: {e}"),
             }
             // The lightning bolts (FUN_001D2538: FUN_00521ED0(`fx_lightning`)).
-            match image::open(assets.parent().map(|p| p.join("png").join("texture").join("fx_lightning.png")).unwrap_or_default()) {
+            match crate::data::open_image(assets.parent().map(|p| p.join("png").join("texture").join("fx_lightning.png")).unwrap_or_default()) {
                 Ok(img) => {
                     let img = img.to_rgba8();
                     game.lightning_texture = Some((img.width(), img.height(), img.into_raw()));
@@ -5009,7 +5015,7 @@ impl Game {
                 Err(e) => log::warn!("lightning texture: {e}"),
             }
             // The Disruptor's overlay (FUN_001C6D28: FUN_00521ED0(`fx_disrupter_plasma`)).
-            match image::open(assets.parent().map(|p| p.join("png").join("texture").join("fx_disrupter_plasma.png")).unwrap_or_default()) {
+            match crate::data::open_image(assets.parent().map(|p| p.join("png").join("texture").join("fx_disrupter_plasma.png")).unwrap_or_default()) {
                 Ok(img) => {
                     let img = img.to_rgba8();
                     game.disruptor_texture = Some((img.width(), img.height(), img.into_raw()));
@@ -5017,7 +5023,7 @@ impl Game {
                 Err(e) => log::warn!("disruptor texture: {e}"),
             }
             // The sparks' texture (FUN_001D6360: `fx_spark`).
-            match image::open(assets.parent().map(|p| p.join("png").join("texture").join("fx_spark.png")).unwrap_or_default()) {
+            match crate::data::open_image(assets.parent().map(|p| p.join("png").join("texture").join("fx_spark.png")).unwrap_or_default()) {
                 Ok(img) => {
                     let img = img.to_rgba8();
                     game.spark_texture = Some((img.width(), img.height(), img.into_raw()));
@@ -5036,7 +5042,7 @@ impl Game {
                 Ok(t) => game.roar_smoke = Some(particles::Emitter::new(particles::Ptx::from_tune(&t), 128)),
                 Err(e) => log::warn!("roar ptx: {e}"),
             }
-            match image::open(assets.parent().map(|p| p.join("png").join("texture").join("fx_smoke_particle.png")).unwrap_or_default()) {
+            match crate::data::open_image(assets.parent().map(|p| p.join("png").join("texture").join("fx_smoke_particle.png")).unwrap_or_default()) {
                 Ok(img) => {
                     let img = img.to_rgba8();
                     game.tyre_smoke_texture = Some((img.width(), img.height(), img.into_raw()));
@@ -5054,14 +5060,14 @@ impl Game {
                 Ok(t) => game.body_bits = Some(particles::Emitter::new(particles::Ptx::from_tune(&t), 256)),
                 Err(e) => log::warn!("body bit ptx: {e}"),
             }
-            match image::open(assets.parent().map(|p| p.join("png").join("texture").join("fx_ambient_body_chunk.png")).unwrap_or_default()) {
+            match crate::data::open_image(assets.parent().map(|p| p.join("png").join("texture").join("fx_ambient_body_chunk.png")).unwrap_or_default()) {
                 Ok(img) => {
                     let img = img.to_rgba8();
                     game.body_bit_texture = Some((img.width(), img.height(), img.into_raw()));
                 }
                 Err(e) => log::warn!("body bit texture: {e}"),
             }
-            match image::open(assets.parent().map(|p| p.join("png").join("texture").join("fx_ambient_glass.png")).unwrap_or_default()) {
+            match crate::data::open_image(assets.parent().map(|p| p.join("png").join("texture").join("fx_ambient_glass.png")).unwrap_or_default()) {
                 Ok(img) => {
                     let img = img.to_rgba8();
                     game.glass_texture = Some((img.width(), img.height(), img.into_raw()));
@@ -5078,7 +5084,7 @@ impl Game {
                 }
                 Err(e) => log::warn!("water ptx: {e:#}"),
             }
-            match image::open(assets.parent().map(|p| p.join("png").join("texture").join("fx_trailparticle.png")).unwrap_or_default()) {
+            match crate::data::open_image(assets.parent().map(|p| p.join("png").join("texture").join("fx_trailparticle.png")).unwrap_or_default()) {
                 Ok(img) => {
                     let img = img.to_rgba8();
                     game.water_trail_texture = Some((img.width(), img.height(), img.into_raw()));
@@ -5123,7 +5129,7 @@ impl Game {
             game.head_color = glow::headlight_color(custom.is_some_and(|c| c.f32("m_hasXenonHeadlights", 0.0) != 0.0));
             log::info!("car lights: {} fog, {} brake, {} side (kits {kits:?})", lights.fog.len(), lights.brake.len(), lights.side.len());
             let png = tune_dir.parent().and_then(|a| a.parent()).map(|o| o.join("png").join("texture")).unwrap_or_default().join("fxltglow_dry_weather.png");
-            match image::open(mc3_assets::overlay::resolve(&png)) {
+            match crate::data::open_image(mc3_assets::overlay::resolve(&png)) {
                 Ok(i) => {
                     let i = i.to_rgba8();
                     game.reflection_texture = Some((i.width(), i.height(), i.into_raw()));
@@ -5280,12 +5286,12 @@ impl Game {
                     let hook = hook_cars.get(slot).filter(|_| race.is_none());
                     // A user race's racer takes only its slot's config (FUN_004BE900 / FUN_004BE8D0 → FUN_004AFE60).
                     let cfg_name = if is_user {
-                        named.clone().filter(|n| dir.join(format!("{n}.carcfg")).is_file())
+                        named.clone().filter(|n| dir.join(format!("{n}.carcfg")).file_on_disk())
                     } else {
-                        loads.then(|| named.clone().into_iter().chain(std::iter::once(vp.clone())).find(|n| dir.join(format!("{n}.carcfg")).is_file())).flatten()
+                        loads.then(|| named.clone().into_iter().chain(std::iter::once(vp.clone())).find(|n| dir.join(format!("{n}.carcfg")).file_on_disk())).flatten()
                     };
                     // FUN_003E8718: a hookman car's `CarConfig` (FUN_004BB5A8, applied by FUN_004AFE60).
-                    let cfg_name = cfg_name.or_else(|| hook.and_then(|h| h.0.config.clone()).filter(|n| dir.join(format!("{n}.carcfg")).is_file()));
+                    let cfg_name = cfg_name.or_else(|| hook.and_then(|h| h.0.config.clone()).filter(|n| dir.join(format!("{n}.carcfg")).file_on_disk()));
                     let loaded = cfg_name.as_ref().and_then(|n| Tune::load(dir.join(format!("{n}.carcfg"))).ok());
                     let stored_default = loaded.is_none();
                     let cfg = Some(loaded.unwrap_or_else(|| default_carcfg(&mut sound::GameRand::shared())));
@@ -6072,7 +6078,7 @@ impl Game {
         let assets = std::path::Path::new(self.tune_dir.as_deref()?).parent()?;
         let path = assets.join("city").join(city).join(format!("{city}_reflector.ait"));
         let model = self.scene_dir.join("fx_reflector.glb");
-        if !path.exists() || !model.exists() {
+        if !path.on_disk() || !model.on_disk() {
             return None;
         }
         let load = || -> Result<(reflectors::ReflectorField, Scene)> {
@@ -6458,7 +6464,7 @@ impl Game {
             .iter()
             .map(|n| Tune::load(tune.join("powerup").join(format!("powerup_{}.mcpowerup", n.to_lowercase()))).map(|t| pickups::DrawTune::from_tune(&t)).unwrap_or_default())
             .collect();
-        let load = |name: &str| match image::open(png.join(format!("{}.png", name.to_lowercase()))) {
+        let load = |name: &str| match crate::data::open_image(png.join(format!("{}.png", name.to_lowercase()))) {
             Ok(img) => {
                 let img = img.to_rgba8();
                 Some((img.width(), img.height(), img.into_raw()))
@@ -6515,7 +6521,7 @@ impl Game {
         self.window_texture = None;
         self.window_glass_texture = None;
         if self.windows.is_some() {
-            let load = |png: std::path::PathBuf| match image::open(&png) {
+            let load = |png: std::path::PathBuf| match crate::data::open_image(&png) {
                 Ok(img) => {
                     let img = img.to_rgba8();
                     Some((img.width(), img.height(), img.into_raw()))
@@ -6582,7 +6588,7 @@ impl Game {
             let lights = mc3_assets::prop::library_lights(&mc3_assets::overlay::read(assets.join("resources").join("prop").join(&library))?)?;
             d.light_nodes(&lightrig::LightGrid::new(lights), &params);
             let png = assets.parent().context("no out folder")?.join("png").join("city").join(city).join("texture").join(format!("{c}_shared_particle.png"));
-            let img = image::open(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
+            let img = crate::data::open_image(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
             Ok((d, (img.width(), img.height(), img.into_raw())))
         };
         match load() {
@@ -6600,7 +6606,7 @@ impl Game {
         self.city_vis = None;
         let Some(assets) = self.tune_dir.as_deref().and_then(|t| std::path::Path::new(t).parent().map(|p| p.to_path_buf())) else { return };
         let path = assets.join("resources").join("city").join(format!("{city}_{time}_{weather}.pck"));
-        match std::fs::read(&path).map_err(anyhow::Error::from).and_then(|d| mc3_assets::pvs::CityPvs::parse(&d)) {
+        match mc3_assets::fs::read(&path).map_err(anyhow::Error::from).and_then(|d| mc3_assets::pvs::CityPvs::parse(&d)) {
             Ok(p) => {
                 log::info!("{city}: PVS {} instances, {} placements, {} cell lists", p.instances.len(), p.placements.len(), p.lists.iter().flatten().count());
                 self.city_vis = Some(cityvis::CityVis::new(p));
@@ -6725,7 +6731,7 @@ impl Game {
                 // The LOD group's sets (16): look k draws set min(k, count − 1) (FUN_002A64D8).
                 for look in 0.. {
                     let glb = self.scene_dir.join("peds").join(format!("{city}_{body}_look{look}.glb"));
-                    if !glb.exists() {
+                    if !glb.on_disk() {
                         break;
                     }
                     let mut scene = Scene::load(&glb)?;
@@ -6786,7 +6792,7 @@ impl Game {
         if let Ok(text) = mc3_assets::overlay::read_to_string(assets.join("tune").join("weather").join("snow").join(format!("{city}_{time}.snow"))) {
             let tune = snow::SnowTune::parse(&text);
             let png = assets.parent().map(|o| o.join("png").join("texture").join(format!("{}.png", tune.texture)));
-            match png.as_ref().map(|p| image::open(mc3_assets::overlay::resolve(p))) {
+            match png.as_ref().map(|p| crate::data::open_image(mc3_assets::overlay::resolve(p))) {
                 Some(Ok(img)) => {
                     let img = img.to_rgba8();
                     self.snow_texture = Some((img.width(), img.height(), img.into_raw()));
@@ -6799,7 +6805,7 @@ impl Game {
             .map(|t| rain::RainTune::from_tune(&t, true))
             .unwrap_or_else(|_| rain::RainTune::defaults(true));
         let png = assets.parent().map(|o| o.join("png").join("texture").join("fx_splash.png"));
-        match png.as_ref().map(|p| image::open(mc3_assets::overlay::resolve(p))) {
+        match png.as_ref().map(|p| crate::data::open_image(mc3_assets::overlay::resolve(p))) {
             Some(Ok(img)) => {
                 let img = img.to_rgba8();
                 self.rain_texture = Some((img.width(), img.height(), img.into_raw()));
@@ -6818,7 +6824,7 @@ impl Game {
         let load = || -> Result<(mc3_assets::fogpack::FogPack, (u32, u32, Vec<u8>))> {
             let pack = mc3_assets::fogpack::FogPack::parse(&mc3_assets::overlay::read(assets.join("resources").join("city").join(format!("{city}_{time}_{weather}_fog.pck")))?)?;
             let png = assets.parent().context("no out folder")?.join("png").join("texture").join("fx_particlefog_particle.png");
-            let img = image::open(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
+            let img = crate::data::open_image(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
             Ok((pack, (img.width(), img.height(), img.into_raw())))
         };
         match load() {
@@ -6916,7 +6922,7 @@ impl Game {
     fn variant_scene(scene_dir: &std::path::Path, tune_dir: Option<&str>, city: &str, time: &str, weather: &str) -> Result<Option<Scene>> {
         let stem = format!("{city}_{time}_{weather}");
         let path = scene_dir.join(format!("{stem}.glb"));
-        if !path.exists() {
+        if !path.on_disk() {
             log::warn!("{} not exported (run mc3de world)", path.display());
             return Ok(None);
         }
@@ -8035,7 +8041,7 @@ impl Game {
         let Some((c, t, w)) = &self.variant else { return };
         let path = self.scene_dir.join(self.prop_library(&format!("{c}_{t}_{w}")).replace(".pck", "_physics.json"));
         let Some(world) = &mut self.world else { return };
-        if !path.exists() {
+        if !path.on_disk() {
             log::warn!("{} not exported (run mc3de world): props have no collision", path.display());
             return;
         }
@@ -13982,7 +13988,7 @@ async fn gpu(instance: &wgpu::Instance, surface: Option<&wgpu::Surface<'_>>) -> 
         });
         settings::set_msaa_counts(counts);
     }
-    let (device, queue) = dlss::device(&adapter, &wgpu::DeviceDescriptor { required_features: features, ..Default::default() })?;
+    let (device, queue) = dlss::device(&adapter, &wgpu::DeviceDescriptor { required_features: features, ..Default::default() }).await?;
     Ok((adapter, device, queue))
 }
 
@@ -14408,7 +14414,7 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
         let fonts = game.scene_dir.join("strings").join("fonts");
         let chat = font::Font::load(&mut ui, &device, &queue, &fonts, "chat")?;
         let png = tune.parent().and_then(|a| a.parent()).context("no out folder")?.join("png").join("texture").join("ui_keyboardparts.png");
-        let img = image::open(mc3_assets::overlay::resolve(&png))?.to_rgba8();
+        let img = crate::data::open_image(mc3_assets::overlay::resolve(&png))?.to_rgba8();
         let (tw, th) = img.dimensions();
         let tex = ui.add_texture_sampled(&device, &queue, tw, th, &img, mc3_render::ui::UiSampling::TEX);
         let heading = font::Font::load(&mut ui, &device, &queue, &fonts, "smallspace")?;
@@ -14693,7 +14699,8 @@ impl Drop for GameFrame {
 }
 
 enum DisplayTarget {
-    Desktop(Arc<Window>, wgpu::Surface<'static>),
+    /// The window (None: the browser build's canvas) and its surface.
+    Desktop(Option<Arc<Window>>, wgpu::Surface<'static>),
     Offscreen(wgpu::Texture),
 }
 
@@ -14722,7 +14729,7 @@ struct Gfx {
 impl Gfx {
     fn window(&self) -> Option<&Window> {
         match &self.display {
-            DisplayTarget::Desktop(window, _) => Some(window),
+            DisplayTarget::Desktop(window, _) => window.as_deref(),
             DisplayTarget::Offscreen(_) => None,
         }
     }
@@ -15587,7 +15594,7 @@ impl CarSelect {
     fn car_path_of(&self, p: usize, scene: &str) -> Option<String> {
         let vp = self.vp_of(p)?;
         let dir = std::path::Path::new(scene).parent()?;
-        Some(data::resolve_glb(Some(dir), vp)).filter(|p| std::path::Path::new(p).is_file())
+        Some(data::resolve_glb(Some(dir), vp)).filter(|p| std::path::Path::new(p).file_on_disk())
     }
 
     fn slot_index(&self) -> Option<usize> {
@@ -15637,7 +15644,7 @@ impl CarSelect {
             args.garage_slot = self.slot_index();
             args.local_cars = self.local_cars(scene, args.players);
             if args.collision.is_none() {
-                args.collision = data::collision_for(scene).filter(|c| std::path::Path::new(c).is_file());
+                args.collision = data::collision_for(scene).filter(|c| std::path::Path::new(c).file_on_disk());
             }
             args.car = Some(car);
         }
@@ -15831,7 +15838,7 @@ impl CtrlConfig {
     /// The presets (FUN_004BA958's `.maps` list: `Filename` and `Name` per `Map`, each loaded by FUN_004BA020).
     fn presets(tune: &std::path::Path) -> Vec<(String, controlmap::Bindings)> {
         let dir = tune.join("controller");
-        let list = std::fs::read_to_string(mc3_assets::overlay::resolve(&dir.join("psx2_controls.maps"))).map_err(|e| log::warn!("controller presets: {e}")).unwrap_or_default();
+        let list = mc3_assets::fs::read_to_string(mc3_assets::overlay::resolve(&dir.join("psx2_controls.maps"))).map_err(|e| log::warn!("controller presets: {e}")).unwrap_or_default();
         let mut out = Vec::new();
         let mut file = None;
         for line in list.lines() {
@@ -15871,7 +15878,7 @@ fn keyboard_assets(
 ) -> anyhow::Result<(font::Font, mc3_render::ui::UiTexture, (f32, f32))> {
     let chat = font::Font::load(ui, device, queue, &scene_dir.join("strings").join("fonts"), "chat")?;
     let png = tune.parent().and_then(|a| a.parent()).context("no out folder")?.join("png").join("texture").join("ui_keyboardparts.png");
-    let img = image::open(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
+    let img = crate::data::open_image(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
     let (w, h) = img.dimensions();
     Ok((chat, ui.add_texture_sampled(device, queue, w, h, &img, mc3_render::ui::UiSampling::TEX), (w as f32, h as f32)))
 }
@@ -16205,12 +16212,12 @@ fn export_ps2_save(args: &Args, out: &std::path::Path) -> Result<()> {
     let file = ps2save::career_file(stamp, &o, s.percent as f32, s.city as i32, &stream)?;
     let folder = format!("BESLES-53717{}", s.profile);
     let root = out.join(&folder);
-    std::fs::create_dir_all(&root)?;
-    std::fs::write(root.join(&folder), &file)?;
-    std::fs::write(root.join("file01"), s.user_races().to_file())?;
-    std::fs::write(root.join("icon.sys"), ps2save::icon_sys(s.percent as f32, &s.profile))?;
+    mc3_assets::fs::create_dir_all(&root)?;
+    mc3_assets::fs::write(root.join(&folder), &file)?;
+    mc3_assets::fs::write(root.join("file01"), s.user_races().to_file())?;
+    mc3_assets::fs::write(root.join("icon.sys"), ps2save::icon_sys(s.percent as f32, &s.profile))?;
     // FUN_00236120 copies the icon from the disc.
-    std::fs::write(root.join("iconview.ico"), mc3_assets::overlay::read(&tune_dir.parent().unwrap_or(&tune_dir).join("psx2icon").join("iconview.psi"))?)?;
+    mc3_assets::fs::write(root.join("iconview.ico"), mc3_assets::overlay::read(&tune_dir.parent().unwrap_or(&tune_dir).join("psx2icon").join("iconview.psi"))?)?;
     println!("{}: career file {} bytes (stream {} bytes), file01, icon.sys, iconview.ico", root.display(), file.len(), stream.len());
     Ok(())
 }
@@ -16224,7 +16231,7 @@ fn export_ps2_save(args: &Args, out: &std::path::Path) -> Result<()> {
 /// A card image or archive (`.ps2`, `.max`, `.psu`) needs the folder taken out of it first.
 fn import_ps2_save(args: &Args, folder: &std::path::Path) -> Result<()> {
     let name = folder.file_name().and_then(|n| n.to_str()).context("save folder name")?;
-    let file = std::fs::read(folder.join(name)).with_context(|| format!("{}", folder.join(name).display()))?;
+    let file = mc3_assets::fs::read(folder.join(name)).with_context(|| format!("{}", folder.join(name).display()))?;
     let tune_dir = std::path::PathBuf::from(args.tune.as_deref().unwrap_or("../out/assets/tune"));
     let (t, _) = career::load(&tune_dir)?;
     let stamp = ps2save::stamp(std::array::from_fn(|c| t.races[c].len()));
@@ -16254,17 +16261,17 @@ fn import_ps2_save(args: &Args, folder: &std::path::Path) -> Result<()> {
     s.percent = file[0x12928] as i32;
     s.city = file[0x12929] as u32;
     // The user races: the folder's `file01` when it is there and reads (the defaults otherwise).
-    match std::fs::read(folder.join("file01")).map_err(anyhow::Error::from).and_then(|f| userraces::UserRaces::from_file(&f)) {
+    match mc3_assets::fs::read(folder.join("file01")).map_err(anyhow::Error::from).and_then(|f| userraces::UserRaces::from_file(&f)) {
         Ok(u) if u != userraces::UserRaces::default() => s.set_user_races(&u),
         Ok(_) => {}
         Err(e) => log::warn!("file01: {e:#}"),
     }
     let dir = save::Save::dir().context("no per-user folder")?;
     let path = save::Save::file(&dir, &profile);
-    if path.exists() {
+    if path.on_disk() {
         bail!("profile {profile} exists ({}); not replaced", path.display());
     }
-    std::fs::create_dir_all(&dir)?;
+    mc3_assets::fs::create_dir_all(&dir)?;
     s.store(&path)?;
     println!("{}: profile {profile}, {} garage slots, money {}", path.display(), s.garage.len(), s.money);
     Ok(())
@@ -16277,7 +16284,7 @@ fn load_profile(name: &str) -> Option<save::Save> {
         return None;
     };
     let path = save::Save::file(&dir, name);
-    if path.is_file() {
+    if path.file_on_disk() {
         return save::Save::load(&path).map_err(|e| log::warn!("profile {name}: {e:#}")).ok();
     }
     let s = save::Save::new(name);
@@ -16976,10 +16983,10 @@ impl Loading {
                 if ty == LoadType::Garage {
                     mode = loadscreen::GARAGE;
                     let name = format!("loadscreen_garage_{l}");
-                    return if flash_dir.join(format!("{name}.pck")).is_file() { name } else { generic };
+                    return if flash_dir.join(format!("{name}.pck")).file_on_disk() { name } else { generic };
                 }
                 if ty == LoadType::Transition {
-                    return if flash_dir.join("transition.pck").is_file() { "transition".into() } else { generic };
+                    return if flash_dir.join("transition.pck").file_on_disk() { "transition".into() } else { generic };
                 }
                 if ty != LoadType::Race {
                     return generic;
@@ -16990,10 +16997,10 @@ impl Loading {
                     let (name, g) = loadscreen::career_pack(c, l, &mut sound::GameRand::shared());
                     mode = if l == "t" { loadscreen::CHALLENGE } else { loadscreen::CAREER };
                     game = g;
-                    return if !name.is_empty() && flash_dir.join(format!("{name}.pck")).is_file() { name } else { generic };
+                    return if !name.is_empty() && flash_dir.join(format!("{name}.pck")).file_on_disk() { name } else { generic };
                 }
                 let name = loadscreen::arcade_pack(l, &mut sound::GameRand::shared());
-                if flash_dir.join(format!("{name}.pck")).is_file() {
+                if flash_dir.join(format!("{name}.pck")).file_on_disk() {
                     mode = loadscreen::ARCADE;
                     name
                 } else {
@@ -17041,13 +17048,9 @@ impl Loading {
         let (tx, rx) = std::sync::mpsc::channel();
         let a = args.clone();
         // The load's by-value `Game` hops need more than a spawned thread's default 2 MiB as fields grow (build.rs).
-        std::thread::Builder::new()
-            .name("game load".into())
-            .stack_size(GAME_STACK)
-            .spawn(move || {
-                let _ = tx.send(Game::load_keeping(&a, kept));
-            })
-            .expect("spawn the game load thread");
+        mc3_assets::jobs::spawn("game load", Some(GAME_STACK), move || {
+            let _ = tx.send(Game::load_keeping(&a, kept));
+        });
         rx
     }
 }
@@ -17059,7 +17062,7 @@ impl App {
         let (tx, rx) = std::sync::mpsc::channel();
         let (dir, tune) = (self.game.scene_dir.clone(), self.game.tune_dir.clone());
         let (c2, t2, w2) = (c.clone(), t.clone(), w.clone());
-        std::thread::spawn(move || {
+        mc3_assets::jobs::spawn("scene load", None, move || {
             let _ = tx.send(Game::variant_scene(&dir, tune.as_deref(), &c2, &t2, &w2));
         });
         log::info!("switch to {c} {t} {w}: loading");
@@ -17112,7 +17115,7 @@ impl App {
     fn prepare_load(&mut self, args: &mut Args) {
         // Every load collides with its own city: the arguments may still hold the last city's collision (an arcade
         // race, the garage's city change or the race editor's load in another city).
-        let collision = data::collision_for_load(&args.scene, args.collision.as_deref(), args.car.is_some()).filter(|c| std::path::Path::new(c).is_file());
+        let collision = data::collision_for_load(&args.scene, args.collision.as_deref(), args.car.is_some()).filter(|c| std::path::Path::new(c).file_on_disk());
         if collision != args.collision {
             log::info!("collision: {collision:?} (was {:?})", args.collision);
             args.collision = collision;
@@ -20926,13 +20929,18 @@ impl App {
         let surface = instance.create_surface(window.clone())?;
         let (adapter, device, queue) = pollster::block_on(gpu(&instance, Some(&surface)))?;
         let size = window.inner_size();
-        let mut config = surface.get_default_config(&adapter, size.width.max(1), size.height.max(1)).context("surface unsupported")?;
+        self.init_surface(Some(window), surface, &adapter, device, queue, (size.width, size.height))
+    }
+
+    fn init_surface(&mut self, window: Option<Arc<Window>>, surface: wgpu::Surface<'static>, adapter: &wgpu::Adapter,
+        device: wgpu::Device, queue: wgpu::Queue, size: (u32, u32)) -> Result<()> {
+        let mut config = surface.get_default_config(adapter, size.0.max(1), size.1.max(1)).context("surface unsupported")?;
         // Prefer a non-sRGB format: the PS2 output is not gamma-converted.
-        if let Some(f) = surface.get_capabilities(&adapter).formats.into_iter().find(|f| !f.is_srgb()) {
+        if let Some(f) = surface.get_capabilities(adapter).formats.into_iter().find(|f| !f.is_srgb()) {
             config.format = f;
         }
         // The frame buffers the loading screens draw over (`pages`), and the control channel's `shot`, copy the frame.
-        config.usage |= pages::Pages::USAGE & surface.get_capabilities(&adapter).usages;
+        config.usage |= pages::Pages::USAGE & surface.get_capabilities(adapter).usages;
         config.present_mode = present_mode(&self.args.settings);
         surface.configure(&device, &config);
         self.init_graphics(DisplayTarget::Desktop(window, surface), device, queue, config)
@@ -21739,15 +21747,11 @@ impl App {
                 Ok(Ok(game)) if !game.city_kept => {
                     let builder = g.renderer.model_builder(&g.device, &g.queue);
                     let (tx, rx) = std::sync::mpsc::channel();
-                    std::thread::Builder::new()
-                        .name("city upload".into())
-                        .stack_size(GAME_STACK)
-                        .spawn(move || {
-                            let mut game = game;
-                            game.built_city = Some(builder.build(&game.city));
-                            let _ = tx.send(game);
-                        })
-                        .expect("spawn the city upload thread");
+                    mc3_assets::jobs::spawn("city upload", Some(GAME_STACK), move || {
+                        let mut game = game;
+                        game.built_city = Some(builder.build(&game.city));
+                        let _ = tx.send(game);
+                    });
                     l.uploading = Some(rx);
                     return;
                 }
@@ -21765,12 +21769,12 @@ impl App {
                 l.fade.start(loadscreen::ClipFade::LOADED);
             }
             Ok(Err(e)) => {
-                eprintln!("load failed: {e:#}");
+                log::error!("load failed: {e:#}");
                 std::process::exit(1);
             }
             Err(TryRecvError::Empty) => {}
             Err(TryRecvError::Disconnected) => {
-                eprintln!("load failed: the loader stopped");
+                log::error!("load failed: the loader stopped");
                 std::process::exit(1);
             }
         }
@@ -22758,7 +22762,7 @@ impl App {
     /// when it has one.
     fn career_load(&mut self) {
         if self.career.is_none() {
-            let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos() as i32).unwrap_or(1);
+            let seed = mc3_assets::time::SystemTime::now().duration_since(mc3_assets::time::UNIX_EPOCH).map(|d| d.subsec_nanos() as i32).unwrap_or(1);
             match self.game.tune_dir.as_deref().map(|t| career_root::Career::load(std::path::Path::new(t), seed)) {
                 Some(Ok(mut c)) => {
                     // FUN_004BF990: the profile's career stream, when it has one (its statistics become the game's).
@@ -22931,7 +22935,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         if let Some((index, slot)) = slot {
             let dir = std::path::Path::new(scene).parent().unwrap_or(std::path::Path::new(""));
             let path = data::resolve_glb(Some(dir), &slot.car);
-            if std::path::Path::new(&path).is_file() {
+            if std::path::Path::new(&path).file_on_disk() {
                 self.args.garage_slot = Some(index);
                 self.args.carcfg = slot.config;
                 self.args.body = slot.body;
@@ -22939,7 +22943,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                 self.args.car = Some(path);
             }
         }
-        self.args.collision = data::collision_for(scene).filter(|c| std::path::Path::new(c).is_file());
+        self.args.collision = data::collision_for(scene).filter(|c| std::path::Path::new(c).file_on_disk());
         self.args.profile = self.game.save.as_ref().map(|s| s.profile.clone()).filter(|p| !p.is_empty());
     }
 
@@ -24368,7 +24372,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             return;
         };
         let path = save::Save::file(&dir, &name);
-        if path.exists() {
+        if path.on_disk() {
             log::warn!("name keyboard: a save named {name} exists already ({})", path.display());
             nk.kb.warn_duplicate();
             return;
@@ -24573,7 +24577,8 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         if self.movie.is_none() && self.loading.is_some() {
             let quiet = self.loading.as_ref().is_some_and(|l| l.quiet);
             if quiet && self.loading.as_ref().is_some_and(|l| l.loaded.is_none()) {
-                // No frame is presented, so nothing paces this loop.
+                // No frame is presented, so nothing paces this loop (the page paces the browser build's).
+                #[cfg(not(target_arch = "wasm32"))]
                 std::thread::sleep(std::time::Duration::from_millis(4));
                 return;
             }
@@ -26244,7 +26249,7 @@ fn install_panic_hook() {
     let default = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let backtrace = std::backtrace::Backtrace::force_capture();
-        let when = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let when = mc3_assets::time::SystemTime::now().duration_since(mc3_assets::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
         let report = format!("MC3DE {} crashed (unix time {when})
 {info}
 
@@ -26254,7 +26259,7 @@ backtrace:
         log::error!("{info}");
         let beside_exe = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("mc3-crash.txt")));
         let written = beside_exe.iter().chain([std::path::PathBuf::from("mc3-crash.txt")].iter())
-            .find(|p| std::fs::write(p, &report).is_ok()).cloned();
+            .find(|p| mc3_assets::fs::write(p, &report).is_ok()).cloned();
         if let Some(p) = written {
             eprintln!("crash report written to {}", p.display());
         }
@@ -26293,6 +26298,11 @@ const GAME_STACK: usize = 32 * 1024 * 1024;
 /// Pulse's +0xE0 (constructor 0x2F5D68): its blast's height above the car's position.
 const PULSE_RAISE: f32 = -0.1;
 
+/// The browser build (PC-09) starts from the page (`web::start`).
+#[cfg(target_arch = "wasm32")]
+fn main() {}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn main() -> Result<()> {
     BOOT.get_or_init(Instant::now);
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info,wgpu_core=warn,wgpu_hal=warn")).init();
@@ -26331,6 +26341,18 @@ fn main() -> Result<()> {
     }
     anyhow::ensure!(!args.hidden || args.control.is_some(),
         "--hidden needs --control PORT for live input and quit, or --shot FILE for a single frame");
+    let mut app = start_app(args)?;
+    if let Some(port) = app.args.control {
+        app.control = Some(control::listen(port).with_context(|| format!("--control: listen on 127.0.0.1:{port}"))?);
+        log::info!("control channel on 127.0.0.1:{port}");
+    }
+    if app.args.hidden { return app.run_hidden(); }
+    EventLoop::new()?.run_app(&mut app)?;
+    Ok(())
+}
+
+/// The game about to show its first frame, its first load under way.
+fn start_app(args: Args) -> Result<App> {
     // Audio first, so a load-screen clip plays while the city loads (loader at 0x1AC3D0; only a `--race` /
     // `--garage` boot is a type 0..2 load). The game's rand() seed has been advanced by many calls by then, so the
     // clip's pick is seeded from the clock here.
@@ -26343,7 +26365,7 @@ fn main() -> Result<()> {
     // boot movies (the default start) the legal screen covers the first load.
     // A windowed `--main-menu` (no --shot) also ends at the title.
     let legal = args.movies.last().is_some_and(|m| m == "mc3intro") || (args.main_menu && args.shot.is_none());
-    let mut clip_rand = sound::GameRand::new(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(1));
+    let mut clip_rand = sound::GameRand::new(mc3_assets::time::SystemTime::now().duration_since(mc3_assets::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(1));
     let loading = Loading::start(&args, legal, false, None, sound.as_ref().filter(|_| args.movies.is_empty()).map(|s| (s, &mut clip_rand)), None);
     let game = Game::base(&args, Scene::default());
     let keymap = {
@@ -26379,13 +26401,7 @@ fn main() -> Result<()> {
         app.input.set_pad2_map(m);
     }
     app.open_garage_movie = app.game.garage;
-    if let Some(port) = app.args.control {
-        app.control = Some(control::listen(port).with_context(|| format!("--control: listen on 127.0.0.1:{port}"))?);
-        log::info!("control channel on 127.0.0.1:{port}");
-    }
-    if app.args.hidden { return app.run_hidden(); }
-    EventLoop::new()?.run_app(&mut app)?;
-    Ok(())
+    Ok(app)
 }
 
 #[cfg(test)]

@@ -1,6 +1,8 @@
 //! The rear exhaust tips (customisation.md "Rear exhaust tips"): model `ExhaustRear` of `exhaust.ppf`, drawn by
 //! FUN_00304278 at the two outlet bones of the shown rear bumper (model object +0x2E94 + 8 * bumper; no bone, no tip)
 //! while the car has no side exhaust (+0x11EC == 0). The second outlet's x row is negated: a mirrored tip.
+#[cfg(test)]
+use mc3_assets::fs::OnDisk as _;
 use anyhow::{Context, Result};
 use glam::{Mat4, Vec3};
 use mc3_assets::{Instance, Scene};
@@ -79,7 +81,7 @@ mod tests {
     #[test]
     fn tips_stand_on_the_outlets() {
         let dir = root();
-        if !dir.join("exhausts/exhausts.glb").is_file() || !dir.join("vp_350z_04.glb").is_file() {
+        if !dir.join("exhausts/exhausts.glb").file_on_disk() || !dir.join("vp_350z_04.glb").file_on_disk() {
             return;
         }
         let car = Scene::load(dir.join("vp_350z_04.glb")).unwrap();

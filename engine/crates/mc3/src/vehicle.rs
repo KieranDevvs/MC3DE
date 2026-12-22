@@ -4,6 +4,8 @@
 //! available (`vehicles/<vp>.physics.json`); otherwise the interim Rapier ray-cast vehicle. Rapier integrates the
 //! body and resolves collisions with the city in both cases.
 
+#[cfg(test)]
+use mc3_assets::fs::OnDisk as _;
 use crate::carsim::car::{CarSim, Inputs};
 use crate::carsim::tune::CarTune;
 use anyhow::{Context, Result, bail};
@@ -3919,7 +3921,7 @@ mod straight_line_tests {
     #[ignore]
     fn straight_line_drift_of_every_car() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/engine");
-        let Ok(entries) = std::fs::read_dir(root.join("audio/vehicles")) else { return };
+        let Ok(entries) = mc3_assets::fs::read_dir(root.join("audio/vehicles")) else { return };
         let surfaces = if std::env::var("NO_SURF").is_ok() { None } else { crate::carsim::surface::Surfaces::load(&root.join("audio/physicslib")).ok() };
         let mut rows = Vec::new();
         for e in entries.flatten() {
@@ -4217,7 +4219,7 @@ mod camera_volume_tests {
 #[test]
 fn body_catalogue_matches_mesh_names() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/engine/vp_350z_04.glb");
-    if !path.exists() { return; }
+    if !path.on_disk() { return; }
     let scene = Scene::load(path).unwrap();
     let nodes = body_nodes(&scene);
     assert!(nodes.iter().any(|(node, key, index)| node.contains("_bumf15_bmx_uad473_") && key == "FrontBumperIdx" && *index == 10));

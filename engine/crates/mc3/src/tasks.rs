@@ -591,14 +591,14 @@ mod tests {
     #[test]
     fn shipped_tournaments_parse() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/tune/progress/taskdata");
-        let Ok(files) = std::fs::read_dir(&dir) else { return };
+        let Ok(files) = mc3_assets::fs::read_dir(&dir) else { return };
         let mut n = 0;
         for f in files.flatten() {
             let name = f.file_name().to_string_lossy().to_string();
             if !(name.starts_with("tournament.") || name.starts_with("tokyotournament.")) {
                 continue;
             }
-            let d = TournamentDef::parse(&String::from_utf8_lossy(&std::fs::read(f.path()).unwrap()));
+            let d = TournamentDef::parse(&String::from_utf8_lossy(&mc3_assets::fs::read(f.path()).unwrap()));
             assert!(0.0 < d.prize && d.if_won.is_some() && d.if_lost.is_none(), "{name}");
             assert!(!d.opponents.is_empty() && d.opponents.len() < d.points.len() + 1, "{name}: {} opponents, {} points", d.opponents.len(), d.points.len());
             assert!(d.race_count() >= 3 && d.sequence.iter().all(|e| !e.movie || [TOURNAMENT_TUTORIAL, AUTOCROSS_TUTORIAL].contains(&e.name.as_str())), "{name}: {:?}", d.sequence);

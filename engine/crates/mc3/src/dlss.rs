@@ -34,7 +34,14 @@ pub fn instance(backends: wgpu::Backends) -> wgpu::Instance {
 }
 
 /// `adapter`'s device: one DLSS can start on where it can.
-pub fn device(adapter: &wgpu::Adapter, desc: &wgpu::DeviceDescriptor<'_>) -> Result<(wgpu::Device, wgpu::Queue)> {
+pub async fn device(adapter: &wgpu::Adapter, desc: &wgpu::DeviceDescriptor<'_>) -> Result<(wgpu::Device, wgpu::Queue)> {
+    if let Some(d) = dlss_device(adapter, desc) {
+        return Ok(d);
+    }
+    Ok(adapter.request_device(desc).await?)
+}
+
+fn dlss_device(adapter: &wgpu::Adapter, desc: &wgpu::DeviceDescriptor<'_>) -> Option<(wgpu::Device, wgpu::Queue)> {
     let mut support = SUPPORT.lock().unwrap();
     *support = None;
     if adapter.get_info().vendor == NVIDIA && adapter.get_info().backend == wgpu::Backend::Vulkan {
@@ -42,11 +49,11 @@ pub fn device(adapter: &wgpu::Adapter, desc: &wgpu::DeviceDescriptor<'_>) -> Res
         if let Some((device, queue)) = mc3_dlss::request_device(adapter, &desc) {
             *support = Some(Support { adapter: adapter.clone(), device: device.clone(), sdk: None });
             settings::set_dlss_available(true);
-            return Ok((device, queue));
+            return Some((device, queue));
         }
     }
     settings::set_dlss_available(false);
-    Ok(pollster::block_on(adapter.request_device(desc))?)
+    None
 }
 
 /// Takes the settings' mode up in `renderer`, for the next `create_targets`; starts the SDK the first time.
@@ -153,7 +160,7 @@ fn difference(a: [f32; 3], b: [f32; 3]) -> f32 {
 /// and leaves the last frames' pictures in DIR.
 pub fn check(renderer: &mut Renderer, device: &wgpu::Device, queue: &wgpu::Queue, s: &settings::Settings, (w, h): (u32, u32), frames: u32, dir: &std::path::Path, mut step: impl FnMut(&mut Renderer) -> mc3_render::Frame) -> Result<()> {
     const N: u32 = 4;
-    std::fs::create_dir_all(dir)?;
+    mc3_assets::fs::create_dir_all(dir)?;
     let target = |w, h| {
         device.create_texture(&wgpu::TextureDescriptor {
             label: Some("dlss check"),

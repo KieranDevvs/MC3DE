@@ -2,6 +2,8 @@
 //! (DAT_00614714, FUN_001DBEC0 with `tune/vehicle/default.mcsenseofspeed`, FUN_001DC8A0) and FUN_001DC108, which
 //! sets the glow object's (DAT_0061462C) blur fields and calls FUN_001CA438 (drawn by `mc3_render::sos`).
 
+#[cfg(test)]
+use mc3_assets::fs::OnDisk as _;
 use glam::{Mat4, Vec3, Vec4};
 use mc3_assets::tune::Tune;
 use mc3_render::sos::{Mover, SosDraw};
@@ -442,7 +444,7 @@ mod tests {
     #[test]
     fn tune_file_sets_the_six_fields() {
         let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/tune");
-        if !p.join("vehicle/default.mcsenseofspeed").exists() {
+        if !p.join("vehicle/default.mcsenseofspeed").on_disk() {
             return;
         }
         let s = SenseOfSpeed::load(Some(&p));

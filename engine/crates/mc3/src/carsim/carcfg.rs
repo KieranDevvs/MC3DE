@@ -135,13 +135,13 @@ pub fn tyre_fits(g: &super::upgrade::Geometry, axle: usize, rim: u8, profile: u8
 #[test]
 fn every_cars_own_wheels_fit() {
     let out = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out");
-    let Ok(files) = std::fs::read_dir(out.join("engine/audio/vehicles")) else { return };
+    let Ok(files) = mc3_assets::fs::read_dir(out.join("engine/audio/vehicles")) else { return };
     let mut checked = 0;
     for path in files.flatten().map(|f| f.path()) {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         let Some(vp) = name.strip_suffix(".physics.json").filter(|n| n.starts_with("vp_")) else { continue };
         let Ok(cfg) = crate::Tune::load(out.join("assets/tune/vehicle/customdata").join(format!("{vp}.carcfg"))) else { continue };
-        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&mc3_assets::fs::read_to_string(&path).unwrap()).unwrap();
         let Ok(g) = serde_json::from_value::<super::upgrade::Geometry>(v["Geometry"].clone()) else { continue };
         if g.g0c <= 0.0 || cfg.f32("TireProfile0", -1.0) < 0.0 {
             continue;
@@ -239,7 +239,7 @@ mod tests {
     #[test]
     fn exported_tyres_have_the_carcfgs_scale() {
         let out = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out");
-        let Ok(dir) = std::fs::read_dir(out.join("engine")) else { return };
+        let Ok(dir) = mc3_assets::fs::read_dir(out.join("engine")) else { return };
         let mut checked = 0;
         for path in dir.flatten().map(|e| e.path()) {
             let vp = path.file_stem().unwrap_or_default().to_string_lossy().to_string();

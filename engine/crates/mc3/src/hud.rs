@@ -156,7 +156,7 @@ impl DamageRing {
         // `damagemeter_views_1` does not exist: the views object keeps its constructor scale 1.0 (FUN_00276010).
         let scale = Tune::load(dir.join(slot.views("damagemeter", "huddamagesharednumviewports"))).map(|t| t.f32("Scaling", 1.0)).unwrap_or(1.0);
         let png = hud_dir.join("hud_damage_ring.png");
-        let img = image::open(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
+        let img = crate::data::open_image(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
         let (w, h) = img.dimensions();
         let (ax, ay) = anchor(&hud, "speedometer", slot);
         let c: Vec<f32> = shared.get("RegularColor").map(|v| v.iter().map(|x| x.parse().unwrap_or(1.0)).collect()).unwrap_or_default();
@@ -232,7 +232,7 @@ impl NitroBar {
         let shared = tune("nitro.hudnitroshared")?;
         let scale = Tune::load(dir.join(slot.views("nitro", "hudnitrosharednumviewports"))).map(|t| t.f32("Scaling", 1.0)).unwrap_or(1.0);
         let png = hud_dir.join("hud_turbo_nitrobars.png");
-        let img = image::open(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
+        let img = crate::data::open_image(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
         let (w, h) = img.dimensions();
         let (ax, ay) = anchor(&hud, "speedometer", slot);
         let k = |n: &str| shared.f32(&format!("{}.{n}", slot.block()), 0.0);
@@ -382,7 +382,7 @@ impl PowerupHud {
         let textures = crate::pickups::ICONS
             .iter()
             .map(|i| {
-                let img = image::open(mc3_assets::overlay::resolve(&hud_dir.join(format!("hud_pu_{}.png", i.to_ascii_lowercase())))).ok()?.to_rgba8();
+                let img = crate::data::open_image(mc3_assets::overlay::resolve(&hud_dir.join(format!("hud_pu_{}.png", i.to_ascii_lowercase())))).ok()?.to_rgba8();
                 Some(ui.add_texture_sampled(device, queue, img.width(), img.height(), &img, UiSampling::TEX))
             })
             .collect();
@@ -429,7 +429,7 @@ impl FlagHud {
         let inst = tune(&slot.inst("flag", "hudflag"))?;
         let shared = tune("flag.hudflagshared")?;
         let png = hud_dir.join("hud_turbo_nitrobars.png");
-        let img = image::open(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
+        let img = crate::data::open_image(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
         let (w, h) = img.dimensions();
         let (ax, ay) = anchor(&hud, "leftStatsGrp", slot);
         let k = |n: &str| shared.f32(&format!("FlagTexData.{n}"), 0.0);
@@ -507,7 +507,7 @@ impl ZoneBar {
         let shared = tune("slipstreamturbo.hudzonemetershared")?;
         let scale = Tune::load(dir.join(slot.views("zonebar", "hudzonemetersharednumviewports"))).map(|t| t.f32("Scaling", 1.0)).unwrap_or(1.0);
         let png = hud_dir.join("hud_turbo_nitrobars.png");
-        let img = image::open(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
+        let img = crate::data::open_image(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
         let (w, h) = img.dimensions();
         let (ax, ay) = anchor(&hud, "localMap", slot);
         let c: Vec<f32> = shared.get("ZoneBarColorActive").map(|v| v.iter().map(|x| x.parse().unwrap_or(1.0)).collect()).unwrap_or_default();
@@ -615,7 +615,7 @@ impl TurboBar {
         let shared = tune("slipstreamturbo.hudssturboshared")?;
         let scale = Tune::load(dir.join(slot.views("slipstreamturbo", "hudssturbosharednumviewports"))).map(|t| t.f32("Scaling", 1.0)).unwrap_or(1.0);
         let png = hud_dir.join("hud_turbo_nitrobars.png");
-        let img = image::open(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
+        let img = crate::data::open_image(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
         let (w, h) = img.dimensions();
         let (ax, ay) = anchor(&hud, "speedometer", slot);
         let color = |n: &str| {
@@ -746,7 +746,7 @@ impl Gauge {
         let mut dials = Vec::new();
         for name in keys.textures {
             let png = hud_dir.join(format!("{name}.png"));
-            let mut img = image::open(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
+            let mut img = crate::data::open_image(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
             tint_green(&mut img, hud_color);
             let (w, h) = img.dimensions();
             dials.push((ui.add_texture_sampled(device, queue, w, h, &img, UiSampling::TEX_NEAREST), (w as f32, h as f32)));
@@ -814,7 +814,7 @@ impl ColorPreview {
         (gauge.pos, gauge.scaling) = ((350.0, 240.0), 1.199);
         // FUN_00294448 without a car: `hud_speed_3`, and the needle rests at 0.
         let png = hud_dir.join("hud_speed_3.png");
-        let dial = image::open(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
+        let dial = crate::data::open_image(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
         let (w, h) = dial.dimensions();
         gauge.dials.push((ui.add_dynamic_texture_sampled(device, w, h, UiSampling::TEX_NEAREST), (w as f32, h as f32)));
         Ok(ColorPreview { dial, gauge, bold: crate::font::Font::load(ui, device, queue, fonts_dir, "spaceout-bold")?, color: None })
@@ -885,7 +885,7 @@ impl Gear {
         let views = tune(&slot.views("gear", "hudgearsharednumviewports"))?;
         let (ax, ay) = anchor(&hud, "speedometer", slot);
         let png = hud_dir.join("hud_tac_1.png");
-        let mut img = image::open(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
+        let mut img = crate::data::open_image(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
         tint_green(&mut img, hud_color);
         let (w, h) = img.dimensions();
         let seg = |s: &str| ["X", "Y", "Width", "Height"].map(|k| shared.f32(&format!("{s}.Segment_{k}"), 0.0));
@@ -1917,7 +1917,7 @@ impl MapPrompt {
         let dir = tune_dir.join("hud").join("dynamic");
         let hud = Tune::load(dir.join(slot.hud()))?;
         let t = Tune::load(dir.join(slot.inst("indicator", "hudindicator")))?;
-        let img = image::open(mc3_assets::overlay::resolve(hud_dir.join(format!("hud_messageon_{lang}.png"))))?.to_rgba8();
+        let img = crate::data::open_image(mc3_assets::overlay::resolve(hud_dir.join(format!("hud_messageon_{lang}.png"))))?.to_rgba8();
         let (w, h) = img.dimensions();
         let mut blank = img.clone();
         let [x0, y0, x1, y1] = PROMPT_BUTTON;
@@ -1991,7 +1991,7 @@ impl Splashes {
             .map(|(tex, _)| {
                 // FUN_00295830: `msg_go_<lang>` for the languages other than English.
                 let tex = if *tex == "msg_go" && lang != "en" { format!("{tex}_{lang}") } else { tex.to_string() };
-                let img = image::open(mc3_assets::overlay::resolve(hud_dir.join(format!("{tex}.png")))).map_err(|e| log::warn!("splash {tex}: {e}")).ok()?.to_rgba8();
+                let img = crate::data::open_image(mc3_assets::overlay::resolve(hud_dir.join(format!("{tex}.png")))).map_err(|e| log::warn!("splash {tex}: {e}")).ok()?.to_rgba8();
                 let (w, h) = img.dimensions();
                 Some(SplashImage { texture: ui.add_texture_sampled(device, queue, w, h, &img, UiSampling::TEX), size: (w as f32, h as f32) })
             })
@@ -2107,7 +2107,7 @@ impl Mirror {
         let (ax, ay) = anchor(&hud, "rearviewMirror", slot);
         let read = |png: &str| -> Result<image::RgbaImage> {
             let path = hud_dir.join(format!("{png}.png"));
-            Ok(image::open(mc3_assets::overlay::resolve(&path)).with_context(|| format!("reading {}", path.display()))?.to_rgba8())
+            Ok(crate::data::open_image(mc3_assets::overlay::resolve(&path)).with_context(|| format!("reading {}", path.display()))?.to_rgba8())
         };
         let frames = read("hud_rvmirrors")?;
         let (tw, th) = frames.dimensions();
@@ -2321,7 +2321,7 @@ impl LocalMap {
         };
         let read = |png: &str| -> Result<image::RgbaImage> {
             let path = hud_dir.join(format!("{png}.png"));
-            Ok(image::open(mc3_assets::overlay::resolve(&path)).with_context(|| format!("reading {}", path.display()))?.to_rgba8())
+            Ok(crate::data::open_image(mc3_assets::overlay::resolve(&path)).with_context(|| format!("reading {}", path.display()))?.to_rgba8())
         };
         let mut damage_img = read("hud_map_damage")?;
         tint_green(&mut damage_img, hud_color);

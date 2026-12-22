@@ -4,6 +4,8 @@
 //! section; [`Race`] extracts the parts the engine uses so far: the header, the player start, checkpoints,
 //! opponents and the cutscene list.
 
+#[cfg(test)]
+use crate::fs::OnDisk as _;
 use anyhow::{Result, bail};
 use glam::Vec3;
 
@@ -926,9 +928,9 @@ mod tests {
         let mut stack = vec![root];
         let (mut cuts, mut negative, mut redo) = (0, 0, 0);
         while let Some(d) = stack.pop() {
-            for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            for e in crate::fs::read_dir(&d).into_iter().flatten().flatten() {
                 let p = e.path();
-                if p.is_dir() {
+                if p.dir_on_disk() {
                     stack.push(p);
                     continue;
                 }
@@ -957,9 +959,9 @@ mod tests {
         let mut stack = vec![root];
         let (mut declared, mut parsed, mut kinds) = (0, 0, [0usize; 4]);
         while let Some(d) = stack.pop() {
-            for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            for e in crate::fs::read_dir(&d).into_iter().flatten().flatten() {
                 let p = e.path();
-                if p.is_dir() {
+                if p.dir_on_disk() {
                     stack.push(p);
                     continue;
                 }
@@ -1239,7 +1241,7 @@ FinishingGrid 2
     #[test]
     fn shipped_races_parse() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/tune/race");
-        if !root.is_dir() {
+        if !root.dir_on_disk() {
             return;
         }
         let mut stack = vec![root];
@@ -1247,9 +1249,9 @@ FinishingGrid 2
         let mut ambients = [0usize; 5];
         let (mut shapes, mut lists, mut kinds, mut bad_index) = ([0usize; 3], [0usize; 2], std::collections::BTreeMap::new(), 0);
         while let Some(d) = stack.pop() {
-            for e in std::fs::read_dir(&d).unwrap().flatten() {
+            for e in crate::fs::read_dir(&d).unwrap().flatten() {
                 let p = e.path();
-                if p.is_dir() {
+                if p.dir_on_disk() {
                     stack.push(p);
                 } else if p.extension().is_some_and(|x| x == "rac") {
                     let text = String::from_utf8_lossy(&crate::overlay::read(&p).unwrap()).into_owned();

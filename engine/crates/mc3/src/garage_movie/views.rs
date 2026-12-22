@@ -1,4 +1,6 @@
 //! FUN_0032D4B8 (jump table 0x64F8E0): the garage view of each menu, by the menu's name.
+#[cfg(test)]
+use mc3_assets::fs::OnDisk as _;
 use super::{OVERVIEW, Screen, flash, paint::entry};
 use crate::GarageLive;
 
@@ -183,7 +185,7 @@ mod tests {
             ("ms_vp_350z_04.pck", [3, 3, 0, 0, 0], "Airbags"),
         ] {
             let path = dir.join(file);
-            if !path.exists() {
+            if !path.on_disk() {
                 return;
             }
             let mut p = crate::load_flash(&path).unwrap();

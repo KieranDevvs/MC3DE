@@ -12,6 +12,8 @@
 //! eased upright. The articulated step FUN_004449B8 → FUN_0057D930 (gravity on the links, the joints' limits and
 //! drives) is never reached.
 
+#[cfg(test)]
+use mc3_assets::fs::OnDisk as _;
 use crate::props::Damping;
 use crate::vehicle::{GROUP_GHOST, World, groups};
 use anyhow::{Context, Result, bail};
@@ -430,7 +432,7 @@ mod tests {
 
     #[test]
     fn rider_rag_links_chain_from_the_root_and_hold_the_rest_rotations() {
-        let Ok(text) = std::fs::read_to_string(tune().join("rider.rag")) else { return };
+        let Ok(text) = mc3_assets::fs::read_to_string(tune().join("rider.rag")) else { return };
         let rag = parse_rag(&text).unwrap();
         assert_eq!(rag.ics_bone.as_deref(), Some("root"));
         assert_eq!(rag.bounds.len(), 12);
@@ -451,18 +453,18 @@ mod tests {
         let glb = root.join("engine/riders/rider_00.glb");
         let stand = root.join("assets/rider/shared_anim/rider_stand.anim");
         let (Ok(rag), Ok(bnd), Ok(phys)) = (
-            std::fs::read_to_string(tune().join("rider.rag")),
-            std::fs::read_to_string(tune().join("rider_ragdoll.bnd")),
-            std::fs::read_to_string(tune().join("rider_ragdoll.phys")),
+            mc3_assets::fs::read_to_string(tune().join("rider.rag")),
+            mc3_assets::fs::read_to_string(tune().join("rider_ragdoll.bnd")),
+            mc3_assets::fs::read_to_string(tune().join("rider_ragdoll.phys")),
         ) else {
             return;
         };
-        if !glb.exists() || !stand.exists() {
+        if !glb.on_disk() || !stand.on_disk() {
             return;
         }
         let skin = mc3_assets::skin::Skin::load(&glb).unwrap();
         let joints: Vec<(String, i32, Vec3)> = skin.joints.iter().map(|j| (j.name.clone(), j.parent, j.offset)).collect();
-        let anim = mc3_assets::anim1::parse(&std::fs::read(&stand).unwrap()).unwrap();
+        let anim = mc3_assets::anim1::parse(&mc3_assets::fs::read(&stand).unwrap()).unwrap();
         let ty = Type::load(&joints, &rag, &bnd, &phys, &anim.frames[0], Some([0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])).unwrap();
         assert_eq!(ty.bounds.len(), 12);
         assert_eq!((ty.mass, ty.launch_y, ty.launch_xz), (100.0, 0.5, 1.0));
@@ -486,11 +488,11 @@ mod tests {
         let glb = root.join("engine/riders/rider_00.glb");
         let stand = root.join("assets/rider/shared_anim/rider_stand.anim");
         let (Ok(rag), Ok(bnd), Ok(phys), Ok(skin), Ok(anim)) = (
-            std::fs::read_to_string(tune().join("rider.rag")),
-            std::fs::read_to_string(tune().join("rider_ragdoll.bnd")),
-            std::fs::read_to_string(tune().join("rider_ragdoll.phys")),
+            mc3_assets::fs::read_to_string(tune().join("rider.rag")),
+            mc3_assets::fs::read_to_string(tune().join("rider_ragdoll.bnd")),
+            mc3_assets::fs::read_to_string(tune().join("rider_ragdoll.phys")),
             mc3_assets::skin::Skin::load(&glb),
-            std::fs::read(&stand),
+            mc3_assets::fs::read(&stand),
         ) else {
             return;
         };
@@ -553,12 +555,12 @@ mod tests {
         let glb = root.join("engine/riders/rider_00.glb");
         let stand = root.join("assets/rider/shared_anim/rider_stand.anim");
         let (Ok(pack), Ok(rag), Ok(bnd), Ok(phys), Ok(skin), Ok(anim)) = (
-            std::fs::read(&pack),
-            std::fs::read_to_string(tune().join("rider.rag")),
-            std::fs::read_to_string(tune().join("rider_ragdoll.bnd")),
-            std::fs::read_to_string(tune().join("rider_ragdoll.phys")),
+            mc3_assets::fs::read(&pack),
+            mc3_assets::fs::read_to_string(tune().join("rider.rag")),
+            mc3_assets::fs::read_to_string(tune().join("rider_ragdoll.bnd")),
+            mc3_assets::fs::read_to_string(tune().join("rider_ragdoll.phys")),
             mc3_assets::skin::Skin::load(&glb),
-            std::fs::read(&stand),
+            mc3_assets::fs::read(&stand),
         ) else {
             return;
         };

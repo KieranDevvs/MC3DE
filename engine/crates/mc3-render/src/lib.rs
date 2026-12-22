@@ -2169,7 +2169,7 @@ struct DlssTargets {
     /// Whether this frame follows from the last (no cut in any view).
     follows: std::cell::Cell<bool>,
     count: std::cell::Cell<u32>,
-    last: std::cell::Cell<Option<std::time::Instant>>,
+    last: std::cell::Cell<Option<mc3_assets::time::Instant>>,
 }
 
 impl Targets {
@@ -4960,7 +4960,7 @@ impl Renderer {
             queue.submit([encoder.finish()]);
             *feature = dlss.sdk.feature(queue, targets.size, d.size, d.mode).map_err(|e| log::error!("DLSS: {e}")).ok();
         }
-        let now = std::time::Instant::now();
+        let now = mc3_assets::time::Instant::now();
         let ms = d.last.replace(Some(now)).map_or(0.0, |t| (now - t).as_secs_f32() * 1000.0);
         if let Some(f) = &*feature {
             let inputs = mc3_dlss::Inputs {

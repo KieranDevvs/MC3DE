@@ -1,6 +1,7 @@
 //! Trains (F-43): tracks built from the road graph's railway roads, and trains that run along them, brake to a
 //! stop at the end of the line, wait, and run back. See docs/formats/trains.md for the addresses.
 
+use mc3_assets::fs::OnDisk as _;
 use glam::{Mat4, Vec3, Vec4};
 use mc3_assets::roadgraph::RoadGraph;
 use mc3_assets::train::TrainDef;
@@ -517,7 +518,7 @@ impl CityTrains {
         use anyhow::Context;
         let tune = assets.join("tune").join("city");
         let (train_path, type_path) = (tune.join(format!("{city}.train")), tune.join(format!("{city}.traintype")));
-        if !train_path.exists() || !type_path.exists() {
+        if !train_path.on_disk() || !type_path.on_disk() {
             return Ok(None);
         }
         let graph = RoadGraph::load(assets.join("city").join(city).join(format!("{city}_city.aib")))?;

@@ -4,6 +4,8 @@
 //! The tooling writes `extras.mc3` on two-layer materials (see `GltfExporter.cs`):
 //! `{ kind: "window" | "detail", layerTexture, tint[4], layerScale[2] }`.
 
+#[cfg(test)]
+use crate::fs::OnDisk as _;
 use anyhow::{Context, Result, bail};
 use glam::{Mat4, Vec3};
 use std::path::Path;
@@ -17,6 +19,9 @@ pub mod peds;
 pub mod damage;
 pub mod fogpack;
 pub mod flash;
+pub mod fs;
+pub mod jobs;
+pub mod time;
 pub mod glow;
 pub mod gs;
 pub mod vinyl;
@@ -37,6 +42,14 @@ pub mod traffic;
 pub mod train;
 pub mod tune;
 pub mod unlock;
+
+/// `gltf::import`, which reads the disk itself, through the engine's own files (`fs`).
+fn import_glb(path: &Path) -> gltf::Result<(gltf::Document, Vec<gltf::buffer::Data>, Vec<gltf::image::Data>)> {
+    #[cfg(not(target_arch = "wasm32"))]
+    return gltf::import(overlay::resolve(path));
+    #[cfg(target_arch = "wasm32")]
+    gltf::import_slice(overlay::read(path).map_err(gltf::Error::Io)?)
+}
 
 /// One vertex as the renderer consumes it. `color` uses the PS2 scale (1.0 = neutral, may exceed 1).
 #[repr(C)]
@@ -755,7 +768,7 @@ impl Scene {
     pub fn load(path: impl AsRef<Path>) -> Result<Scene> {
         let path = path.as_ref();
         let (doc, buffers, images) =
-            gltf::import(crate::overlay::resolve(path)).with_context(|| format!("loading {}", path.display()))?;
+            import_glb(path).with_context(|| format!("loading {}", path.display()))?;
 
         let textures = doc
             .textures()
@@ -1805,7 +1818,7 @@ mod data_tests {
     #[test]
     fn exported_car_and_city_scenes_load() {
         let car = engine_dir().join("vp_350z_04.glb");
-        if car.exists() {
+        if car.on_disk() {
             let s = Scene::load(&car).unwrap();
             assert!(!s.instances.is_empty() && !s.meshes.is_empty());
             assert!(s.spawn_shift.is_some());
@@ -1822,7 +1835,7 @@ mod data_tests {
             assert_eq!(logo.states, vec![(3, 0), (4, 1), (9, 15)]);
         }
         let city = engine_dir().join("tokyo_midnight_clear.glb");
-        if city.exists() {
+        if city.on_disk() {
             let s = Scene::load(&city).unwrap();
             assert!(s.instances.len() > 1000);
             assert_eq!(s.city_bounds, Some([-1920.0, -218.84996, -1360.0, 1640.0, 514.95447, 1360.0]));

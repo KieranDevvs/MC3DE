@@ -3,6 +3,7 @@
 //! looping sounds restart at their PS-ADPCM loop-start frame, as on the PS2 SPU2.
 
 use anyhow::{Context, Result, bail};
+#[cfg(not(target_arch = "wasm32"))]
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -744,23 +745,44 @@ impl Mixer {
 /// The audio device and mixer. Cheap to clone handles are not needed: own one per game.
 pub struct Audio {
     mixer: Arc<Mutex<Mixer>>,
+    #[cfg(not(target_arch = "wasm32"))]
     _stream: Option<cpal::Stream>,
 }
 
 impl Audio {
     /// Opens the default output device. Without one (headless runs), returns a silent mixer.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn new() -> Audio {
         let audio = Self::offline();
         let stream = Self::open(audio.mixer.clone()).map_err(|e| log::warn!("audio disabled: {e:#}")).ok();
         Audio { _stream: stream, ..audio }
     }
 
+    /// The browser build's mixer: the page plays what [`Audio::render_page`] mixes.
+    #[cfg(target_arch = "wasm32")]
+    pub fn new() -> Audio {
+        Self::offline()
+    }
+
+    /// Mixes the next frames of interleaved stereo for the page's output at `rate` Hz.
+    #[cfg(target_arch = "wasm32")]
+    pub fn render_page(&self, out: &mut [f32], rate: f32) {
+        let mut m = self.mixer.lock().unwrap();
+        m.output_rate = rate;
+        m.mix(out, 2);
+    }
+
     /// A mixer without an output device; mix with [`Audio::render_offline`].
     pub fn offline() -> Audio {
         let mixer = Arc::new(Mutex::new(Mixer::new(48000.0, 0.55)));
-        Audio { mixer, _stream: None }
+        Audio {
+            mixer,
+            #[cfg(not(target_arch = "wasm32"))]
+            _stream: None,
+        }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn open(mixer: Arc<Mutex<Mixer>>) -> Result<cpal::Stream> {
         let host = cpal::default_host();
         let device = host.default_output_device().context("no audio output device")?;

@@ -288,7 +288,7 @@ mod tests {
     #[test]
     fn the_350z_fully_upgraded() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/engine/audio/vehicles/vp_350z_04.physics.json");
-        let Ok(text) = std::fs::read_to_string(&path) else { return };
+        let Ok(text) = mc3_assets::fs::read_to_string(&path) else { return };
         let v: Value = serde_json::from_str(&text).unwrap();
         let mods: Mods = serde_json::from_value(v["Mods"].clone()).unwrap();
         assert_eq!(mods.power.len(), 7);

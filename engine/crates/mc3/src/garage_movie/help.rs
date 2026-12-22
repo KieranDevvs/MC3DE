@@ -1,6 +1,8 @@
 //! The garage's Select help (`txtHelp`): each shop picks its text from the names of the entered menus and the
 //! highlighted row (garage +0x1C8 + 40 · level) and the highlighted row's status (docs/formats/customisation.md
 //! "Select help").
+#[cfg(test)]
+use mc3_assets::fs::OnDisk as _;
 use super::{paint::entry, views::rows, *};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -142,7 +144,7 @@ mod tests {
     #[test]
     fn the_overlay_takes_a_song_title() {
         let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/flash/garage.pck");
-        if !file.exists() {
+        if !file.on_disk() {
             return;
         }
         let mut p = load_flash(&file).unwrap();
@@ -161,7 +163,7 @@ mod tests {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets");
         let movie = |name: &str| {
             let file = root.join("flash").join(name);
-            file.exists().then(|| {
+            file.on_disk().then(|| {
                 let mut p = load_flash(&file).unwrap();
                 p.step().unwrap();
                 p

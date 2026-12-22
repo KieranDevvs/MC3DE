@@ -3,9 +3,10 @@
 //! screen, so frames are drawn 4:3, centred on black. The video clock is the wall clock from the first frame;
 //! the soundtrack starts with it.
 
+use mc3_assets::fs::OnDisk as _;
 use anyhow::{Context, Result, bail};
 use mc3_render::ui::{Sprite, UiTexture};
-use std::fs::File;
+use mc3_assets::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
@@ -121,7 +122,7 @@ pub fn tokyo_tutorial(name: &str, session_city: i32) -> Option<String> {
 
 pub fn resolve(name: &str, movies_dir: &Path) -> (PathBuf, PathBuf) {
     let p = Path::new(name);
-    let base = if p.extension().is_some() { p.with_extension("") } else if p.is_absolute() || p.exists() { p.to_path_buf() } else { movies_dir.join(name.to_lowercase()) };
+    let base = if p.extension().is_some() { p.with_extension("") } else if p.is_absolute() || p.on_disk() { p.to_path_buf() } else { movies_dir.join(name.to_lowercase()) };
     (base.with_extension("mjv"), base.with_extension("wav"))
 }
 
@@ -186,7 +187,7 @@ mod tests {
     #[test]
     fn frame_timing_follows_the_rate() {
         let dir = std::env::temp_dir().join("mc3_movie_test");
-        std::fs::create_dir_all(&dir).unwrap();
+        mc3_assets::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("t.mjv");
         let mut d = b"MJV1".to_vec();
         for v in [2u32, 2, 30000, 1001, 2] {
@@ -195,7 +196,7 @@ mod tests {
         for v in [48u64, 48, 48] {
             d.extend(v.to_le_bytes());
         }
-        std::fs::write(&path, d).unwrap();
+        mc3_assets::fs::write(&path, d).unwrap();
         let m = MovieFile::open(&path).unwrap();
         assert_eq!(m.frames(), 2);
         assert_eq!(m.frame_at(0.0), Some(0));

@@ -117,7 +117,7 @@ mod tests {
     #[test]
     fn shipped_files_parse() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/cutscene");
-        let Ok(dirs) = std::fs::read_dir(&root) else { return };
+        let Ok(dirs) = crate::fs::read_dir(&root) else { return };
         let mut n = 0;
         for d in dirs.flatten() {
             if let Ok(t) = crate::overlay::read_to_string(d.path().join("cast.cs")) {

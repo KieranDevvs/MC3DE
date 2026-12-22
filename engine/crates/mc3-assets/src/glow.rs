@@ -92,7 +92,7 @@ mod tests {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/tune");
         let mut counts = (0, 0, 0);
         for (dir, ext) in [("effects", "mcglow"), ("hdr", "mcfbglowparams"), ("effects", "mcstarfield")] {
-            let Ok(entries) = std::fs::read_dir(root.join(dir)) else { continue };
+            let Ok(entries) = crate::fs::read_dir(root.join(dir)) else { continue };
             for e in entries.flatten() {
                 let p = e.path();
                 if p.extension().is_some_and(|x| x == ext) {

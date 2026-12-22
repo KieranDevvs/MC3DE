@@ -879,7 +879,7 @@ mod tests {
     #[test]
     fn every_bank_program_runs() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/engine/audio/banks");
-        let Ok(rd) = std::fs::read_dir(&dir) else { return };
+        let Ok(rd) = mc3_assets::fs::read_dir(&dir) else { return };
         let (mut sounds, mut sequenced, mut failed) = (0, 0, 0);
         for e in rd.flatten() {
             let bank = crate::Bank::load(e.path()).unwrap();

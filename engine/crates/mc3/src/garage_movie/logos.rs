@@ -1,4 +1,6 @@
 //! Detail Shop image strips. FUN_004AF280 slots 1 and 2 use separate name lists.
+#[cfg(test)]
+use mc3_assets::fs::OnDisk as _;
 use super::{paint::entry, *};
 use mc3_assets::{plate, vinyl::VinylPacks};
 
@@ -366,8 +368,8 @@ mod tests {
         let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets");
         let file = assets.join("flash/ds_vp_350z_04.pck");
         let names = assets.join("tune/vehicle/customdata/logotextures.txt");
-        if !file.exists() || !names.exists() { return; }
-        let text = std::fs::read_to_string(names).unwrap();
+        if !file.on_disk() || !names.on_disk() { return; }
+        let text = mc3_assets::fs::read_to_string(names).unwrap();
         let tables = [list(&text, "big"), list(&text, "logos")];
         let mut p = load_flash(&file).unwrap();
         p.step().unwrap();
@@ -411,10 +413,10 @@ mod tests {
         let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets");
         let file = assets.join("flash/ds_vp_350z_04.pck");
         let names = assets.join("tune/vehicle/customdata/logotextures.txt");
-        if !file.exists() || !names.exists() {
+        if !file.on_disk() || !names.on_disk() {
             return;
         }
-        let text = std::fs::read_to_string(names).unwrap();
+        let text = mc3_assets::fs::read_to_string(names).unwrap();
         for (buttons, strip, price) in [
             (&[8192, 8192, 64, 64, 64, 64, 8192][..], 0, 200),
             (&[8192, 8192, 64, 64, 8192, 64, 64, 8192], 1, 200),

@@ -940,7 +940,7 @@ mod tests {
 
     fn ducati() -> Option<Clips> {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/resources/vehicle/vp_ducati_999r_04/vp_ducati_999r_04_g.pck");
-        Clips::read(&std::fs::read(path).ok()?).ok()
+        Clips::read(&mc3_assets::fs::read(path).ok()?).ok()
     }
 
     fn partners() -> Vec<i32> {
@@ -1017,7 +1017,7 @@ mod tests {
     fn riding_plays_the_cloth_clip_by_speed() {
         let Some(clips) = ducati() else { return };
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/resources/vehicle");
-        let (Ok(decal), Ok(ppf)) = (std::fs::read(dir.join("decal.pck")), std::fs::read(dir.join("rider.ppf"))) else { return };
+        let (Ok(decal), Ok(ppf)) = (mc3_assets::fs::read(dir.join("decal.pck")), mc3_assets::fs::read(dir.join("rider.ppf"))) else { return };
         let cloth = |record| packclip::read_cloth(&decal, &ppf, record).unwrap();
         let mut r = Rider::new(clips.with_cloth(cloth(0)), partners());
         let mut b = Bike { gear: 2, rows: Mat3::IDENTITY, wobble: -1.0, velocity: Vec3::new(0.0, 0.0, -30.0), speed: 30.0, throttle: 1.0, ..Default::default() };

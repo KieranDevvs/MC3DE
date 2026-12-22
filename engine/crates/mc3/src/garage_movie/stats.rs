@@ -298,8 +298,8 @@ mod tests {
 
     fn figures(model: &str) -> Option<Figures> {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out");
-        let v = std::fs::read(root.join(format!("engine/audio/vehicles/{model}.physics.json"))).ok()?;
-        let list = std::fs::read(root.join("assets/tune/vehicle/vehicle.lst")).ok()?;
+        let v = mc3_assets::fs::read(root.join(format!("engine/audio/vehicles/{model}.physics.json"))).ok()?;
+        let list = mc3_assets::fs::read(root.join("assets/tune/vehicle/vehicle.lst")).ok()?;
         let list = String::from_utf8_lossy(&list);
         let i = list
             .lines()

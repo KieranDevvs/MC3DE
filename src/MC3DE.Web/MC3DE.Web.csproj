@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+
+  <!-- The disc tool in the browser (PC-09): the same commands as mc3de, run by web/extract-worker.js. -->
+  <ItemGroup>
+    <ProjectReference Include="..\MC3DE.Formats\MC3DE.Formats.csproj" />
+    <Compile Include="..\MC3DE.Tool\**\*.cs" Exclude="..\MC3DE.Tool\obj\**;..\MC3DE.Tool\bin\**" LinkBase="Tool" />
+    <PackageReference Include="System.CommandLine" Version="2.0.0" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>mc3de</AssemblyName>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Only the framework is trimmed: the tool and System.CommandLine stay whole, and it reads JSON by reflection. -->
+    <TrimMode>partial</TrimMode>
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+    <CompressionEnabled>false</CompressionEnabled>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <WasmFingerprintAssets>false</WasmFingerprintAssets>
+  </PropertyGroup>
+
+  <!-- The browser runtime's version, so that a build does not depend on which SDK patch is installed. -->
+  <Target Name="PinBrowserRuntime" BeforeTargets="ProcessFrameworkReferences">
+    <ItemGroup>
+      <KnownWebAssemblySdkPack Condition="'%(TargetFramework)' == 'net10.0'">
+        <WebAssemblySdkPackVersion>10.0.13</WebAssemblySdkPackVersion>
+      </KnownWebAssemblySdkPack>
+      <KnownRuntimePack Condition="'%(TargetFramework)' == 'net10.0'">
+        <LatestRuntimeFrameworkVersion>10.0.13</LatestRuntimeFrameworkVersion>
+      </KnownRuntimePack>
+      <KnownFrameworkReference Condition="'%(TargetFramework)' == 'net10.0'">
+        <LatestRuntimeFrameworkVersion>10.0.13</LatestRuntimeFrameworkVersion>
+      </KnownFrameworkReference>
+    </ItemGroup>
+  </Target>
+
+</Project>

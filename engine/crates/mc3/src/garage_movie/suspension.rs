@@ -1,4 +1,6 @@
 //! Chassis options outside the ordinary performance price tables.
+#[cfg(test)]
+use mc3_assets::fs::OnDisk as _;
 use super::*;
 
 const TYPES: [(&str, &str, usize); 2] = [("Airbags", "Airbag", 6), ("Hydraulics", "Hydraulics", 2)];
@@ -170,7 +172,7 @@ mod tests {
     fn status_rows_share_air_purchase_but_not_hydraulics() {
         let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../../out/assets/flash/ms_vp_impalass_96.pck");
-        if !file.exists() {
+        if !file.on_disk() {
             return;
         }
         let mut p = load_flash(&file).unwrap();

@@ -9,6 +9,8 @@
 //! ```
 //! `;` lines are comments (the exporter's scene paths, e.g. `;|occluders|boxOccluders|box2 [0]`).
 
+#[cfg(test)]
+use crate::fs::OnDisk as _;
 use anyhow::{Context, Result, bail};
 use glam::{Vec3, Vec4};
 use std::path::Path;
@@ -148,7 +150,7 @@ mod tests {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/city");
         for city in ["atlanta", "detroit", "sd", "tokyo"] {
             let path = dir.join(city).join(format!("{city}.occlude"));
-            if path.exists() {
+            if path.on_disk() {
                 let o = Occluders::load(&path).unwrap();
                 assert!(!o.geoms.is_empty(), "{city}");
             }

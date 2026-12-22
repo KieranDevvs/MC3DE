@@ -7,7 +7,6 @@ license.workspace = true
 [dependencies]
 anyhow = "1.0.105"
 env_logger = "0.11.12"
-gilrs = "0.11.2"
 glam = "0.33"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
 log = "0.4.35"
@@ -22,3 +21,16 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 wgpu = "30.0.2"
 winit = "0.30.13"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+gilrs = "0.11.2"
+
+# The browser build (PC-09): the page's canvas, clocks and random numbers.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { version = "0.4.3", features = ["wasm_js"] }
+js-sys = "0.3.107"
+miniz_oxide = "0.8.9"
+wasm-bindgen = "0.2.130"
+wasm-bindgen-futures = "0.4.80"
+web-sys = { version = "0.3.107", features = ["OffscreenCanvas", "console"] }
+winit = { version = "0.30.13", features = ["serde"] }

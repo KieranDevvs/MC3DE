@@ -235,7 +235,7 @@ impl Voice for Device<'_> {
             let _ = tx.send(Ok(sound.clone()));
         } else {
             let path = StreamVoice::path(&self.voice.root, song);
-            std::thread::spawn(move || {
+            mc3_assets::jobs::spawn("stream load", None, move || {
                 let _ = tx.send(mc3_audio::load_rstm(&path));
             });
         }

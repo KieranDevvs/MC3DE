@@ -659,6 +659,8 @@ fn fs_train_alpha(in: VertexOut) -> @location(0) vec4<f32> {
         }
     }
     discard;
+    // WGSL asks for a value here too (DX12 and the browser refuse the shader without one).
+    return vec4<f32>(0.0);
 }
 
 @fragment

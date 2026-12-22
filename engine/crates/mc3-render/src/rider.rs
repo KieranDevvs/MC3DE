@@ -2,6 +2,8 @@
 //! each class draw (FUN_003BF3D0 …) sets before FUN_002B26E8 draws the batch's passes, resolved into the parameters of
 //! the one fragment that folds both passes (scene.wgsl, flags bit 27).
 
+#[cfg(test)]
+use mc3_assets::fs::OnDisk as _;
 use mc3_assets::RiderPasses;
 
 /// A resolved rider material: the passes' mem 42, mem 53, the reflection's texture-matrix scale and the blend.
@@ -249,7 +251,7 @@ mod tests {
     #[test]
     fn starter_entry_splits_only_the_leading_cloth_batch() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/engine/riders");
-        if !root.join("rider_62.glb").exists() { return; }
+        if !root.join("rider_62.glb").on_disk() { return; }
         let mut leading = Vec::new();
         for slot in 56..=69 {
             let mut scene = mc3_assets::Scene::load(root.join(format!("rider_{slot:02}.glb"))).unwrap();

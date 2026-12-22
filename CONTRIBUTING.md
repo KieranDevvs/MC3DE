@@ -35,12 +35,20 @@ last frames of a drive with a 16-sample picture of each. With both set, `python 
 option still starts off. Such builds are for private use: the game does not show the NVIDIA marks that the SDK's licence
 asks of a build passed on.
 
+### The browser build
+
+`rustup target add wasm32-unknown-unknown` once, then `python tools/release_web.py`. The script builds the engine
+(`engine/crates/mc3/src/web.rs` is its front door), writes its JavaScript with `web/glue` (wasm-bindgen's library, so no
+separate tool is installed) and publishes the disc tool (`src/MC3DE.Web`, which is not in `MC3DE.slnx`: the desktop
+builds never need it). How the parts meet is in `docs/engine/browser.md`. Engine code must not touch the disk, clock or
+threads directly: use `mc3_assets::fs`, `time` and `jobs`, which are `std` on the desktop.
+
 ## Architecture
 
 ```
 disc (.iso) ──setup──> game/ ──MC3DE.Tool exports──> out/engine/ (glTF, audio, tunes, strings, movies)
                                                           │
-                                       engine/ (Rust, wgpu) loads only out/engine + out/assets/tune
+                                       engine/ (Rust, wgpu) loads out/engine, out/assets and out/png
 ```
 
 | Part | Language | Role |
@@ -54,6 +62,7 @@ disc (.iso) ──setup──> game/ ──MC3DE.Tool exports──> out/engine/
 | `engine/crates/mc3-dlss` | Rust, C | PC-only: the calls into NVIDIA's DLSS SDK; a stub without it. |
 | `engine/crates/mc3-audio` | Rust | cpal mixer, PS-ADPCM and WAV decoding, banks. |
 | `engine/crates/mc3` | Rust | The game: car simulation (`carsim`), camera, input, sound models, HUD, particles, movies, main loop. |
+| `src/MC3DE.Web`, `web/` | C#, JavaScript | PC-only: the browser build's disc tool and page (`docs/engine/browser.md`). |
 | `tools/` | PowerShell / Python | Ghidra headless scripts, ISO extraction, VU disassembler. |
 
 Documentation:

@@ -971,7 +971,7 @@ mod tests {
     #[test]
     fn reads_extracted_libraries() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/resources/prop");
-        let Ok(entries) = std::fs::read_dir(&dir) else { return };
+        let Ok(entries) = crate::fs::read_dir(&dir) else { return };
         let mut total = 0;
         for e in entries.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();

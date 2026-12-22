@@ -118,12 +118,12 @@ mod tests {
     #[test]
     fn default_keeps_the_constructor_values() {
         let dir = std::env::temp_dir().join(format!("mc3_surfaces_{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("physicslist.txt"), "alley\r\ndefault\r\n").unwrap();
-        std::fs::write(dir.join("default.physicst"), "type: SURFACE\nmtl default {\n\telasticity: 0.0\n\tfriction: 0.3\n}\n").unwrap();
-        std::fs::write(dir.join("alley.physicst"), "type: SURFACE\nmtl alley {\n\tfriction: 0.9\n}\n").unwrap();
+        mc3_assets::fs::create_dir_all(&dir).unwrap();
+        mc3_assets::fs::write(dir.join("physicslist.txt"), "alley\r\ndefault\r\n").unwrap();
+        mc3_assets::fs::write(dir.join("default.physicst"), "type: SURFACE\nmtl default {\n\telasticity: 0.0\n\tfriction: 0.3\n}\n").unwrap();
+        mc3_assets::fs::write(dir.join("alley.physicst"), "type: SURFACE\nmtl alley {\n\tfriction: 0.9\n}\n").unwrap();
         let s = Surfaces::load(&dir).unwrap();
-        std::fs::remove_dir_all(&dir).unwrap();
+        mc3_assets::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(s.list[0], Surface::default_surface());
         assert_eq!((s.list[1].name.as_str(), s.list[1].friction, s.list.len()), ("alley", 0.9, 2));
     }

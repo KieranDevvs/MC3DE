@@ -1,5 +1,7 @@
 //! The Detail Shop's custom window decal: eight letters for the front or rear window in one of thirteen fonts
 //! (customisation.md "Custom window lettering").
+#[cfg(test)]
+use mc3_assets::fs::OnDisk as _;
 use super::{paint::entry, *};
 use crate::garage::Lettering;
 use mc3_assets::vinyl::VinylPacks;
@@ -202,7 +204,7 @@ fn show(app: &mut App, packs: Option<&VinylPacks>, text: &Lettering) {
 #[test]
 fn the_movie_debits_the_decal_on_entry_and_scrolls_the_letters() {
     let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/flash/ds_vp_350z_04.pck");
-    if !file.exists() {
+    if !file.on_disk() {
         return;
     }
     let mut p = load_flash(&file).unwrap();

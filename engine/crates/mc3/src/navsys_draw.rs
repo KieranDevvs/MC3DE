@@ -1,4 +1,6 @@
 //! Career map background, city and title (U-04, FUN_00276318).
+#[cfg(test)]
+use mc3_assets::fs::OnDisk as _;
 use std::path::Path;
 
 use anyhow::{Context, Result, ensure};
@@ -208,7 +210,7 @@ mod tests {
     fn career_viewports_use_the_ps2_tune() {
         let path =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/tune/hud/dynamic/ps2map_1_player_game-player_0.hudmapglobalcareer");
-        if !path.is_file() {
+        if !path.file_on_disk() {
             return;
         }
         let t = Tune::load(path).unwrap();

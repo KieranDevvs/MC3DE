@@ -1,4 +1,6 @@
 //! Free body presets and named component finishes from the vehicle movie and decal.pck.
+#[cfg(test)]
+use mc3_assets::fs::OnDisk as _;
 use super::*;
 use mc3_assets::paint::PaintJob;
 
@@ -527,10 +529,10 @@ mod tests {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets");
         let file = dir.join("flash/ps_vp_350z_04.pck");
         let dir = dir.join("resources/vehicle");
-        if !file.exists() || !dir.join("decal.pck").exists() || !dir.join("decal.ppf").exists() { return; }
+        if !file.on_disk() || !dir.join("decal.pck").on_disk() || !dir.join("decal.ppf").on_disk() { return; }
         let packs = mc3_assets::vinyl::VinylPacks::new(
-            std::fs::read(dir.join("decal.pck")).unwrap(),
-            std::fs::read(dir.join("decal.ppf")).unwrap(),
+            mc3_assets::fs::read(dir.join("decal.pck")).unwrap(),
+            mc3_assets::fs::read(dir.join("decal.ppf")).unwrap(),
         ).unwrap();
         let mut p = load_flash(&file).unwrap();
         p.step().unwrap();
@@ -580,7 +582,7 @@ mod tests {
     fn gloss_movie_named_preset_and_custom_gate() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets");
         let file = dir.join("flash/ps_vp_350z_04.pck");
-        if !file.exists() {
+        if !file.on_disk() {
             return;
         }
         let read = |name: &str| {
@@ -650,7 +652,7 @@ mod tests {
     #[test]
     fn rows_go_by_name_where_a_movie_leaves_some_out() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets");
-        if !dir.join("flash/ps_vp_skully_01.pck").exists() || !dir.join("resources/vehicle/decal.pck").exists() { return; }
+        if !dir.join("flash/ps_vp_skully_01.pck").on_disk() || !dir.join("resources/vehicle/decal.pck").on_disk() { return; }
         let read = |name: &str| mc3_assets::overlay::read(dir.join("resources/vehicle").join(name)).unwrap();
         let packs = mc3_assets::vinyl::VinylPacks::new(read("decal.pck"), read("decal.ppf")).unwrap();
         let shop = Catalog {
@@ -678,7 +680,7 @@ mod tests {
     #[test]
     fn fitted_rows() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets");
-        if !dir.join("flash/ps_vp_350z_04.pck").exists() || !dir.join("resources/vehicle/decal.pck").exists() { return; }
+        if !dir.join("flash/ps_vp_350z_04.pck").on_disk() || !dir.join("resources/vehicle/decal.pck").on_disk() { return; }
         let read = |name: &str| mc3_assets::overlay::read(dir.join("resources/vehicle").join(name)).unwrap();
         let packs = mc3_assets::vinyl::VinylPacks::new(read("decal.pck"), read("decal.ppf")).unwrap();
         let shop = Catalog {
@@ -722,7 +724,7 @@ mod tests {
 fn every_paint_shop_row_resolves() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets");
     let read = |name: &str| mc3_assets::overlay::read(dir.join("resources/vehicle").join(name));
-    let (Ok(pck), Ok(ppf), Ok(movies)) = (read("decal.pck"), read("decal.ppf"), std::fs::read_dir(dir.join("flash"))) else { return };
+    let (Ok(pck), Ok(ppf), Ok(movies)) = (read("decal.pck"), read("decal.ppf"), mc3_assets::fs::read_dir(dir.join("flash"))) else { return };
     let packs = mc3_assets::vinyl::VinylPacks::new(pck, ppf).unwrap();
     let shop = Catalog {
         lists: Catalog::lists(&packs).unwrap(), pending: None, wheel_preview: None, tint_preview: None,

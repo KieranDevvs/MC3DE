@@ -8,6 +8,8 @@
 //! (the insert FUN_0020C900 and the lookup FUN_0020C8C8), and a place at an occupied depth keeps the clip there,
 //! swapping in the new character (FUN_0020C0E8).
 
+#[cfg(test)]
+use mc3_assets::fs::OnDisk as _;
 use anyhow::Result;
 use mc3_assets::flash::{Character, FlashPack, Record};
 use std::collections::{BTreeMap, HashMap};
@@ -1571,7 +1573,7 @@ mod tests {
     #[test]
     fn composed_buttons_are_found() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/flash");
-        let find = |name: &str| Some(Buttons::find(&FlashPack::parse(std::fs::read(dir.join(name)).ok()?).unwrap()));
+        let find = |name: &str| Some(Buttons::find(&FlashPack::parse(mc3_assets::fs::read(dir.join(name)).ok()?).unwrap()));
         let Some(map) = find("navsys.pck") else { return };
         assert_eq!(map.blanks, [31]);
         assert_eq!(map.names, [(18, 4), (19, 8)]);
@@ -1584,7 +1586,7 @@ mod tests {
     #[test]
     fn legal_screen_plays_onto_the_stage() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/flash");
-        if !dir.join("legal_en.pck").is_file() { return; }
+        if !dir.join("legal_en.pck").file_on_disk() { return; }
         for lang in ["en", "fr", "de", "it", "es"] {
             let data = mc3_assets::overlay::read(dir.join(format!("legal_{lang}.pck"))).unwrap();
             let mut p = Player::new(FlashPack::parse(data).unwrap()).unwrap();
