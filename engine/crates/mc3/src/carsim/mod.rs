@@ -3,6 +3,7 @@
 //! interim Rapier vehicle (checklist GU-06) and these components are exercised by unit tests and the sound inputs.
 #![allow(dead_code)]
 
+pub mod buoyancy;
 pub mod engine;
 pub mod transmission;
 pub mod tune;

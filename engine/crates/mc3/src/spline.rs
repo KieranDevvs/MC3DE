@@ -818,8 +818,9 @@ pub fn beyond_corner(corridor: &crate::corridor::Corridor, p: V2, snap: bool) ->
 /// FUN_005AEA98 (corridor vt+0x88) with FUN_00408FE0's cell: the second spline's start beyond the next corner.
 /// From vt+0x78 (FUN_005AFE98, snapped) the corner's edge point and side; cell i = the segment nearest that point
 /// (FUN_005A9260), + 1 when the point is past half way along it (FUN_005A93F8 > 0.5); none unless 0 < i < count − 1.
-/// With E(k) cell k's edge point on that side (second with the side flag, else first), d1 = unit(E(i) − E(i − 1)) and
-/// d2 = unit(E(i + 1) − E(i)) (each (1, 0) below 1e−12), the direction is unit(d2 − d1) (likewise); the point is the
+/// With E(k) cell k's edge point on that side (second with the side flag, else first), d1 = unit(E(i − 1) − E(i)) (back
+/// along the edge, 0x5AEB94 / 0x5AEBEC) and d2 = unit(E(i + 1) − E(i)) (each (1, 0) below 1e−12), the direction is
+/// unit(d2 − d1) (likewise), forward along the edge halfway between its two segments; the point is the
 /// edge point moved min(0.1 · w, 0.5) toward cell i's other edge point, w the cell's width. Returns (point,
 /// direction, i); FUN_00408FE0 takes the cell the same way (FUN_005A9260 + 1 past half way) from the point.
 pub fn second_start(corridor: &crate::corridor::Corridor, p: V2) -> Option<(V2, V2, usize)> {
@@ -840,7 +841,7 @@ pub fn second_start(corridor: &crate::corridor::Corridor, p: V2) -> Option<(V2, 
         if l2 < 1e-12 { (1.0, 0.0) } else { (v.0 / l2.sqrt(), v.1 / l2.sqrt()) }
     };
     let (e0, e1, e2) = (e(i - 1), e(i), e(i + 1));
-    let d1 = unit((e1.0 - e0.0, e1.1 - e0.1));
+    let d1 = unit((e0.0 - e1.0, e0.1 - e1.1));
     let d2 = unit((e2.0 - e1.0, e2.1 - e1.1));
     let dir = unit((d2.0 - d1.0, d2.1 - d1.1));
     let other = if side { first(&cells[i]) } else { second(&cells[i]) };
@@ -1837,6 +1838,8 @@ pub fn plan(v: &NavView, state: &mut TurnState) -> Option<Goal> {
         return None;
     }
     state.update(cells, v.frame, v.pos);
+    // The queries by the turn side read the corridor's +0x388 this update has just written.
+    let v = &NavView { turn: state.turn, ..*v };
     if cells.len() - v.current < 3 {
         return None;
     }
@@ -1928,9 +1931,9 @@ mod tests {
         let b = beyond_corner(&corridor, (0.0, -79.0), true).expect("a corner");
         assert_eq!((b.edge, b.side), ((5.0, 55.0), 0));
         let (p, d, c) = second_start(&corridor, (0.0, -79.0)).expect("a start");
-        // The edge point moved 0.5 toward the cell's other edge point; the direction is the turn of the first edge.
+        // The edge point moved 0.5 toward the cell's other edge point; the direction is halfway round the corner.
         assert!((((p.0 - 5.0).powi(2) + (p.1 - 55.0).powi(2)).sqrt() - 0.5).abs() < 1e-4, "{p:?}");
-        assert!((d.0 * d.0 + d.1 * d.1 - 1.0).abs() < 1e-4);
+        assert!((d.0 * d.0 + d.1 * d.1 - 1.0).abs() < 1e-4 && 0.3 < d.0 && 0.3 < d.1, "{d:?}");
         assert!(0 < c && c < corridor.cells.len() - 1);
     }
 
@@ -2200,9 +2203,9 @@ mod tests {
         let mut state = TurnState::default();
         let v = NavView { corridor: &corridor, current: 0, frame: &frame, turn: false, pos: (5.0, 0.0), dir: (1.0, 0.0), speed: 20.0, two_wheel: false };
         let g = plan(&v, &mut state).expect("a goal");
-        // The goal lies ahead of the car within the arc's 18 m, turning toward the bend (+z).
+        // The goal lies ahead of the car within the arc's 18 m and inside the lane (40 m out it may swing wide first).
         let ahead = g.point.0 - 5.0;
-        assert!(0.0 < ahead && ahead <= 18.5 && 0.0 < g.point.1, "{g:?}");
+        assert!(0.0 < ahead && ahead <= 18.5 && g.point.1.abs() < 5.0, "{g:?}");
     }
 
     #[test]
@@ -2239,5 +2242,25 @@ mod tests {
         let k = Candidates { a: Some(1.0), ..Default::default() };
         assert_eq!(choose(&k), Choice::Radius { radius: STRAIGHT, capped: true });
         assert_eq!(choose(&Candidates::default()), Choice::Wall);
+    }
+
+    #[test]
+    fn the_plan_reads_the_turn_side_it_has_just_found() {
+        use crate::corridor::{Cell, Corridor, Frame};
+        // North along +z, then east along +x round the inside corner (5, 55): the plan's choice between the two target
+        // arcs goes by the turn side (+0x388), which the plan itself writes first, so the caller's copy changes nothing.
+        let mut cells: Vec<Cell> = (0..5).map(|k| Cell { left: [5.0, k as f32 * 20.0 - 40.0], right: [-5.0, k as f32 * 20.0 - 40.0] }).collect();
+        cells.push(Cell { left: [5.0, 55.0], right: [-5.0, 65.0] });
+        cells.extend((1..4).map(|k| Cell { left: [5.0 + k as f32 * 20.0, 55.0], right: [5.0 + k as f32 * 20.0, 65.0] }));
+        let corridor = Corridor { cells, ..Default::default() };
+        let frame = Frame::at(&corridor.cells, 2);
+        let run = |turn: bool| {
+            let v = NavView { corridor: &corridor, current: 2, frame: &frame, turn, pos: (-2.0, 10.0), dir: (0.0, 1.0), speed: 0.0, two_wheel: false };
+            let mut st = TurnState::default();
+            (plan(&v, &mut st).map(|g| g.radius), st)
+        };
+        let ((a, st), (b, _)) = (run(false), run(true));
+        assert!(st.seen && a.is_some(), "{a:?} {st:?}");
+        assert_eq!(a, b);
     }
 }

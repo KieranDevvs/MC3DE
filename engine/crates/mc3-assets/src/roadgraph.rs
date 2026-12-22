@@ -67,9 +67,14 @@ pub struct Road {
     pub kind: u8,
     /// +0x08 the road's centre (x, z): it matches the centroid of the road's edge starts; the route planner
     /// (FUN_00505B48) measures directions to it.
-    pub unknown_08: [f32; 2],
-    /// +0x18 (copied to +0x1C).
-    pub unknown_18: f32,
+    pub centre: [f32; 2],
+    /// +0x10 / +0x14: the axis of the intersection's ellipse (x, z): (1, 0) from the constructor FUN_00504090, else the
+    /// city's `.override` (`RoadGraph::apply_overrides`).
+    pub axis: [f32; 2],
+    /// +0x18: the ellipse's half length along the axis.
+    pub radius: f32,
+    /// +0x1C: its half width across it (the file's radius copied, or the `.override`'s).
+    pub half_width: f32,
     /// +0x2C edge indices, count at +0x04 (a byte).
     pub edges: Vec<u16>,
     /// +0x30 linked road indices, count at +0x03 (a byte).
@@ -276,7 +281,7 @@ impl RoadGraph {
         for &s in &starts {
             let bias = match heading {
                 Some((pos, dir)) if biased => {
-                    let c = self.roads[s as usize].unknown_08;
+                    let c = self.roads[s as usize].centre;
                     let (dx, dz) = (c[0] - pos.x, c[1] - pos.z);
                     let len = (dx * dx + dz * dz).sqrt();
                     let inv = if len > 0.0 { 1.0 / len } else { 0.0 };
@@ -507,7 +512,47 @@ impl RoadGraph {
     pub fn load(path: impl AsRef<Path>) -> Result<RoadGraph> {
         let path = path.as_ref();
         let data = crate::overlay::read(path).with_context(|| format!("reading {}", path.display()))?;
-        RoadGraph::parse(&data).with_context(|| format!("parsing {}", path.display()))
+        let mut g = RoadGraph::parse(&data).with_context(|| format!("parsing {}", path.display()))?;
+        // `<assets>/city/<city>/<city>_city.aib` → `<assets>/tune/race/<city>.override`, read with the graph (0x5032CC).
+        let city = path.file_stem().and_then(|s| s.to_str()).and_then(|s| s.strip_suffix("_city"));
+        if let (Some(city), Some(assets)) = (city, path.ancestors().nth(3)) {
+            if let Ok(b) = crate::overlay::read(assets.join("tune/race").join(format!("{city}.override"))) {
+                g.apply_overrides(&String::from_utf8_lossy(&b));
+            }
+        }
+        Ok(g)
+    }
+
+    /// The `.override` file (FUN_005032F0): `NumIntersectionRoad n`, then `IntersectionRoad { … }` with n entries
+    /// (FUN_00503440), each `Ellipse id x y z dx dy dz a b` or `id x y z r` (a circle, axis (1, 0)). The id is not used:
+    /// an entry goes to the road whose centre is nearest within that road's own radius as it then stands
+    /// (FUN_00503598), whose centre, axis (made a unit vector) and radii it replaces (FUN_00504430).
+    pub fn apply_overrides(&mut self, text: &str) {
+        let mut words = text.split_whitespace();
+        let count = words.by_ref().skip_while(|w| *w != "NumIntersectionRoad").nth(1).and_then(|w| w.parse::<usize>().ok()).unwrap_or(0);
+        let mut words = words.skip_while(|w| *w != "{").skip(1).peekable();
+        for _ in 0..count {
+            let ellipse = words.next_if_eq(&"Ellipse").is_some();
+            let v: Vec<f32> = words.by_ref().take(if ellipse { 9 } else { 5 }).map_while(|w| w.parse().ok()).collect();
+            let (x, z, axis, radius, half_width) = match (ellipse, v[..].len()) {
+                (true, 9) => (v[1], v[3], [v[4], v[6]], v[7], v[8]),
+                (false, 5) => (v[1], v[3], [1.0, 0.0], v[4], v[4]),
+                _ => return,
+            };
+            let mut best = (f32::MAX, None);
+            for (i, r) in self.roads.iter().enumerate() {
+                let d = ((r.centre[0] - x).powi(2) + (r.centre[1] - z).powi(2)).sqrt();
+                if d < r.radius && d < best.0 {
+                    best = (d, Some(i));
+                }
+            }
+            if let Some(i) = best.1 {
+                let l = (axis[0] * axis[0] + axis[1] * axis[1]).sqrt();
+                let k = if 0.0 < l { 1.0 / l } else { 0.0 };
+                let r = &mut self.roads[i];
+                (r.centre, r.axis, r.radius, r.half_width) = ([x, z], [axis[0] * k, axis[1] * k], radius, half_width);
+            }
+        }
     }
 
     pub fn parse(data: &[u8]) -> Result<RoadGraph> {
@@ -886,8 +931,8 @@ fn parse_road(b: &[u8]) -> Result<Road> {
     let name = String::from_utf8_lossy(&raw[..end]).into_owned();
     let kind = take(&mut p, 1)?[0];
     let f = take(&mut p, 8)?;
-    let unknown_08 = [f32_at(f, 0), f32_at(f, 4)];
-    let unknown_18 = f32_at(take(&mut p, 4)?, 0);
+    let centre = [f32_at(f, 0), f32_at(f, 4)];
+    let radius = f32_at(take(&mut p, 4)?, 0);
     // Counts are read as s16 and stored as bytes.
     let n = (i16_at(take(&mut p, 2)?, 0) as u16 & 0xFF) as usize;
     let e = take(&mut p, n * 2)?;
@@ -895,7 +940,7 @@ fn parse_road(b: &[u8]) -> Result<Road> {
     let n = (i16_at(take(&mut p, 2)?, 0) as u16 & 0xFF) as usize;
     let l = take(&mut p, n * 2)?;
     let links = (0..n).map(|i| u16_at(l, i * 2)).collect();
-    Ok(Road { name, kind, unknown_08, unknown_18, edges, links })
+    Ok(Road { name, kind, centre, axis: [1.0, 0.0], radius, half_width: radius, edges, links })
 }
 
 #[cfg(test)]
@@ -941,6 +986,37 @@ mod tests {
         road.extend_from_slice(&0i16.to_le_bytes());
         chunk(0x4107, &road);
         d
+    }
+
+    #[test]
+    fn overrides_shape_the_nearest_road() {
+        let mut g = RoadGraph::parse(&sample()).unwrap();
+        let mut b = g.roads[0].clone();
+        (b.centre, b.radius, b.half_width) = ([30.0, 0.0], 12.0, 12.0);
+        g.roads.push(b);
+        let a = g.roads[0].clone();
+        // An ellipse 5 m from the second road (its axis made a unit vector), then one out of every road's radius.
+        g.apply_overrides("NumIntersectionRoad 2\n IntersectionRoad\n{\n Ellipse 7 25 1 0  0 0 2  9 4\n Ellipse 8 90 0 0  1 0 0  9 4\n}\n");
+        let r = &g.roads[1];
+        assert_eq!((r.centre, r.axis, r.radius, r.half_width), ([25.0, 0.0], [0.0, 1.0], 9.0, 4.0));
+        assert_eq!(g.roads[0], a);
+        // A circle; the match uses the radius the first entry left.
+        g.apply_overrides("NumIntersectionRoad 2 IntersectionRoad { 7 20 1 0 3  7 26 0 0 5 }");
+        let r = &g.roads[1];
+        assert_eq!((r.centre, r.axis, r.radius, r.half_width), ([20.0, 0.0], [1.0, 0.0], 3.0, 3.0));
+    }
+
+    /// Exported data only: San Diego's road 85 as the running game holds it (PCSX2).
+    #[test]
+    fn san_diego_intersections_have_their_ellipses() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/city/sd/sd_city.aib");
+        let Ok(g) = RoadGraph::load(&path) else { return };
+        let r = &g.roads[85];
+        assert!((r.radius - 18.51).abs() < 0.01 && (r.half_width - 11.57).abs() < 0.01 && (r.axis[0] + 0.51).abs() < 0.01, "{r:?}");
+        if let Ok(p) = std::env::var("MC3_ROAD_DUMP") {
+            let t: String = g.roads.iter().map(|r| format!("{} {} {} {} {} {}\n", r.centre[0], r.centre[1], r.axis[0], r.axis[1], r.radius, r.half_width)).collect();
+            std::fs::write(p, t).unwrap();
+        }
     }
 
     #[test]

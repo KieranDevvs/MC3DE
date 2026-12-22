@@ -12,13 +12,13 @@ use mc3_assets::roadgraph::RoadGraph;
 use std::collections::{HashSet, VecDeque};
 
 /// A waypoint record (0x24 bytes; FUN_0040F318 reset, FUN_0040F258 / FUN_0040F210 set).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Waypoint {
     /// +0x00 / +0x04: x, z.
     pub x: f32,
     pub z: f32,
-    /// +0x08 / +0x0C: the direction: (1, 0) from FUN_0040F258, and for an intersection road +0x10 / +0x14 (FUN_0040F210),
-    /// which the road constructor FUN_00504090 sets to (1, 0) and the file never overrides.
+    /// +0x08 / +0x0C: the direction: (1, 0) from FUN_0040F258, and for an intersection its ellipse's axis, road +0x10 /
+    /// +0x14 (FUN_0040F210).
     pub dir: [f32; 2],
     /// +0x10: the reach radius; +0x14: the half width.
     pub radius: f32,
@@ -26,7 +26,7 @@ pub struct Waypoint {
     /// +0x18 / +0x1C: the route node's speed scale and speed.
     pub scale: f32,
     pub speed: f32,
-    /// +0x20: stop flag (ends the reach scan); +0x21: kind (1 roads and intersections, 2 shortcuts).
+    /// +0x20: stop flag (ends the reach scan); +0x21: kind (0 intersections, 1 roads, 2 shortcuts).
     pub stop: bool,
     pub kind: u8,
 }
@@ -140,7 +140,7 @@ impl RouteWalk {
     pub fn nearest_recent(&mut self, graph: &RoadGraph, p: Vec3) {
         let mut best = (f32::MAX, None);
         for &k in self.history.iter().filter(|&&k| 0 <= k) {
-            let Some(c) = self.route.nodes.get(k as usize).and_then(|n| graph.roads.get(n.road as usize)).map(|r| r.unknown_08) else { continue };
+            let Some(c) = self.route.nodes.get(k as usize).and_then(|n| graph.roads.get(n.road as usize)).map(|r| r.centre) else { continue };
             let d2 = (p.x - c[0]).powi(2) + (p.z - c[1]).powi(2);
             if d2 < best.0 {
                 best = (d2, Some(k as usize));
@@ -258,18 +258,15 @@ impl Planner {
         }
     }
 
-    /// One route step to intersection `to` (FUN_0041A258 / FUN_0041B3F0): a shortcut's nodes after the first
+    /// One route step to intersection `to` with its route node's `stop` flag (FUN_0041A258 / FUN_0041B3F0): a shortcut's nodes after the first
     /// (FUN_0041B648, kind 2), or the road linking the last intersection to this one (FUN_00506D00's first match)
-    /// walked lane by lane (FUN_0041B760), then the intersection itself (FUN_0041B5A8: its centre +0x08, radius
-    /// +0x18).
+    /// walked lane by lane (FUN_0041B760), then the intersection itself (FUN_0041B5A8: its centre +0x08, axis
+    /// +0x10, radius +0x18 and half width +0x1C; the city's `.override` shapes).
     /// Each part is a segment; the intersection's is the step's slot. The first step's waypoint gets the cursor
     /// (FUN_00419F78 on segment 0).
-    pub fn step(&mut self, graph: &RoadGraph, to: u16, shortcut: Option<&Shortcut>, scale: f32, speed: f32) {
+    pub fn step(&mut self, graph: &RoadGraph, (to, stop): (u16, bool), shortcut: Option<&Shortcut>, scale: f32, speed: f32) {
         if let Some(sc) = shortcut {
-            self.segments.push_back(Segment::default());
-            for n in sc.nodes.iter().skip(1) {
-                self.push(Waypoint::at(n.x, n.z, n.width, n.scale, 0.0, n.flag, 2));
-            }
+            self.shortcut(sc);
         } else if let Some(from) = self.last {
             if let Some(road) = linking_road(graph, from, to) {
                 self.segments.push_back(Segment::default());
@@ -281,7 +278,7 @@ impl Planner {
         let road = graph.roads.get(to as usize);
         self.segments.push_back(Segment { junction: road.is_none_or(|r| r.kind == 1 || r.kind == 5), ..Default::default() });
         if let Some(r) = road {
-            self.push(Waypoint::at(r.unknown_08[0], r.unknown_08[1], r.unknown_18, scale, speed, false, 1));
+            self.push(Waypoint { dir: r.axis, half_width: r.half_width, ..Waypoint::at(r.centre[0], r.centre[1], r.radius, scale, speed, stop, 0) });
         }
         self.slots.push(self.segments.len() - 1);
         if self.slots.len() == 1 {
@@ -293,9 +290,21 @@ impl Planner {
         self.skip_roadless_start();
     }
 
-    /// FUN_0041A258 for a node without an intersection (FUN_00408AA0 null, the walk on the start node): an empty
-    /// roadless segment (FUN_00419E98) as the step's slot.
-    pub fn step_roadless(&mut self) {
+    /// A shortcut's segment (FUN_00419EC8; FUN_0041B648 emits its nodes after the first, kind 2).
+    fn shortcut(&mut self, sc: &Shortcut) {
+        self.segments.push_back(Segment::default());
+        for n in sc.nodes.iter().skip(1) {
+            self.push(Waypoint::at(n.x, n.z, n.width, n.scale, 0.0, n.flag, 2));
+        }
+    }
+
+    /// FUN_0041A258 for a node without an intersection (FUN_00408AA0 null, the walk on the start or the end node): the
+    /// taken edge's shortcut first (the run to the finish on most circuits), then an empty roadless segment
+    /// (FUN_00419E98) as the step's slot.
+    pub fn step_roadless(&mut self, shortcut: Option<&Shortcut>) {
+        if let Some(sc) = shortcut {
+            self.shortcut(sc);
+        }
         self.segments.push_back(Segment { junction: true, roadless: true, ..Default::default() });
         self.slots.push(self.segments.len() - 1);
         if self.slots.len() == 1 {
@@ -438,6 +447,11 @@ pub struct Window {
     pub waypoints: VecDeque<Waypoint>,
     /// +0x118 (with +0x114): the last waypoint the window dropped, which FUN_0040CB68 puts first in the path's list.
     pub last_passed: Option<Waypoint>,
+    /// +0x144 (with +0x140): the intersection passed before the last one, kept for the next.
+    behind: Option<(f32, f32)>,
+    /// The car's reset point (car +0x80, FUN_005611D8; the angles +0x8C 0, FUN_005611F8) as this update moved it (x, z;
+    /// y 0): [`Window::update`]. The caller takes it.
+    pub reset_at: Option<(f32, f32)>,
 }
 
 impl Window {
@@ -469,7 +483,16 @@ impl Window {
                 }
             }
         }
-        for _ in 0..drop.min(n) {
+        for i in 0..drop.min(n) {
+            // 0x419B50..0x419BC4, before the last drop, when the last passed waypoint is an intersection (+0x21 = 0,
+            // 0x419B5C): the car's reset point moves to the intersection stored before it.
+            if i + 1 == drop
+                && let Some(w) = self.last_passed
+                && w.kind == 0
+            {
+                self.reset_at = self.behind.or(self.reset_at);
+                self.behind = Some((w.x, w.z));
+            }
             self.last_passed = self.waypoints.pop_front();
         }
         0 < drop
@@ -536,7 +559,8 @@ impl AiRoute {
             walk.lap_flag = (shortcuts.len() - 1) as i16;
         }
         let mut r = AiRoute { walk, planner: Planner::default(), window: Window::default(), shortcuts, last_advance: -1.0, timeout: -1.0, respawns: 0, done: false };
-        r.plan(graph, true, &mut || 0.5);
+        // FUN_00408AE0's draws are the shared LCG's (DAT_006D5550), the first plan's too.
+        r.plan(graph, true, &mut || crate::engine_sound::Lcg::default().next01());
         r
     }
 
@@ -552,7 +576,7 @@ impl AiRoute {
     /// in the port, so `last_advance` stays unset.)
     pub fn chase_fill(&mut self, graph: &RoadGraph, car: Vec3) {
         let mut testing = true;
-        let mut rand = || 0.5;
+        let mut rand = || crate::engine_sound::Lcg::default().next01();
         while self.window.waypoints.len() < 7 {
             let Some(w) = self.planner.take() else { break };
             self.window.waypoints.push_back(w);
@@ -584,22 +608,22 @@ impl AiRoute {
             match self.walk.current() {
                 Some(k) => {
                     let node = &self.walk.route.nodes[k];
-                    let (road, scale, speed) = (node.road, node.scale, node.speed);
-                    self.planner.step(graph, road, None, scale, speed);
+                    let (at, scale, speed) = ((node.road, node.flag), node.scale, node.speed);
+                    self.planner.step(graph, at, None, scale, speed);
                 }
-                None => self.planner.step_roadless(),
+                None => self.planner.step_roadless(None),
             }
         }
         while self.planner.steps() < 3 && !self.walk.ended() {
             let flag = self.walk.advance(rand());
+            let sc = flag.filter(|&f| 0 <= f).and_then(|f| self.shortcuts.get(f as usize)).cloned();
             let Some(k) = self.walk.current() else {
-                self.planner.step_roadless();
-                break;
+                self.planner.step_roadless(sc.as_ref());
+                continue;
             };
             let node = &self.walk.route.nodes[k];
-            let (road, scale, speed) = (node.road, node.scale, node.speed);
-            let sc = flag.filter(|&f| 0 <= f).and_then(|f| self.shortcuts.get(f as usize)).cloned();
-            self.planner.step(graph, road, sc.as_ref(), scale, speed);
+            let (at, scale, speed) = ((node.road, node.flag), node.scale, node.speed);
+            self.planner.step(graph, at, sc.as_ref(), scale, speed);
         }
     }
 
@@ -627,6 +651,9 @@ impl AiRoute {
             self.last_advance = clock;
         }
         self.fill(graph, rand);
+        if advanced {
+            log::debug!("route: advanced at t {clock:.2}, car {:.0?}, window {:?}", car, self.window.waypoints.iter().take(3).map(|w| (w.x.round(), w.z.round(), w.radius.round())).collect::<Vec<_>>());
+        }
         if self.window.waypoints.is_empty() {
             self.done = true;
         }
@@ -691,10 +718,25 @@ impl AiRoute {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mc3_assets::race::RouteNode;
+    use mc3_assets::race::{RouteNode, ShortcutNode};
 
     fn node(road: u16, edges: Vec<(f32, i16, u16)>) -> RouteNode {
         RouteNode { road, scale: 1.0, speed: 1.0, edges, ..Default::default() }
+    }
+
+    /// FUN_004198F0: nothing on the first two advances, then the intersection before the last one passed; the roads'
+    /// and shortcuts' waypoints (kinds 1 and 2) leave it alone.
+    #[test]
+    fn the_reset_point_follows_two_intersections_behind() {
+        let at = |(x, kind): (f32, u8)| Waypoint { x, kind, radius: 5.0, stop: true, ..Waypoint::default() };
+        let list = [(0.0, 0), (100.0, 2), (200.0, 0), (300.0, 1), (400.0, 0), (500.0, 0)];
+        let mut w = Window { waypoints: list.map(at).into(), ..Default::default() };
+        let mut seen = Vec::new();
+        for (x, _) in list {
+            assert!(w.update(Vec3::X * x));
+            seen.push(w.reset_at.take().map(|p| p.0));
+        }
+        assert_eq!(seen, [None, None, None, Some(0.0), None, Some(200.0)]);
     }
 
     #[test]
@@ -731,6 +773,16 @@ mod tests {
         assert_eq!(w.advance(0.5), Some(3));
         assert_eq!(w.advance(0.5), Some(9));
         assert_eq!(w.current(), Some(0));
+    }
+
+    #[test]
+    fn the_last_edges_shortcut_leads_to_the_finish() {
+        // One intersection, its edge to the end carrying shortcut 0 (`atl_circuit_easy_uptown_race01`'s layout).
+        let route = Route { laps: 1, redo_start_cut: true, nodes: vec![node(0, vec![(1.0, 0, 2)]), node(0, vec![]), node(0, vec![])] };
+        let nodes = (0..4).map(|i| ShortcutNode { x: 100.0 * i as f32, z: 50.0, width: 7.0, ..Default::default() }).collect();
+        let r = AiRoute::planned(route, 1, vec![Shortcut { source: 0, destination: -1, nodes }], &RoadGraph::default());
+        let end: Vec<f32> = r.planner.segments.iter().flat_map(|s| &s.waypoints).filter(|w| w.kind == 2).map(|w| w.x).collect();
+        assert_eq!(end, [100.0, 200.0, 300.0]);
     }
 
     #[test]

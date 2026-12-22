@@ -128,6 +128,9 @@ pub struct CarTune {
     pub axle_front: Option<AxleTune>,
     pub axle_back: Option<AxleTune>,
     pub aero: AeroTune,
+    /// The fluid tune (car-sim tune +0x78); missing from exports made before 2026-12-22.
+    #[serde(default)]
+    pub fluid: Option<super::buoyancy::FluidTune>,
     #[serde(default)]
     pub nitro: Option<NitroTune>,
     /// The slipstream turbo tune (car-sim tune +0x84).
@@ -335,6 +338,9 @@ impl CarPhysics {
         let mut v: serde_json::Value = serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
         if v["Stock"]["Aero"].get("DragSlipstream").is_none() {
             log::warn!("{}: made by an older export, so its drag is wrong (export again with `mc3de audio`)", path.display());
+        }
+        if v["Stock"].get("Fluid").is_none() {
+            log::warn!("{}: made by an older export, so the car sinks without lift in deep water (export again with `mc3de audio`)", path.display());
         }
         if 0.0 < t {
             if let (Some(stock), Some(max)) = (v.get("Stock").cloned(), v.get("Max").cloned()) {

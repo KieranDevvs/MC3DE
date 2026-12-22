@@ -767,7 +767,7 @@ mod tests {
         let edges = (0..3)
             .map(|i| GraphEdge { from: i, to: i + 1, unknown_04: [0; 2], length_dm: 1000, unknown_0a: [0; 3], road: 0, flags: 0 })
             .collect();
-        let roads = vec![Road { name: "rr".into(), kind: 3, unknown_08: [0.0; 2], unknown_18: 0.0, edges: vec![0, 1, 2], links: vec![] }];
+        let roads = vec![Road { name: "rr".into(), kind: 3, centre: [0.0; 2], axis: [1.0, 0.0], radius: 0.0, half_width: 0.0, edges: vec![0, 1, 2], links: vec![] }];
         RoadGraph { vertices, edges, roads, ..Default::default() }
     }
 

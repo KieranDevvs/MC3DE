@@ -46,7 +46,9 @@ Fly controls: WASD move, Q/E down/up, hold right mouse to look, Shift fast, P pr
 City variants: 1-4 switch city (Atlanta, Detroit, San Diego, Tokyo), T cycles time of day, Y cycles weather (needs
 the variants exported with `mc3de world`; fog and sky colour come from `out/assets/tune`).
 Audio: car engine (the car's `.td` layers, pitched by a simulated gearbox), tyre skids, impacts, gear shifts and random
-music tracks; M next track, N music on/off, `--mute` to disable, `--sound-check out.wav` renders a scripted run offline.
+music tracks; M next track, N music on/off, `--mute` to disable, `--sound-check out.wav` renders a scripted run offline. `--race <name> --race-check 600` runs a race without a
+window three times (the opponents' own drive for up to 600 s, the player put on each checkpoint, then the player driven
+along the first finisher's line) and prints who finished.
 Drive controls (the game's PC keyboard map plus WASD): W/S or Up/Down throttle and brake/reverse, A/D or Left/Right steer,
 Space handbrake, Left Shift stunt, E/Q shift (manual gearbox setting), R reset, C toggles chase/fly camera. Gamepads go
 through the PS2 control scheme A/B/C (`pad_scheme`); Triangle/Y resets. See `docs/player-guide.md` for every key and setting.

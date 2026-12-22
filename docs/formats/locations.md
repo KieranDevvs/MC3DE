@@ -76,11 +76,13 @@ IntersectionRoad
 
 `NumIntersectionRoad n` then `n` entries inside `IntersectionRoad { }` (FUN_00503440): `Ellipse id position
 direction a b`, or without the `Ellipse` keyword `id position r` (a circle: a = b = r, direction (1, 0, 0)). The id
-is read and ignored; the position is matched to a road of the road graph (FUN_00503598, -1 = none) and the shape
-is stored on that road (FUN_00504430 with a, b, road, position, direction). These are the intersection footprints
+is read and ignored; the position is matched to a road of the road graph (FUN_00503598: the nearest centre (x, z)
+within that road's own +0x18, as it stands after the entries before; -1 = none) and the shape
+is stored on that road (FUN_00504430 with a, b, road, position, direction: centre +0x08 / +0x0C, unit direction
++0x10 / +0x14, a +0x18, b +0x1C). Ported 2026-12-22 (`RoadGraph::apply_overrides`). These are the intersection footprints
 of the road graph (roadgraph.md).
 
 ## Open
 
-Consumers: the career flow that picks races by purpose and career order, the Hookman encounters, and how the
-intersection shapes are used (X-11 / X-12 / X-13).
+Consumers: the career flow that picks races by purpose and career order, the Hookman encounters. The
+intersection shapes are the opponents' route waypoints at intersections (opponent-ai.md, "Intersection").

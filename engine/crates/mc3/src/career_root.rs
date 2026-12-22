@@ -1065,6 +1065,110 @@ mod tests {
         assert_eq!(c.kb.city, 2);
     }
 
+    /// The tournament at one of the city's markers, for some car it takes, won race by race. False when none is offered.
+    fn win_tournament(c: &mut Career) -> bool {
+        let label = (0..crate::tasks::ANY_GROUP).flat_map(|g| (0..crate::tasks::ANY_CLASS).map(move |k| (g, k))).find_map(|car| {
+            c.tasks.activate_cruise(&c.t, &c.kb, Some(car));
+            c.tasks.cruise_labels(false).into_iter().next()
+        });
+        let Some(label) = label else { return false };
+        let city = c.kb.city;
+        let mut tick = crate::taskmgr::CruiseTick { busy: false, flashing: false, car: label.marker, radius: 8.0, session_city: city, dt: 0.1 };
+        tick.car[0] += 20.0;
+        c.tournament_cruise(&tick);
+        tick.car = label.marker;
+        tick.flashing = true;
+        assert!(c.tournament_cruise(&tick).contains(&crate::taskmgr::TourEvent::Start), "{} does not start", label.name_long);
+        c.event(0, None);
+        advance(c);
+        let racer = |place| crate::tasks::Racer { finished: true, place, time: 50.0 + place as f32, name: String::new() };
+        for _ in 0..20 {
+            if c.root.left_state != 4 {
+                return true;
+            }
+            let race = c.tournament_race(6).unwrap();
+            let opponents: Vec<_> = (0..race.names.len()).map(|i| racer(i as i32 + 2)).collect();
+            c.tournament_score(&racer(1), &opponents);
+            c.event(0, None);
+            c.tournament_standings(&racer(1), &opponents, &|n| n.into());
+            advance(c);
+        }
+        panic!("{} never ends", label.name_long);
+    }
+
+    /// The whole career, every race won: the cities open in turn, and the career and the Tokyo challenge both reach
+    /// 100 % through the offers, tournaments and movies the game itself makes, saved and loaded on the way.
+    #[test]
+    fn a_career_played_to_the_end_reaches_100_percent() {
+        let Some(mut c) = career() else { return };
+        c.world.owned_cars = 1;
+        c.world.vehicle = c.t.vehicle("vp_d_scion_tc_05");
+        let mut won = [0; 4];
+        let mut series = 0;
+        let mut seen = std::collections::BTreeSet::new();
+        for round in 0..2000 {
+            if 100.0 <= c.percent[2] {
+                break;
+            }
+            let mut moved = false;
+            for city in [0, 1, 2, 3] {
+                if city != 0 && !crate::career::city_rule(&c.u, &c.kb.p, city) {
+                    continue;
+                }
+                if seen.insert(city) {
+                    println!("round {round}: city {city} open at {:?}", c.percent);
+                }
+                for _ in 0..6 {
+                    match continue_in(&mut c, city as i32).0.last() {
+                        Some(7) => c.leave_garage(1, Some("vp_d_scion_tc_05")),
+                        Some(4) => {
+                            c.event(0, None);
+                            advance(&mut c);
+                        }
+                        _ => {}
+                    }
+                    if c.root.left_state == 3 {
+                        break;
+                    }
+                }
+                assert_eq!(c.root.left_state, 3, "round {round}: city {city} does not reach the cruise");
+                if win_tournament(&mut c) {
+                    (series, moved) = (series + 1, true);
+                    continue;
+                }
+                let mut cruise = crate::cruise::Cruise::new(Default::default());
+                cruise.schedule(&mut c.kb, city as i8, 0.0, true);
+                while cruise.activate(&mut c.kb, city as i8, 9999.0).is_some() {}
+                let pick = c.kb.open.iter().filter(|o| o.r.city as usize == city).max_by_key(|o| (o.r.hookman != -1, o.r.side_quest != -1)).map(|o| (o.r.uid, o.r.hookman == -1 && o.r.side_quest == -1));
+                let Some((uid, filler)) = pick else { continue };
+                // A filler counts in Tokyo alone.
+                if filler && city != 3 {
+                    continue;
+                }
+                c.race_picked(uid);
+                advance(&mut c);
+                assert_eq!(c.root.left_state, 4, "round {round}: race {uid:x} in city {city}");
+                c.event(0, None);
+                advance(&mut c);
+                (won[city], moved) = (won[city] + 1, true);
+            }
+            if round % 25 == 24 {
+                let (percent, world) = (c.percent, c.world);
+                c = reload(&mut c);
+                c.world = world;
+                c.percentages();
+                assert_eq!(c.percent, percent, "round {round}: the reload changes the percentages");
+            }
+            if !moved {
+                let open: Vec<_> = c.kb.open.iter().map(|o| (o.r.city, o.r.hookman, o.r.side_quest)).collect();
+                let left: Vec<_> = (0..3).flat_map(|k| c.t.hookmen[k].iter().enumerate().filter(move |(h, _)| !c.kb.p.hookmen_beaten[k][*h]).map(move |(_, n)| (k, n.clone())).collect::<Vec<_>>()).collect();
+                panic!("round {round}: nothing left to race at {:?} (career {:?}, Tokyo {:?}), won {won:?}, {series} series, open {open:?}, unbeaten {left:?}", c.percent, c.career_progress(), c.tokyo_progress());
+            }
+        }
+        println!("won {won:?} races and {series} series: {:?}", c.percent);
+        assert_eq!(c.percent, [100.0; 3]);
+    }
+
     /// A front end that plays every movie, buys a car in the garage and picks San Diego, until the root asks for a
     /// race.
     fn to_first_race(c: &mut Career) -> u16 {

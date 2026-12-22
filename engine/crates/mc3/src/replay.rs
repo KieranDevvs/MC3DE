@@ -1398,7 +1398,7 @@ pub fn road_controllers(g: &mc3_assets::roadgraph::RoadGraph) -> Vec<u16> {
         let (x, z) = (x / n, z / n);
         let mut best = (None, f32::MAX);
         for (r, road) in g.roads.iter().enumerate() {
-            let d = ((road.unknown_08[0] - x).powi(2) + (road.unknown_08[1] - z).powi(2)).sqrt();
+            let d = ((road.centre[0] - x).powi(2) + (road.centre[1] - z).powi(2)).sqrt();
             if d < best.1 {
                 best = (Some(r), d);
             }
@@ -1991,7 +1991,7 @@ impl Director {
         let r = &g.roads[road as usize];
         let edge = &g.edges[e as usize];
         let y = (g.vertices[edge.from as usize].position.y + g.vertices[edge.to as usize].position.y) * 0.5;
-        let centre = Vec3::new(r.unknown_08[0], y, r.unknown_08[1]);
+        let centre = Vec3::new(r.centre[0], y, r.centre[1]);
         let Some(near) = g.nearest_edge_in_cell(centre, f32::MAX, ROAD_TOLERANCE) else { return false };
         let y0 = centre.y + 4.0;
         let base = Vec3::new(centre.x, y0, centre.z);

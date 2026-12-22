@@ -82,6 +82,7 @@ mod prerace;
 mod recovery;
 mod replay;
 mod race;
+mod racecheck;
 mod racestats;
 mod cruise;
 mod ctf;
@@ -307,6 +308,10 @@ struct Args {
     /// `--replay-check N`: record N frames of a headless drive through the replay recorder, reload the race and
     /// replay them, reporting the position checks (X-22, `replay_check`).
     replay_check: u32,
+    /// `--race-check SECS`: run the race without a window (G-11, `racecheck`).
+    race_check: f32,
+    /// The race check's line run: an autocross race's `Opponent` records spawn too, to drive its line.
+    race_line: bool,
     /// Extra spawn height for physics tests (m).
     drop: f32,
     /// Scripted controls for --simulate: "seconds:throttle:steer[:flags]" segments separated by ";" (flags: h =
@@ -674,6 +679,8 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
         size: (settings.width, settings.height),
         simulate: 0,
         replay_check: 0,
+        race_check: 0.0,
+        race_line: false,
         drop: 0.0,
     script: None,
         throttle: 0.0,
@@ -890,6 +897,7 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
             "--players" => out.players = value()?.parse::<usize>()?.clamp(1, 4),
             "--simulate" => out.simulate = value()?.parse()?,
             "--replay-check" => out.replay_check = value()?.parse()?,
+            "--race-check" => out.race_check = value()?.parse()?,
             "--drop" => out.drop = value()?.parse()?,
             "--script" => out.script = Some(value()?),
             "--throttle" => out.throttle = value()?.parse()?,
@@ -4903,7 +4911,7 @@ impl Game {
             // ported AI (AI-03, GU-54).
             // FUN_003D6E88: the race's opponent count (+0x18) is 0 for autocross (type 0x15), so none of its
             // `Opponent` records spawns.
-            if let Some(r) = race.as_ref().or(hook_race.as_ref()).filter(|r| !r.race_type.eq_ignore_ascii_case("autocross")) {
+            if let Some(r) = race.as_ref().or(hook_race.as_ref()).filter(|r| args.race_line || !r.race_type.eq_ignore_ascii_case("autocross")) {
                 let city = game.variant.as_ref().map(|v| v.0.clone()).unwrap_or_default();
                 if let Some(assets) = game.tune_dir.as_deref().and_then(|t| std::path::Path::new(t).parent()) {
                     match mc3_assets::roadgraph::RoadGraph::load(assets.join("city").join(&city).join(format!("{city}_city.aib"))) {
@@ -9278,6 +9286,9 @@ impl Game {
                 // The AI checkpoint tests (FUN_003F4590 / FUN_003F47D8) at the car's matrix position.
                 let at = o.car.pose(world).w_axis.truncate();
                 let passed = o.progress.update(time, at);
+                if !passed.is_empty() {
+                    log::debug!("opponent {k}: {passed:?} at ({:.0}, {:.0}, {:.0}) t {time:.1}, laps left {}", at.x, at.y, at.z, o.progress.racer.laps_left);
+                }
                 // FUN_003F3878 (each lap and the finish) → FUN_005A6348 with the laps left after it.
                 if passed.iter().any(|e| matches!(e, race::Event::Lap(_) | race::Event::Finished(_))) {
                     if let Some(t) = &mut self.triggers {
@@ -9316,13 +9327,13 @@ impl Game {
                 // 10) the path's vt+0x40 (the respawn) runs instead of the update (the car gets the held inputs here).
                 let kill = self.ai_graph.as_ref().is_some_and(|g| at.y < g.routing.min.y - 10.0);
                 // FUN_00403450: the recovery monitor (FUN_0040F3E8) runs each frame of the normal update; a race path
-                // (type 3; a cop path is type 1) that gave up is reset in place (FUN_0040F760 → FUN_00403118), and a
+                // (type 3; a cop path is type 1) that gave up goes back to its reset point (FUN_0040F760 → FUN_00403118), and a
                 // running mode replaces the path frame (FUN_004033E0: the path's vt+0x44 / vt+0x14 / vt+0x48, the
                 // cop's step included) with FUN_00403FE0's goal at speed 0.
                 let (mut recovering, mut gave_up) = (false, false);
                 if !held && !kill {
                     o.monitor(world, time, PHYSICS_DT);
-                    // Only path types 2 and 3 are reset in place; the flag racers take it for their way out, and the
+                    // Only path types 2 and 3 are reset; the flag racers take it for their way out, and the
                     // user races' (7) and paint's (6) leave it.
                     gave_up = !o.cop && o.user.is_none() && o.rules.is_none() && o.recovery.take_give_up();
                     recovering = !gave_up && o.recovery.mode != 0;
@@ -9513,8 +9524,7 @@ impl Game {
                 // The AI's draws: the shared simulation stream DAT_006D5550 ((x >> 16) & 0x7FFF over 32768).
                 let mut sim_rand = engine_sound::Lcg::default();
                 let mut rand = || sim_rand.next01();
-                // A finished racer keeps the normal update (FUN_00402248 has no finish test; the lap handler
-                // FUN_003F3878's race vt+0x70, base FUN_005C7230 empty, class FUN_003F5568, changes no AI state).
+                // A finished racer keeps the normal update; its race path stops it (`OpponentCar::drive`).
                 let ai = if kill || self.control_parked.contains(&k) {
                     None
                 } else if gave_up {
@@ -9561,6 +9571,8 @@ impl Game {
                     None
                 } else {
                     match cop_drive {
+                        // Behaviour 0 replaces whatever the race's rules chose.
+                        _ if !o.cop && o.finished() => o.drive(world, &avoid_grid, self.ai_graph.as_ref(), time, &mut rand, lead, PHYSICS_DT, None, &mut ram),
                         None if !o.cop => o.drive(world, &avoid_grid, self.ai_graph.as_ref(), time, &mut rand, lead, PHYSICS_DT, None, &mut ram),
                         Some(cop::CopDrive::Goal(g)) => o.drive(world, &avoid_grid, self.ai_graph.as_ref(), time, &mut rand, lead, PHYSICS_DT, Some(g), &mut ram),
                         Some(cop::CopDrive::Route) if o.user.is_some() => {
@@ -9610,8 +9622,9 @@ impl Game {
                 // ground found from 100 m down to −30 m and the car set 1 m above it, placed by FUN_002DD2B8
                 // (`Car::place_on_ground`).
                 // The stall test runs in the race route's running test (vt+0x1C FUN_0040E178 → FUN_0040E2B8), part of the
-                // path frame a recovery skips.
-                if !held && !recovering && !gave_up && !o.ramming {
+                // path frame a recovery skips. A finished racer's current behaviour is 0 (FUN_00414BF0), so its route's
+                // test no longer runs.
+                if !held && !recovering && !gave_up && !o.ramming && (kill || !o.finished()) {
                     let sp = if kill { o.route.as_ref().and_then(|r| r.respawn_point()) } else { o.route.as_mut().and_then(|r| r.respawn_check(at, &[player_pos], time)) };
                     if let Some(sp) = sp {
                         // The waypoint's y is 0 when the ray from 100 m down to −30 m finds no ground. FUN_003FC5B0 places
@@ -9620,6 +9633,11 @@ impl Game {
                             let y = world.ground_hit(sp.x, sp.z, 100.0).filter(|(y, _)| -30.0 <= *y).map_or(0.0, |(y, _)| y);
                             let heading = if sp.dir == [0.0, 0.0] { 0.0 } else { (-sp.dir[0]).atan2(-sp.dir[1]) };
                             o.car.place_on_ground(world, Vec3::new(sp.x, y + 1.0, sp.z), heading);
+                            // FUN_004033A0: racer +0x100 counts the route's own respawns, not the kill height's.
+                            if !kill {
+                                o.progress.skips += 1;
+                                o.progress.respawns += 1;
+                            }
                             log::info!("opponent respawned at ({:.0}, {:.0}) t {time:.1} from ({:.0}, {:.0})", sp.x, sp.z, at.x, at.z);
                         }
                     }
@@ -10844,10 +10862,10 @@ impl Game {
             for (i, o) in self.opponents.iter_mut().enumerate() {
                 if o.car.update_wreck(world, real_dt) {
                     recovered.push(i + 1);
-                    // In fluid, an AI car or with two local players: FUN_0025D978, the car reset in place; `gDIP`
+                    // In fluid, an AI car or with two local players: FUN_0025D978, the car back at its reset point; `gDIP`
                     // for a local player (+0x5E clear).
                     if o.car.fluid_recovery {
-                        o.car.reset_in_place(world);
+                        o.car.reset_to_point(world);
                         if o.local.is_some() {
                             self.stats.count("gDIP");
                         }
@@ -10897,7 +10915,7 @@ impl Game {
             // In fluid (FUN_002C35F8 0x2C3898..): for the player (+0x5E clear) with input on (DAT_00619958 +9 clear),
             // one local player, outside the team / score types, offline and before the racer's finish byte, the pause
             // object's +0xE9 = 1, the game state vt+0x0C(1) and FUN_003460A0 (the pause opens, as Race Over); else
-            // FUN_0025D978 resets the car where it is. Then for a local player (+0x5E clear) the stat `gDIP` (0x64819D,
+            // FUN_0025D978 puts the car back at its reset point. Then for a local player (+0x5E clear) the stat `gDIP` (0x64819D,
             // mode 0, value 1) when FUN_00513718 passes (always offline).
             if car.fluid_recovery {
                 self.stats.count("gDIP");
@@ -10906,7 +10924,7 @@ impl Game {
                     self.race_lost = true;
                     self.race_lost_pause = true;
                 } else {
-                    car.reset_in_place(world);
+                    car.reset_to_point(world);
                 }
             }
             self.reset_holder(0);
@@ -24555,12 +24573,14 @@ struct NavState {
     turn: spline::TurnState,
     /// +0x384: set on a new list until the second spline is set up (the car inside its current cell).
     pending: bool,
-    /// The second spline +0xB04 (opponent-ai.md "Second spline"): set up once per list; kept across lists like the
-    /// game's object (only +0xB08 clears on a new list).
+    /// The second spline +0xB04 (opponent-ai.md "Second spline"): set up once per list; a new list resets it (FUN_00408F28
+    /// → vt+0x0C, FUN_005B3990 clearing its active flag +0x24).
     second: Option<SecondSpline>,
     /// +0xB08: the second spline planned for this list; +0xB09: that plan succeeded, with its radius (+0x14).
     planned: bool,
     second_radius: Option<f32>,
+    /// +0xB0A: this list's second spline found a start.
+    second_found: bool,
 }
 
 /// The second spline: its start (vt+0x2C at FUN_005AEA98's point and direction, speed 0), cell and frame
@@ -24757,13 +24777,8 @@ impl OpponentCar {
     /// nitro never fires in this build) and path +0x2C (the checkpoint's +0x12 less FUN_005A63F8's count, cleared by
     /// FUN_003FA048; nothing reads it through the racer's path).
     fn give_up(&mut self, world: &mut vehicle::World, graph: Option<&mc3_assets::roadgraph::RoadGraph>, rand: &mut dyn FnMut() -> f32) {
-        let body = &mut world.physics.bodies[self.car.chassis];
-        body.set_linvel(Vec3::ZERO, true);
-        body.set_angvel(Vec3::ZERO, true);
-        if let Some(sim) = &mut self.car.sim {
-            sim.reset();
-            sim.inputs = Default::default();
-        }
+        let from = self.car.pose(world).w_axis;
+        self.car.reset_to_point(world);
         let pose = self.car.pose(world);
         let pos = pose.w_axis.truncate();
         // FUN_00414A88 restarts the route only with it the current behaviour (+0x170 == +0x180).
@@ -24777,7 +24792,12 @@ impl OpponentCar {
         self.launch_timer = 4.0;
         self.launch = true;
         self.launch_steer = recovery::launch_steer(self.road.0, pose.z_axis.truncate().normalize_or_zero());
-        log::info!("opponent {} gave up at ({:.0}, {:.0}): reset in place, launch steer {:.2}", self.id, pos.x, pos.z, self.launch_steer);
+        log::info!("opponent {} gave up at ({:.0}, {:.0}): reset to ({:.0}, {:.0}), launch steer {:.2}", self.id, from.x, from.z, pos.x, pos.z, self.launch_steer);
+    }
+
+    /// The race path's +0x1C4 (vt+0x34): the racer's race record is finished (+0, also set on a time-out).
+    fn finished(&self) -> bool {
+        !self.cop && (self.progress.racer.finished.is_some() || self.progress.racer.timed_out)
     }
 
     /// One AI step: the racer's goal (the path object +0x78's point, FUN_004033E0) is the navigator's on the route
@@ -24807,6 +24827,17 @@ impl OpponentCar {
         let burnout = self.car.arcade.as_ref().map_or(0.0, |a| a.burnout);
         let vel = world.physics.bodies[self.car.chassis].linvel();
         let mut acted = false;
+        // A finished racer (FUN_00414C40, the race path's vt+0x4C, latches path +0x1C4 from its race record's +0):
+        // FUN_00414BF0 makes behaviour 0 current, whose direct goal (FUN_0040CEB8) is the car itself at scale 0, and
+        // FUN_003FA988 ends with FUN_003FB2B8: full brake, handbrake and lock.
+        let done = self.finished();
+        if done {
+            self.ramming = false;
+            let me = self.id;
+            let at = |kind: u8| grid.objects.iter().filter(|(id, o)| o.kind as u8 == kind && *id != Some(me)).map(|(_, o)| o.pos).collect::<Vec<_>>();
+            let steer = ai_driver::finish_steer(pos, pose.z_axis.truncate(), self.driver.steer, &at(0), &at(1));
+            self.driver.skid(steer);
+        }
         if !self.cop {
             self.launch = self.launch_timer != 0.0;
             // FUN_003FCEF0 ends an action: +0x1AC = 11 (the timer and target 0) and the saved behaviour, the route, current.
@@ -24896,6 +24927,7 @@ impl OpponentCar {
         // The goal: the route window's first waypoint (at the car's height), passed toward the second, until the
         // navigator below replaces it.
         let routed = match (&mut self.route, graph) {
+            _ if done && !self.ramming => None,
             _ if direct.is_some() => direct.map(|g| (g.point, g.dir)),
             _ if self.ramming => None,
             (Some(route), Some(g)) => route.update(g, pos, clock, rand).map(|(w0, w1)| {
@@ -24908,6 +24940,12 @@ impl OpponentCar {
             }),
             _ => None,
         };
+        // FUN_004198F0 moves the car's reset point along the route (not a hookman car's, path type 2).
+        if let Some((x, z)) = self.route.as_mut().and_then(|r| r.window.reset_at.take())
+            && self.hook.is_none()
+        {
+            self.car.respawn = Some((Vec3::new(x, 0.0, z), 0.0));
+        }
         let (at, dir) = match routed {
             Some(g) => g,
             None => {
@@ -24915,9 +24953,15 @@ impl OpponentCar {
                 // done and its direct goal (vt+0x18 FUN_0040CC98) gives none once done, or the window holds no waypoint
                 // (FUN_003FB968 returns 0), so FUN_003FB670 makes the goal the car itself with scale and floor 0: the
                 // racer brakes to a stop (also for a racer without a route, whose behaviour has nothing to walk).
-                self.driver.goal = ai_driver::Goal { pos, ..Default::default() };
                 self.driver.target_speed = 0.0;
                 let body = &world.physics.bodies[self.car.chassis];
+                // FUN_00403938 runs here too.
+                let neighbours: Vec<_> = grid.objects.iter()
+                    .filter(|(id, o)| o.kind == 0 || (o.kind == 1 && *id != Some(self.id)))
+                    .map(|(_, o)| ai_driver::Neighbour { pos: o.pos, z_row: o.z_row, vel: o.vel })
+                    .collect();
+                let blocked = ai_driver::blocked(pos, body.linvel(), &neighbours);
+                self.driver.goal = ai_driver::Goal { pos, blocked, ..Default::default() };
                 let view = ai_driver::CarView {
                     pos,
                     x_row: pose.x_axis.truncate().normalize_or_zero(),
@@ -24946,8 +24990,7 @@ impl OpponentCar {
                     let corridor = corridor::Corridor::build(&list);
                     let current = corridor.nearest_segment([pos.x, pos.z]).unwrap_or(0);
                     let frame = corridor::Frame::at(&corridor.cells, current);
-                    let (second, second_radius) = self.nav.take().map_or((None, None), |n| (n.second, n.second_radius));
-                    self.nav = Some(NavState { list, corridor, current, frame, turn: spline::TurnState::default(), pending: true, second, planned: false, second_radius });
+                    self.nav = Some(NavState { list, corridor, current, frame, turn: spline::TurnState::default(), pending: true, second: None, planned: false, second_radius: None, second_found: false });
                 }
                 if let Some(nav) = &mut self.nav {
                     // FUN_00408FE0 sets the spline's flag after its plan (0x409148).
@@ -24958,6 +25001,7 @@ impl OpponentCar {
                         if let Some((p, d, c)) = spline::second_start(&nav.corridor, (pos.x, pos.z)) {
                             let frame = corridor::Frame::at(&nav.corridor.cells, c);
                             nav.second = Some(SecondSpline { pos: p, dir: d, current: c, frame, turn: spline::TurnState::default() });
+                            nav.second_found = true;
                         }
                         log::debug!("opponent {} second spline: {:?}", self.id, nav.second.as_ref().map(|s| (s.pos, s.dir, s.current)));
                         nav.pending = false;
@@ -24980,6 +25024,8 @@ impl OpponentCar {
                         road = nav.corridor.look_ahead(nav.current, [pos.x, pos.z], [fx / l, fz / l], sim.speed.abs(), tune.a08);
                         let mut turn = nav.turn;
                         let main = spline::plan(&view, &mut turn);
+                        // The side push below reads the turn side the plan has just written (+0x388) too.
+                        let view = spline::NavView { turn: turn.turn, ..view };
                         // FUN_004092B8: with a main plan, the second spline is planned once per list (+0xB08), +0xB09
                         // its success; while that holds the goal gets +0x20 = the x / z distance between the two
                         // splines' positions and +0x24 = the second's radius (FUN_005B3C40), FUN_00404778's brake cap.
@@ -24989,9 +25035,10 @@ impl OpponentCar {
                                 let mut st = s.turn;
                                 nav.second_radius = spline::plan(&sv, &mut st).map(|g| g.radius);
                                 s.turn = st;
+                                // Only an active second spline is planned and marks the list done (0x409324).
+                                nav.planned = true;
+                                log::debug!("opponent {} second plan: {:?}", self.id, nav.second_radius);
                             }
-                            log::debug!("opponent {} second plan: {:?}", self.id, nav.second_radius);
-                            nav.planned = true;
                         }
                         if let (true, Some(r), Some(s)) = (nav.planned, nav.second_radius, &nav.second) {
                             let d = ((s.pos.0 - pos.x).powi(2) + (s.pos.1 - pos.z).powi(2)).sqrt();
@@ -25048,6 +25095,14 @@ impl OpponentCar {
                         nav.turn = turn;
                     }
                 }
+            }
+        }
+        // FUN_003FBC90: once the walk has ended (FUN_004089D0), with at most three waypoints in the list, +0x384 clear
+        // and no second spline (+0xB0A), the goal moves clear of the cars round the last waypoint.
+        if let (true, Some(route), Some(nav)) = (self.nav_ran, &self.route, &self.nav) {
+            if let (true, Some(w)) = (route.walk.ended() && !nav.pending && !nav.second_found && nav.list.len() <= 3, nav.list.last()) {
+                let cars: Vec<Vec3> = grid.objects.iter().filter(|(id, o)| o.kind == 0 || (o.kind == 1 && *id != Some(self.id))).map(|(_, o)| o.pos).collect();
+                at = ai_driver::park_goal(pos, at, (w.x, w.z), w.radius, w.half_width, &cars);
             }
         }
         // FUN_003FA988 after the navigator: +0x30 = corridor vt+0x18 (FUN_005AB230) at the car when the flag is set.
@@ -25518,6 +25573,9 @@ fn main() -> Result<()> {
         let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
         let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
         return sound::GameAudio::sound_check(&root, args.car.as_deref().unwrap_or("vp_350z_04"), std::path::Path::new(out));
+    }
+    if 0.0 < args.race_check {
+        return racecheck::run(&args, args.race_check);
     }
     if args.replay_check > 0 {
         let r = replay_check(&args, args.replay_check)?;

@@ -24,6 +24,7 @@ engine system.
    - For career changes, optionally run `python tools/career_smoke.py` from the repository root
      with exported assets and a release build. It uses a temporary profile and a hidden, muted
      game to check purchase, race payout, free-roam position, save reload and garage entry.
+     `tools/arcade_smoke.py` (an arcade race from the menus) and `tools/autocross_smoke.py` work the same way.
 
 ## Architecture
 

@@ -110,9 +110,11 @@ def run(folder):
         wait_for(send, "empty career", lambda s: "BuyACar" in menu(s))
         press_until(send, "leaving the menu", "cross 2", lambda s: "BuyACar" not in menu(s))
         press_until(send, "showroom", "start 3", lambda s: s["screen"].startswith("garage:"))
-        inputs(send, "2 cross cross up cross 5")
-        wait_for(send, "garage", lambda s: s["screen"] == "garage:Garage")
-        inputs(send, "start 4 start")
+        # The dealer's movie: "Purchase this vehicle?", accepted, then the garage's main menu.
+        inputs(send, "2 cross cross")
+        wait_for(send, "garage", lambda s: s["screen"] == "garage:Menus")
+        # Exit Garage; the race's tutorial film is skipped.
+        inputs(send, "4 start 3 cross")
         wait_for(send, "first race", lambda s: s["app"] == "race" and s["race"]["state"] == 4)
         points = [line.split()[1:4] for line in RACE.read_text().splitlines() if line.startswith("Checkpoint ")]
         # GU-148: two grounded samples before the finish volume. The second advances

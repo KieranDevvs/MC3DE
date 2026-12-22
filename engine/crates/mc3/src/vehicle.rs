@@ -452,6 +452,11 @@ impl World {
             c.set_restitution(m.elasticity);
             c.set_friction_combine_rule(CoefficientCombineRule::Multiply);
             c.set_restitution_combine_rule(CoefficientCombineRule::Multiply);
+            // FUN_001BB508 empties every contact pair with a deadly surface (0x1BBAFC): whatever touches deep water
+            // goes through it. The pair stays visible to [`Car::fluid_contacts`].
+            if 1.0 <= m.depth {
+                c.set_solver_groups(InteractionGroups::none());
+            }
         }
     }
 
@@ -1812,6 +1817,7 @@ impl Car {
         }
         // The owner update FUN_002C35F8: FUN_002C34B0 per wheel's tyre track.
         sim.tracks.feed(&sim.wheels);
+        sim.fluid_step(body, self.in_fluid);
         // The body's own velocity step (implicit suspension damping, speed limits); Rapier then moves and collides.
         sim.integrate(body);
     }
@@ -1910,6 +1916,7 @@ impl Car {
     pub fn reset(&mut self, world: &mut World) {
         // The car reset FUN_002DC090 refills the nitro (FUN_002DA428); its FUN_002DC140 (0x2DC0F4) sets car +0xC0 bit 0.
         self.probe_static = true;
+        self.leave_fluid();
         if let Some(n) = &mut self.nitro {
             n.reset();
         }
@@ -2765,6 +2772,14 @@ impl Car {
         }
     }
 
+    /// The buoyancy's vt+0x10 (FUN_0030C638): out of fluid, and no way back in for a second.
+    fn leave_fluid(&mut self) {
+        self.in_fluid = false;
+        if let Some(sim) = &mut self.sim {
+            sim.buoyancy.reset();
+        }
+    }
+
     /// FUN_001BB508's fluid entry: a contact with a surface whose `depth` is at least 1 (FUN_001BBB20) sets the
     /// fluid flag while it is clear (buoyancy vt+0x18), then deals the death blow: the damage modes cleared
     /// (FUN_002D2888(damage, 0xFF)), the damage object's vt+0x18 FUN_002D2B48(1e7) (offline: FUN_002D49D8 with a
@@ -2775,13 +2790,15 @@ impl Car {
     /// wheel probes (`probe_static`). `damage`: the car's damage is modelled (the player and the local players; the AI cars'
     /// contact callback is not ported), else only the flag is set. `local`: a local player's car, whose wreck counts
     /// `gOUT` / `nOUT` (FUN_002D41E8's tail runs FUN_002D49D8, 0x2D4998).
+    /// The entry's level (car +0x0C +0x10) is the mean of the contacts' points, both sides' (FUN_004A3168). The contact
+    /// itself is dropped by the collider's solver groups ([`World::apply_surfaces`]), so the car sinks.
     pub fn fluid_contacts(&mut self, world: &World, damage: bool, local: bool) -> bool {
         if self.in_fluid {
             return false;
         }
-        let Some(sim) = self.sim.as_ref() else { return false };
+        let Some(sim) = self.sim.as_mut() else { return false };
         let Some(body) = world.physics.bodies.get(self.chassis) else { return false };
-        let mut entered = false;
+        let mut level = None;
         'pairs: for &col in body.colliders() {
             for pair in world.physics.contact_pairs_with(col) {
                 // The handler runs for a pair in contact; Rapier's speculative points (dist > 0) are not touching yet.
@@ -2793,12 +2810,24 @@ impl Car {
                 let Some(name) = tag.checked_sub(1).and_then(|t| world.surface_names.get(t)) else { continue };
                 if sim.surfaces.index_of(name).is_some_and(|i| 1.0 <= sim.surfaces.list[i].depth) {
                     log::info!("fluid: the car entered {name} at {:.1}", body.translation());
-                    entered = true;
+                    let place = |h| world.physics.colliders.get(h).map(|c| *c.position());
+                    let (Some(a), Some(b)) = (place(pair.collider1), place(pair.collider2)) else { continue };
+                    let (sum, n) = pair
+                        .manifolds()
+                        .iter()
+                        .flat_map(|m| m.points.iter())
+                        .filter(|p| p.dist < 0.0)
+                        .fold((0.0, 0.0), |(s, n), p| (s + (a * p.local_p1).y + (b * p.local_p2).y, n + 2.0));
+                    level = Some(sum / n);
                     break 'pairs;
                 }
             }
         }
-        if !entered {
+        let Some(level) = level else { return false };
+        // vt+0x18 (0x1BB5B0): within a second of a reset the flag stays clear, and the car just goes through.
+        if let Some(t) = &sim.tune.fluid
+            && !sim.buoyancy.enter(t, level)
+        {
             return false;
         }
         self.in_fluid = true;
@@ -3146,10 +3175,18 @@ impl Car {
     /// on the frame the car recovers (the caller then resets the player's look-back warper and ability).
     ///
     /// [`CarSim::car_reset`]: crate::carsim::car::CarSim::car_reset
-    /// FUN_0025D978, the car reset where it stands: inputs and speed cleared, the car-sim parts reset, the body's
-    /// velocities zero.
-    pub fn reset_in_place(&mut self, world: &mut World) {
+    /// FUN_0025D978, the car reset: inputs and speed cleared, the car-sim parts reset, and the car back at its reset
+    /// point (car +0x80, the angles +0x8C; as they are, with no look for the ground) at the stored velocities +0x98 /
+    /// +0xA4, zero. The point is the start grid's until something moves it: a player's checkpoint, an AI racer's route
+    /// ([`crate::ai_route::Window::reset_at`]).
+    pub fn reset_to_point(&mut self, world: &mut World) {
+        let (at, rot) = match self.respawn {
+            Some((at, heading)) => (at, Quat::from_rotation_y(heading)),
+            None => self.spawn,
+        };
+        self.leave_fluid();
         if let Some(body) = world.physics.bodies.get_mut(self.chassis) {
+            body.set_position(Pose::from_parts(at, rot), true);
             body.set_linvel(Vec3::ZERO, true);
             body.set_angvel(Vec3::ZERO, true);
         }
@@ -3190,7 +3227,7 @@ impl Car {
         }
         // The recovery's buoyancy reset (car +0x0C vt+0x10, 0x2C3B94); FUN_002DC140 (0x2C3BA8) puts the static table
         // back in the wheel probes.
-        self.in_fluid = false;
+        self.leave_fluid();
         self.probe_static = true;
         self.start_line = None;
         self.finish_steer = None;

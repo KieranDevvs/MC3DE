@@ -40,7 +40,7 @@ Ported as `carsim::tune::blend_tune` (on the exported JSON). Opponents use their
 | +0x4C | AirGravity | float |
 | +0x50 | DrivetrainType | int |
 | +0x74 | Aero → FUN_0030C2E8, the car-sim wrapper's class (AngCDamp, AngVelDamp, AngVel2Damp vec3s, Down +0x2C, DragSlipstream +0x38, Drag +0x3C) | |
-| +0x78 | Fluid | |
+| +0x78 | Fluid (Damp +0x00, Current +0x08, Buoyancy +0x10, MinBuoyancy +0x14, SinkRate +0x18: "Fluid" below) | |
 | +0x5C | Engine → FUN_00263208 | |
 | +0x60 | Trans → FUN_00267738 | |
 | +0x64 / +0x68 | Drivetrain / Freetrain → FUN_002624C0 (AngInertia, BrakeDynamicCoef, BrakeStaticCoef) | |
@@ -610,6 +610,29 @@ unread +0x28 as `Drag` and logs a warning: export it again.
 
 Wheel counters: FUN_0025F918 counts wheels in contact (+0x171); FUN_0025F958 counts wheels on the bump stop (+0x172).
 
+## Fluid (car +0x0C, vtable 0x628188; base FUN_00263378, vtable 0x625410; `carsim::buoyancy`)
+
+A car on a deadly surface (damage.md "Death surfaces") goes through it and floats a metre or two down.
+
+| Slot | Function |
+|---|---|
+| +0x0C | FUN_00263570, from the set-up FUN_0025EE00: damping +0x324 = tune +0x00, lift +0x320 = tune +0x04 (0.9 in every car read on the PS2; the export has only Buoyancy, which the port uses here) |
+| +0x10 | FUN_0030C638: the flag (+0x0C bit 0) cleared, the lock +0x328 = 1 s |
+| +0x14 | FUN_0030C6B8, each step: the lock runs down; in fluid the forces, then lift = max(lift − SinkRate · dt, MinBuoyancy) |
+| +0x18 | FUN_0030C668: with the lock at or below 0, the flag set and lift = Buoyancy |
+
+- The points: FUN_00263480 lays a 4 × 4 × 4 grid over the bound's box (FUN_0025D950 +0x08 / +0x14).
+- The forces, FUN_002635C8: each point at or below the level (+0x10) adds mass · (lift · up − damp · (v − current)), v the
+  body's velocity at the point, as a force (FUN_0057A8A0) and as a torque about the car's centre of mass
+  (FUN_0057AC30). The current +0x14..+0x1C was zero in every racer read. All 64 points under water make 57.6 m/s² of
+  lift and a drag of 16 /s, so a car that comes in at 45 m/s stops within a fifth of a second.
+- Every pack has Damp 0.25, Current 2, MinBuoyancy 0.5, SinkRate 0.2 and Buoyancy 0.9 (0.89998 to 0.899994).
+- Which update calls slot +0x14 was not found in the disassembly. The port runs it after the arcade controller, before the
+  body's step; the order within the step is the port's choice.
+- Checked on the PS2 (Sumida Bridges, `circuit_easy01_sumidabridges_race01`, 2026-12-22): racers entered at y −11 and
+  27 m/s down, sank to −12.2, rose at 2 m/s and rested at −10.97 with lift 0.9 and at −11.26 with 0.5 (level
+  −10.04 / −9.96). A car whose set-up runs again each frame (the carcfg re-apply, FUN_002E3C08 at 0x2E3ED0) keeps the full lift.
+
 ## Rigid body (0x57A000-0x57C800; car +0x68 → +0xC)
 
 Layout as read from the accessors:
@@ -682,7 +705,7 @@ Helpers:
 | Slot | Function |
 |---|---|
 | +0x08 | FUN_0025D658 (destroy) |
-| +0x0C | FUN_0025D978 (reset: FUN_00561010 clears inputs and speed, then zero velocity) |
+| +0x0C | FUN_0025D978 (reset: FUN_00561010 clears inputs and speed, the components reset, then the instance goes to the reset point car +0x80 (position) / +0x8C (angles) and the body to the velocities +0x98 / +0xA4) |
 | +0x10 | FUN_00260E88 |
 | +0x14 | input step (0x25FA68) |
 | +0x18 | FUN_00260EA8 (applies the body push-out to wheels and attachments) |
