@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 433 / 441 items checked (98%)**
+**Progress: 434 / 453 items checked (96%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -3107,10 +3107,52 @@ values below are interim placeholders that keep the engine runnable; each must b
       profile when the vehicle record's +8 is not 4; ride-height rows, and the Ride Height row itself, are greyed at
       suspension level 0 (FUN_004AE568 category 2); FUN_00328158 greys the Dimensions row through FUN_004B2158. To do: port
       the rules, then compare a car's lists with a live state.
-      (Numbers GU-187..GU-198 are the function audit's, on the branch `function-audit`; its GU-197 lists this too.)
 - [x] GU-186 A scared walker's head turn (X-11, `peds::HeadTurn`; opened and closed 2026-12-22, found while tracing
       FUN_004607E8): an alert walker, or one beside a stopped car, within 14 m turns its head to the player's car. Traced, ported and
       read live (peds.md "Head turn"); test `a_scared_head_turns_to_the_car`. Not compared as images.
+- [ ] GU-187 Function audit, ported part (opened 2026-12-22; `docs/function-coverage.md`, `docs/engine/functions.csv`): every
+      function of the executable was decompiled and given a verdict. Many "ported" and "replaced" verdicts rest on the
+      function's purpose and callers, not on a line-by-line comparison. Missing behaviour found and ported: intersection
+      overrides and per-road race densities / closed roads (roadgraph.md, race.md), finished racers stopping, AI grip and
+      `CarAiInfo` (opponent-ai.md), the climb limit FUN_001BBB80, the light trails' speed factor FUN_005124B8, HUD-coloured
+      textures, the map ring's warnings and team colours, tag's distance discs, the split-screen mirror (hud.md, race.md), a
+      bump counting as a flash (FUN_003E73C8) and flattened normals between traffic cars (FUN_00227E78). Unit-tested in
+      part; the HUD colour agrees with a PCSX2 capture. With several players the trails keep the front end's factor 5
+      (inference). Seen in renders: the tag discs and ring; finished circuit racers brake from 35 m/s to a stop. Golden
+      renders: the four fly scenes pass; the four car scenes differ by the recoloured HUD, and the 4 s drive also by a few
+      centimetres because the overrides change the traffic (isolated by switching them off). On the garage streets the exhaust
+      tips also move by about a pixel: the engine vibration draws from the seed all cars share (DAT_006D5550), so other
+      traffic shifts it (inferred from the code, not isolated). Open: store the new
+      references on merging; the rest was not compared with the running PS2 game.
+- [ ] GU-188 Menu input: a held button repeats after 0.5 s, then every 0.15 s (FUN_004209E0, FUN_00421408), and the left
+      stick past 0.7 moves the cursor (FUN_00421798). The port takes new button presses only.
+- [ ] GU-189 City cards and signs: `city_flarebg` / `city_flarelightmap` cards turn about their Y axis to the camera, scroll out
+      of step and are mirrored by position (FUN_005971C0); `city_texanimation` signs change frame (FUN_00597958). Drawn
+      fixed and still. Corrects GU-31 / F-34, which gave these classes the car's shaders.
+- [ ] GU-190 `trythisathome`: the bike's fire and its wind loop (FUN_004BD938, FUN_0056F418, FUN_0056F540, FUN_0056F578).
+      The flag is set and never read (F-19).
+- [ ] GU-191 Powerups: the active one's lightning arcs (FUN_002F1F18, FUN_002F39B8) and the ended one's shrinking icon
+      (FUN_002F29F8).
+- [x] GU-192 Car paint map (opened 2026-12-22 by the function audit, closed 2026-12-22 by fa7151dc): the reflection
+      blended in before the trim (FUN_00303880, `paint.wgsl`) and the key light's spot (FUN_002CD848, `direction_spot`), for
+      every car. Checked by reading the code against both functions; that commit compared the garage view with the PS2's
+      software frame.
+- [ ] GU-193 The player's headlight cone volume (FUN_001D6928, FUN_001D7690, FUN_001D8698; R-12). How visible it is in the
+      shipped game is not established.
+- [ ] GU-194 Texture detail bias (FUN_002B64D0): -3.5 with one player, +0.5 in split screen. The port has none; whether to
+      reproduce a PS2 sampling choice is undecided.
+- [ ] GU-195 Break parts and props: impact and bounce sounds (FUN_0038B2E0, FUN_0038B510), a knocked prop's pitch by force
+      (FUN_00388678), the oldest part beyond 200 m freed (FUN_00394190).
+- [ ] GU-196 Small screen effects: scroll arrows on long lists (FUN_0058AB58), the career map picture's 0.5 s fade
+      (FUN_00290428), the 0.5 s music fade when leaving a race (FUN_001AD3F8).
+- [ ] GU-197 Garage remainder: the Hud menu's colour preview, speedometer and clock (FUN_00323B20, FUN_003388D8), the
+      rider confirmation text CF_Use_Rider (FUN_00335CA0), the song title in the garage's music widget (FUN_00335BC8),
+      `CityUnlocked` (FUN_0032FF68) and `CurrentTaillight` (FUN_003302D0) on the shop movies, and FUN_00329128's lock order:
+      winning ColorShift_reward alone also opens Pearlescent, while the port keeps it shut. Closed by fa7151dc: the
+      other paint type locks, the help texts and the plate Letters row. The wheel fit rules are GU-199.
+- [ ] GU-198 Unsettled functions: buoyancy (FUN_0030C6B8, FUN_0030C638, FUN_0030C668: a breakpoint on the first settles it),
+      FUN_002DCF20 (no caller found), FUN_0031A308 (a deleted user race on returning to the front end), FUN_001A3D50 (60
+      settling steps at session start).
 - [x] GU-122 Instant Replay interims (`replay.rs`, `Game::run_frame`, `App::start_replay` / `replay_update`, X-22;
       opened 2026-12-13, closed 2026-12-22: every point below is resolved, or PC-only and marked so): the recorder, the stream, the playback, its controls, menus and ends are ported
       (replay.md "Ported"), with these interim choices:

@@ -71,7 +71,7 @@ per-frame update, except for aero:
 | Transmission | 0x625480 | 266CD8 ratios | 266CB0 reset | **267230 auto** |
 | Wheel | 0x6254A0 | 267B90 setup | 267A80 reset | **269E48 tyre forces**; +0x18 = 2687B0 surface |
 | Axle (car+0xF0/F4) | 0x6254F8 | 26BE60 | 26BE10 | 26C190 |
-| Part (shock/arm/shaft) | 0x625410 | 263570 | 263468 | 2635C8 |
+| Buoyancy base (corrected 2026-12-22; not a shock / arm / shaft part) | 0x625410 | 263570 | 263468 | 2635C8 |
 | Aero (car+8) | 0x6254D8 | 5BBD30 | 26B450 (Drag/Down·0.001) | 26B418; **+0x18 = 26B480 update** |
 | Hitch joint | 0x625450 | 2642C8 init | 5BBCE0 `return +0xB4 & 1` (broken) | 57CA18; +0x18 = 2666F8 |
 
@@ -241,8 +241,8 @@ the rest → +0x1A8. FUN_002DFCD8(p) moves each of those vertices to y' = min(+0
 x' = ±(+0x1A8 − tan(WDC) · (+0x1A4 − y')) by its side (FUN_0041C9E8 is tan), then refreshes the bound
 (FUN_0047A4C8, vt+0xB8). Every pack has WD8 0.05 and WDC 0, so the hull's bottom sits 0.05 + p higher and as wide as
 the body above it. FUN_002C31F0 only scales visual pieces: the shock / arm / shaft parts (car +0x30 / +0x34, built by
-FUN_0025E6A8 from `shock0..3` / `arm0..3` / `shaft2..3` bones, which no vp pack has; their update FUN_002635C8 is
-called from the model draw 0x30C714) and the axles' +0x4C..+0x54, which FUN_0026C190 uses only for its visual axle
+FUN_0025E6A8 from `shock0..3` / `arm0..3` / `shaft2..3` bones, which no vp pack has; FUN_002635C8, called at 0x30C714,
+is not their update but the buoyancy's, GU-198) and the axles' +0x4C..+0x54, which FUN_0026C190 uses only for its visual axle
 matrix (+0x10 / +0x28); the anti-roll torque reads the wheel tunes. So it has no effect on the port's simulation.
 
 Ported for the player (`carsim::carcfg::WheelSettings`, applied by `CarSim::new` with the port's wheel mounts as the

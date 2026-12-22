@@ -105,6 +105,40 @@ pub fn race_road_density(raw: Option<[f32; 2]>, traffic_option: i32, race_type: 
     if d - RACE_CAP > 0.001 { RACE_CAP } else { d }
 }
 
+/// A race's own road lists with the session's traffic option (+0x0C).
+#[derive(Clone, Debug, Default)]
+pub struct RaceRoads {
+    /// `AmbientRoads`: road number and its percentage.
+    pub ambient: Vec<(u16, f32)>,
+    /// `ClosedRoads`: road numbers.
+    pub closed: Vec<u16>,
+    pub traffic_option: i32,
+}
+
+/// FUN_003D87D0: a listed road's +0x20: FUN_004B97E0 of its value (a / 100 for 0 <= a < 100, else 1), times the
+/// traffic option's factor (DAT_006601E0: 0, 0.5, 1, 1.5) and capped at the option's level (FUN_004B9820); option 4
+/// (the race's own) takes the value as it is, option 0 leaves the road alone.
+fn ambient_road_density(value: f32, traffic_option: i32) -> Option<f32> {
+    let d = if (0.0..100.0).contains(&value) { value / 100.0 } else { 1.0 };
+    let factor = match traffic_option {
+        0 => return None,
+        1 => 0.5,
+        2 => 1.0,
+        3 => 1.5,
+        _ => return Some(d),
+    };
+    Some((d * factor).min(traffic_level(traffic_option)))
+}
+
+/// FUN_005044C0: flag 2 on every edge of a closed road. (The race's unload FUN_003D8608 → FUN_00504528 takes it off the
+/// edges without 0x20; the port loads the graph again with each race.)
+pub fn close_road(graph: &mut RoadGraph, road: u16) {
+    let Some(r) = graph.roads.get(road as usize) else { return };
+    for &e in &r.edges {
+        graph.edges[e as usize].flags |= 2;
+    }
+}
+
 /// The pedestrians' density the race's parse applies (vt+0xC4 FUN_003D8678 → FUN_0045E180): race +0x670, or
 /// FUN_004B9918 of the session's pedestrian option +0x10 when that is not 4 and the race is not autocross (21).
 pub fn race_ped_density(raw: Option<[f32; 2]>, ped_option: i32, race_type: usize) -> f32 {
@@ -692,9 +726,9 @@ pub struct CityTraffic {
     /// The chunk bursts of this tick (`take_bursts`).
     bursts: Vec<Burst>,
     glass: Vec<GlassBurst>,
-    /// Every road's +0x20 (cars per metre; FUN_005041F0 → FUN_00504288 recomputes its capacity +0x28): 0.08 at load,
-    /// set by a race's density apply (race vt+0xC4 FUN_003D8678: race +0x66C, e.g. frenzy's 0.015 + 0.01 per lap).
-    pub road_density: f32,
+    /// Each road's +0x20 (cars per metre; FUN_005041F0 → FUN_00504288 recomputes its capacity +0x28): 0.08 at load,
+    /// set by a race's density apply (`set_road_density`), then its road lists (`apply_race_roads`).
+    road_density: Vec<f32>,
     /// The views' radii (FUN_00500E88): near (circle 0), spawn (1) and despawn (2).
     pub radii: [f32; 3],
     pub graph: RoadGraph,
@@ -908,7 +942,7 @@ impl CityTraffic {
             .collect();
         let held = vec![false; graph.vertices.len()];
         log::info!("{city}: traffic {} pools, {} cars", models.len(), cars.len());
-        Ok(Some(CityTraffic { parts: Default::default(), bursts: Vec::new(), glass: Vec::new(), road_density: ROAD_DENSITY, radii: [VIEW_NEAR, SPAWN_RADIUS, DESPAWN_RADIUS], graph, models, density, road_area, cars, edge_occupied, road_occupied, signal_state, signal_sets, signal_resets: Vec::new(), bridges: Vec::new(), controllers, held, rand, accumulator: 0.0, clock: 0.0, cursors: [0, 0], lane_cursor: 0, scripted_lane_cursor: 0, lane_changes: 0, attempts: INITIAL_ATTEMPTS, player: None, others: Vec::new(), spawn_list: Vec::new(), scan_cursor: 0, graph_frame: 0, regions: Vec::new(), list_accum: 0.0, walk_cursor: 0, walk_pass: 0, scripted: Vec::new(), scripted_cursors: [0, 0], ambient_slots: Vec::new(), touched: Vec::new(), city: city.to_owned() }))
+        Ok(Some(CityTraffic { parts: Default::default(), bursts: Vec::new(), glass: Vec::new(), road_density: vec![ROAD_DENSITY; graph.roads.len()], radii: [VIEW_NEAR, SPAWN_RADIUS, DESPAWN_RADIUS], graph, models, density, road_area, cars, edge_occupied, road_occupied, signal_state, signal_sets, signal_resets: Vec::new(), bridges: Vec::new(), controllers, held, rand, accumulator: 0.0, clock: 0.0, cursors: [0, 0], lane_cursor: 0, scripted_lane_cursor: 0, lane_changes: 0, attempts: INITIAL_ATTEMPTS, player: None, others: Vec::new(), spawn_list: Vec::new(), scan_cursor: 0, graph_frame: 0, regions: Vec::new(), list_accum: 0.0, walk_cursor: 0, walk_pass: 0, scripted: Vec::new(), scripted_cursors: [0, 0], ambient_slots: Vec::new(), touched: Vec::new(), city: city.to_owned() }))
     }
 
     /// Runs the traffic at the game's frame rate around `focus` (the player car or camera); `player` is the player
@@ -1625,6 +1659,27 @@ impl CityTraffic {
         self.cars.iter().filter(|c| c.active).count()
     }
 
+    /// The density apply (race vt+0xC4 FUN_003D8678): every road's +0x20, the race's own roads included.
+    pub fn set_road_density(&mut self, density: f32) {
+        self.road_density.fill(density);
+    }
+
+    /// The race's road lists (FUN_003D49D0: `AmbientRoads` FUN_003D87D0, then `ClosedRoads` FUN_003D89A0) over the
+    /// densities of the race's density apply.
+    pub fn apply_race_roads(&mut self, roads: &RaceRoads) {
+        for &(road, value) in &roads.ambient {
+            if let (Some(d), Some(slot)) = (ambient_road_density(value, roads.traffic_option), self.road_density.get_mut(road as usize)) {
+                *slot = d;
+            }
+        }
+        for &road in &roads.closed {
+            close_road(&mut self.graph, road);
+            if let Some(slot) = self.road_density.get_mut(road as usize) {
+                *slot = 0.0;
+            }
+        }
+    }
+
     /// A road's bounding circle (road +0x08 centre x / z, radius +0x18) overlaps the view circle of radius `r` at `c`:
     /// not (r + R)² < d² (the region's vt+0x18, FUN_00501200).
     fn road_overlaps(&self, road: usize, c: Vec3, r: f32) -> bool {
@@ -1641,7 +1696,7 @@ impl CityTraffic {
     /// FUN_00504150: a road is listed when its free capacity (+0x28 − +0x24) is at least 2.75; an empty road (+0x24 = 0)
     /// adds its capacity to DAT_0061B190 and is listed each time that reaches 2.75 (which takes 2.75 off).
     fn has_room(&mut self, road: usize) -> bool {
-        let capacity: f32 = self.graph.roads[road].edges.iter().map(|&e| self.graph.edges[e as usize].length()).sum::<f32>() * self.road_density;
+        let capacity: f32 = self.graph.roads[road].edges.iter().map(|&e| self.graph.edges[e as usize].length()).sum::<f32>() * self.road_density[road];
         let used = self.road_occupied[road];
         if LIST_FREE <= capacity - used {
             return true;
@@ -1788,7 +1843,7 @@ impl CityTraffic {
         }
         // FUN_0021B980: a road whose capacity (+0x28 = the sum of its edge lengths × +0x20, FUN_00504288) minus its
         // occupied length (+0x24) is under one car length (2 · pool +0x268) takes no car.
-        let capacity: f32 = r.edges.iter().map(|&e| self.graph.edges[e as usize].length()).sum::<f32>() * self.road_density;
+        let capacity: f32 = r.edges.iter().map(|&e| self.graph.edges[e as usize].length()).sum::<f32>() * self.road_density[road as usize];
         if capacity - self.road_occupied[road as usize] < 2.0 * self.models[pool].half_length {
             return false;
         }
@@ -1803,7 +1858,7 @@ impl CityTraffic {
                 continue;
             }
             // FUN_0021B980: edge +0x06 × 0.1 < length × road +0x20.
-            if self.edge_occupied[edge as usize] as f32 * 0.1 >= e.length() * self.road_density {
+            if self.edge_occupied[edge as usize] as f32 * 0.1 >= e.length() * self.road_density[road as usize] {
                 continue;
             }
             // FUN_0021BC88: with the view test, each of the edge's points at t = 0, 1 and 0.5 that lies outside circle 0
@@ -1948,7 +2003,10 @@ impl CityTraffic {
             1 => return Some(v.first_edge),
             _ => {}
         }
-        let free = |k: u16| self.graph.edges[k as usize].length() * self.road_density - self.edge_occupied[k as usize] as f32 * 0.1;
+        let free = |k: u16| {
+            let e = &self.graph.edges[k as usize];
+            e.length() * self.road_density[e.road as usize] - self.edge_occupied[k as usize] as f32 * 0.1
+        };
         let mut best: Option<(u16, f32)> = None;
         for k in range.clone().filter(|&k| !refused(k)) {
             let f = free(k);
@@ -3611,6 +3669,16 @@ mod tests {
         assert_eq!([-1.0, 0.0, 0.01, 0.010415, 0.0138, 0.01389, 0.2].map(ped_level_of), [4, 0, 1, 2, 2, 3, 3]);
         assert_eq!(race_road_density(None, 2, 21), RACE_CAP);
         assert_eq!((level_of(-1.0), level_of(0.0), level_of(0.01), level_of(0.02), level_of(0.25)), (4, 0, 1, 2, 3));
+    }
+
+    #[test]
+    fn a_listed_roads_density_follows_the_traffic_option() {
+        assert_eq!(ambient_road_density(2.0, 4), Some(0.02));
+        assert_eq!(ambient_road_density(150.0, 4), Some(1.0));
+        assert_eq!(ambient_road_density(2.0, 0), None);
+        assert_eq!(ambient_road_density(1.0, 1), Some(0.005));
+        assert_eq!(ambient_road_density(1.0, 3), Some(0.015));
+        assert_eq!(ambient_road_density(25.0, 2), Some(traffic_level(2)));
     }
 
     fn scripted(nodes: &[(Vec3, Vec3, f32)], wait: bool, motion: mc3_assets::race::MotionPath) -> Scripted {

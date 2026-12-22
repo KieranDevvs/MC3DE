@@ -735,7 +735,7 @@ const TACHOMETER: GaugeKeys = GaugeKeys {
 };
 
 impl Gauge {
-    fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path, slot: Slot, keys: &GaugeKeys) -> Result<Gauge> {
+    fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path, slot: Slot, keys: &GaugeKeys, hud_color: [f32; 4]) -> Result<Gauge> {
         let dir = tune_dir.join("hud").join("dynamic");
         let tune = |f: &str| Tune::load(dir.join(f)).with_context(|| format!("hud tune {f}"));
         let hud = tune(&slot.hud())?;
@@ -746,7 +746,8 @@ impl Gauge {
         let mut dials = Vec::new();
         for name in keys.textures {
             let png = hud_dir.join(format!("{name}.png"));
-            let img = image::open(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
+            let mut img = image::open(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
+            tint_green(&mut img, hud_color);
             let (w, h) = img.dimensions();
             dials.push((ui.add_texture_sampled(device, queue, w, h, &img, UiSampling::TEX_NEAREST), (w as f32, h as f32)));
         }
@@ -794,6 +795,24 @@ impl Gauge {
     }
 }
 
+/// FUN_002790E8 on a texture's palette (here on its texels, which hold the palette's colours): every colour whose
+/// green is at least 17 above its red and its blue becomes the HUD colour (FUN_00271E30) × green / 255. Its alpha is
+/// the HUD colour's × green / 255, halved a second time, so full green is half as opaque as the colour.
+pub fn tint_green(rgba: &mut [u8], hud_color: [f32; 4]) {
+    let c = hud_color.map(|v| (v * 255.0) as i32 & 0xFF);
+    let a = (c[3] + 1) >> 1;
+    for t in rgba.chunks_exact_mut(4) {
+        let [r, g, b] = [t[0] as i32, t[1] as i32, t[2] as i32];
+        if g - r < 17 || g - b < 17 {
+            continue;
+        }
+        let of = |v: i32| (v as f32 * (1.0 / 255.0) * (g as f32 / 255.0) * 255.0) as i32 & 0xFF;
+        // GS alpha 0x80 is the exported 255.
+        let alpha = ((of(a) + 1) >> 1).min(a);
+        t.copy_from_slice(&[of(c[0]) as u8, of(c[1]) as u8, of(c[2]) as u8, (alpha * 255 / 128).min(255) as u8]);
+    }
+}
+
 /// The gear indicator (hudGear: constructor FUN_00279CE8 at manager +0x34, anchor 0; setup FUN_00279E78, draw
 /// FUN_0027A030). Texture `hud_tac_1`; the light sprite at Pos (LightTex × Scaling, rounded), the gear digit at
 /// anchor + NumberPos (NumberTex × NumberScaling) from a 4-column grid of cells.
@@ -809,7 +828,7 @@ struct Gear {
 }
 
 impl Gear {
-    fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path, slot: Slot) -> Result<Gear> {
+    fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path, slot: Slot, hud_color: [f32; 4]) -> Result<Gear> {
         let dir = tune_dir.join("hud").join("dynamic");
         let tune = |f: &str| Tune::load(dir.join(f)).with_context(|| format!("hud tune {f}"));
         let hud = tune(&slot.hud())?;
@@ -818,7 +837,8 @@ impl Gear {
         let views = tune(&slot.views("gear", "hudgearsharednumviewports"))?;
         let (ax, ay) = anchor(&hud, "speedometer", slot);
         let png = hud_dir.join("hud_tac_1.png");
-        let img = image::open(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
+        let mut img = image::open(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
+        tint_green(&mut img, hud_color);
         let (w, h) = img.dimensions();
         let seg = |s: &str| ["X", "Y", "Width", "Height"].map(|k| shared.f32(&format!("{s}.Segment_{k}"), 0.0));
         Ok(Gear {
@@ -885,6 +905,9 @@ struct LocalMap {
     smoothing: f32,
     background: [f32; 3],
     border_color: [f32; 4],
+    border_warning: [[f32; 4]; 2],
+    border_blink: f32,
+    border_teams: [[f32; 4]; 2],
     border_scale: f32,
     /// `BorderRadius` (+0x34): the edge FUN_00286B48 clamps icons onto.
     border_radius: f32,
@@ -2199,7 +2222,7 @@ fn checkpoint_pass(m: &MapCheckpoints, global: bool) -> Vec<(usize, CheckpointCo
 }
 
 impl LocalMap {
-    fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path, slot: Slot) -> Result<LocalMap> {
+    fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path, slot: Slot, hud_color: [f32; 4]) -> Result<LocalMap> {
         let dir = tune_dir.join("hud").join("dynamic");
         let tune = |f: &str| Tune::load(dir.join(f)).with_context(|| format!("hud tune {f}"));
         let hud = tune(&slot.hud())?;
@@ -2215,7 +2238,8 @@ impl LocalMap {
             let path = hud_dir.join(format!("{png}.png"));
             Ok(image::open(mc3_assets::overlay::resolve(&path)).with_context(|| format!("reading {}", path.display()))?.to_rgba8())
         };
-        let damage_img = read("hud_map_damage")?;
+        let mut damage_img = read("hud_map_damage")?;
+        tint_green(&mut damage_img, hud_color);
         let (dw, dh) = damage_img.dimensions();
         let td = |k: &str| shared.f32(&format!("TexData.{k}"), 0.0);
         let (sw, sh) = (td("Segment_Witdth"), td("Segment_Height"));
@@ -2257,6 +2281,10 @@ impl LocalMap {
         let flag_uv = [ftex("Left") / 256.0, ftex("Bottom") / 256.0, (ftex("Left") + ftex("Width")) / 256.0, (ftex("Bottom") + ftex("Height")) / 256.0];
         let bg = v(&shared, "BackgoundColor", 3, 0.0);
         let bc = v(&shared, "RegularBorderColor", 4, 1.0);
+        let border = |k: &str| {
+            let c = v(&shared, k, 4, 1.0);
+            [c[0], c[1], c[2], c[3]]
+        };
         Ok(LocalMap {
             pos: (ax + inst.f32("PosX", 0.0), ay + inst.f32("PosY", 0.0)),
             size: inst.f32("MapScreenSize", 128.0),
@@ -2266,6 +2294,9 @@ impl LocalMap {
             smoothing: shared.f32("AutoZoomSmoothing", 0.0),
             background: [bg[0], bg[1], bg[2]],
             border_color: [bc[0], bc[1], bc[2], bc[3]],
+            border_warning: [border("CopWarningBorderColor1"), border("CopWarningBorderColor2")],
+            border_blink: shared.f32("CopWarningBlinkSpeedModifier", 0.0),
+            border_teams: [border("TeamRedBorderColor"), border("TeamBlueBorderColor")],
             border_scale: shared.f32("BorderScale", 1.0),
             border_radius: shared.f32("BorderRadius", 0.0),
             seg: (sw, sh),
@@ -2309,6 +2340,24 @@ impl LocalMap {
         })
     }
 
+    /// FUN_00286D78: the border ring's colour; the team and tag colours keep RegularBorderColor's alpha.
+    fn border(&self, car: &HudInput) -> [f32; 4] {
+        let plain = |c: [f32; 3]| [c[0], c[1], c[2], self.border_color[3]];
+        match car.map_border {
+            None => self.border_color,
+            Some(MapBorder::Tint(c)) => plain(c),
+            Some(MapBorder::Team(red)) => {
+                let c = self.border_teams[if red { 0 } else { 1 }];
+                plain([c[0], c[1], c[2]])
+            }
+            Some(MapBorder::Warning) => {
+                let f = (car.clock * self.border_blink).sin().abs();
+                let [a, b] = self.border_warning;
+                std::array::from_fn(|i| a[i] + (b[i] - a[i]) * f)
+            }
+        }
+    }
+
     fn draw(&self, sx: f32, sy: f32, car: &HudInput, out: &mut Vec<Sprite>) {
         let Some(rect) = city_rect(&car.city, car.city_bounds) else { return };
         let Some(map) = self.maps.iter().find(|(c, _)| *c == car.city).map(|(_, t)| *t) else { return };
@@ -2348,8 +2397,7 @@ impl LocalMap {
             texture: self.damage,
             dst: [0.0; 4],
             uv: [bx / tw, by / th, (bx + w) / tw, (by + h) / th],
-            // Tag (FUN_00286D78, type 13): the band / rate colour with RegularBorderColor's alpha.
-            color: car.map_border.map_or(self.border_color, |c| [c[0], c[1], c[2], self.border_color[3]]),
+            color: self.border(car),
             corners: Some([local(-hb, hb), local(hb, hb), local(-hb, -hb), local(hb, -hb)]),
             mask: None,
         });
@@ -2381,6 +2429,16 @@ impl LocalMap {
             corners: Some(corners),
             mask: Some(Mask { texture: self.mask, uv: corners.map(mask_uv), dest_alpha: true, additive: false, corner_uv: None }),
         });
+        // FUN_00282E68, tag: the discs round the it car. The blend is still the map's (preset 9, by the mask's alpha
+        // alone), so they cover the map.
+        for (radius, color) in car.tag_it.iter().flat_map(|_| TAG_DISCS) {
+            let (x, z) = car.tag_it.unwrap_or_default();
+            for q in disc_quads(x, z, radius) {
+                let corners = q.map(|(x, z)| view(x, z));
+                let uv = corners.map(mask_uv);
+                out.push(Sprite { texture: self.white, dst: [0.0; 4], uv: [0.0, 0.0, 1.0, 1.0], color, corners: Some(corners), mask: Some(Mask { texture: self.mask, uv, dest_alpha: true, additive: false, corner_uv: None }) });
+            }
+        }
         // 4. The racers (FUN_0027F208, before the player's icon): each opponent's triangle in its own frame, at
         //    TriangleZoom (vt+0x84): the outline (RacerOutlineColor, × RacerIconBkgZoomMultiplier) then OpponentColor,
         //    normal blend (FUN_0052ECB8(0, 0x80)). A racer outside the map is moved onto its edge (vt+0x9C,
@@ -2612,8 +2670,10 @@ pub struct HudInput {
     pub powerup: Option<(u32, u32)>,
     /// With a team session: 1 / 2 while the player carries capture the flag's flag 1 / 2 (race +0x132C / +0x1330).
     pub flag_team: u8,
-    /// The local map border's colour in a tag race (`tag::Tag::border_tint`; RegularBorderColor's alpha kept).
-    pub map_border: Option<[f32; 3]>,
+    /// The local map border's colour when it is not RegularBorderColor.
+    pub map_border: Option<MapBorder>,
+    /// Tag: where the it car is (x, z), unless it is under Stealth.
+    pub tag_it: Option<(f32, f32)>,
     /// The race timer / clock values, while racing.
     pub race_times: Option<RaceTimes>,
     /// Every HUD splash queued this race, in order.
@@ -2678,6 +2738,33 @@ pub fn frame_rect(width: f32, height: f32, stretch: bool) -> (f32, f32, f32, f32
     }
     let (w, h) = if width * 3.0 > height * 4.0 { (height * 4.0 / 3.0, height) } else { (width, width * 3.0 / 4.0) };
     ((width - w) * 0.5, (height - h) * 0.5, w, h)
+}
+
+/// What the local map's border shows in place of RegularBorderColor (FUN_00286D78).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MapBorder {
+    /// A cop chases this player, or an enemy carries the team's own flag: blinking between CopWarningBorderColor1
+    /// and 2 by |sin(clock · CopWarningBlinkSpeedModifier)|.
+    Warning,
+    /// The player's team: red (1), else blue.
+    Team(bool),
+    /// Tag (`tag::Tag::border_tint`).
+    Tint([f32; 3]),
+}
+
+/// Tag's discs round the it car (FUN_00282E68), in drawing order: the radii race +0x12F0, +0x12EC, +0x12E8 (the
+/// bands) with the colours +0x1330, +0x1320, +0x1310.
+const TAG_DISCS: [(f32, [f32; 4]); 3] = [(120.0, [0.1, 0.8, 0.1, 0.25]), (75.0, [0.1, 0.1, 0.8, 0.33]), (30.0, [0.8, 0.1, 0.1, 0.4])];
+
+/// FUN_002840B8's fan as three quads: the octagon with corners (±0.5, ±1) and (±1, ±0.5) times the radius, square to
+/// the city whatever the car's heading.
+fn disc_quads(x: f32, z: f32, radius: f32) -> [[(f32, f32); 4]; 3] {
+    let p = |a: f32, b: f32| (x + a * radius, z + b * radius);
+    [
+        [p(-0.5, 1.0), p(0.5, 1.0), p(-1.0, 0.5), p(1.0, 0.5)],
+        [p(-1.0, 0.5), p(1.0, 0.5), p(-1.0, -0.5), p(1.0, -0.5)],
+        [p(-1.0, -0.5), p(1.0, -0.5), p(-0.5, -1.0), p(0.5, -1.0)],
+    ]
 }
 
 // FUN_00282470 and FUN_00287FE8: the city fills the square viewport, positive Z down.
@@ -2838,6 +2925,18 @@ impl Hud {
                 }
             }
         }
+        // FUN_00282E68, tag: the discs round the it car, here with their own alpha (blend preset 0).
+        if let Some((px, pz)) = car.tag_it {
+            for (radius, color) in TAG_DISCS {
+                for q in disc_quads(px, pz, radius) {
+                    let corners = q.map(|p| {
+                        let (cx, cy) = point(p);
+                        [cx, cy]
+                    });
+                    out.push(Sprite { texture: map.white, dst: [0.0; 4], uv: [0.0, 0.0, 1.0, 1.0], color, corners: Some(corners), mask: None });
+                }
+            }
+        }
         // FUN_00283148 uses the same car-space triangle as the local map, with global zoom.
         let mut triangle = |pos, (fx, fz): (f32, f32), scale: f32, color| {
             let (cx, cy) = point(pos);
@@ -2868,16 +2967,16 @@ impl Hud {
     /// `tune_dir`: the extracted tune folder; `hud_dir`: the exported HUD textures (`mc3de hud`).
     /// `slot`: the local player count and this HUD's viewport (`Slot::SINGLE` for one player).
     #[allow(clippy::too_many_arguments)]
-    pub fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path, fonts_dir: &Path, lang: &str, slot: Slot) -> Hud {
+    pub fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path, fonts_dir: &Path, lang: &str, slot: Slot, hud_color: [f32; 4]) -> Hud {
         let mirror = Mirror::load(ui, device, queue, tune_dir, hud_dir, slot).map_err(|e| log::warn!("mirror: {e:#}")).ok();
         let splashes = Splashes::load(ui, device, queue, tune_dir, hud_dir, fonts_dir, lang);
         let map_prompt = MapPrompt::load(ui, device, queue, tune_dir, hud_dir, lang, slot).map_err(|e| log::warn!("map prompt: {e:#}")).ok();
         let race_text = RaceText::load(ui, device, queue, tune_dir, fonts_dir, slot).map_err(|e| log::warn!("race text: {e:#}")).ok();
-        let mut load = |k: &GaugeKeys| Gauge::load(ui, device, queue, tune_dir, hud_dir, slot, k).map_err(|e| log::warn!("{}: {e:#}", k.anchor)).ok();
+        let mut load = |k: &GaugeKeys| Gauge::load(ui, device, queue, tune_dir, hud_dir, slot, k, hud_color).map_err(|e| log::warn!("{}: {e:#}", k.anchor)).ok();
         let tachometer = load(&TACHOMETER);
         let speedometer = load(&SPEEDOMETER);
-        let gear = Gear::load(ui, device, queue, tune_dir, hud_dir, slot).map_err(|e| log::warn!("gear: {e:#}")).ok();
-        let local_map = LocalMap::load(ui, device, queue, tune_dir, hud_dir, slot).map_err(|e| log::warn!("local map: {e:#}")).ok();
+        let gear = Gear::load(ui, device, queue, tune_dir, hud_dir, slot, hud_color).map_err(|e| log::warn!("gear: {e:#}")).ok();
+        let local_map = LocalMap::load(ui, device, queue, tune_dir, hud_dir, slot, hud_color).map_err(|e| log::warn!("local map: {e:#}")).ok();
         let classes = mc3_assets::overlay::read_to_string(tune_dir.join("vehicle").join("vehicle.lst"))
             .map(|t| vehicle_classes(&t))
             .map_err(|e| log::warn!("vehicle.lst: {e}"))
@@ -3413,3 +3512,11 @@ hudArrow {
     }
 }
 
+#[cfg(test)]
+#[test]
+fn only_green_texels_take_the_hud_colour() {
+    // Full green, half green, a grey, and a green less than 17 above the red.
+    let mut t = [0, 255, 0, 255, 0, 128, 0, 255, 90, 90, 90, 200, 100, 116, 0, 255];
+    tint_green(&mut t, [1.0, 0.6, 0.0, 1.0]);
+    assert_eq!(t, [255, 153, 0, 127, 128, 76, 0, 63, 90, 90, 90, 200, 100, 116, 0, 255]);
+}

@@ -68,8 +68,12 @@ pub struct Road {
     /// +0x08 the road's centre (x, z): it matches the centroid of the road's edge starts; the route planner
     /// (FUN_00505B48) measures directions to it.
     pub unknown_08: [f32; 2],
-    /// +0x18 (copied to +0x1C).
+    /// +0x10 / +0x14 the direction of the footprint's long axis: (1, 0) from the constructor (FUN_00504090) until the
+    /// city's `.override` sets it (FUN_00504430).
+    pub direction: [f32; 2],
+    /// +0x18 the radius, and +0x1C the half width: the file's one value for both, or the override's two.
     pub unknown_18: f32,
+    pub half_width: f32,
     /// +0x2C edge indices, count at +0x04 (a byte).
     pub edges: Vec<u16>,
     /// +0x30 linked road indices, count at +0x03 (a byte).
@@ -507,7 +511,49 @@ impl RoadGraph {
     pub fn load(path: impl AsRef<Path>) -> Result<RoadGraph> {
         let path = path.as_ref();
         let data = crate::overlay::read(path).with_context(|| format!("reading {}", path.display()))?;
-        RoadGraph::parse(&data).with_context(|| format!("parsing {}", path.display()))
+        let mut g = RoadGraph::parse(&data).with_context(|| format!("parsing {}", path.display()))?;
+        // FUN_005032A0: the graph, then `tune/race/<city>.override` beside it (`<assets>/city/<city>/<city>_city.aib`).
+        if let (Some(dir), Some(assets)) = (path.parent(), path.ancestors().nth(3)) {
+            let name = dir.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            if let Ok(text) = crate::overlay::read_to_string(assets.join("tune/race").join(format!("{name}.override"))) {
+                g.apply_overrides(&text);
+            }
+        }
+        Ok(g)
+    }
+
+    /// FUN_005032F0: `NumIntersectionRoad n`, then n footprints (FUN_00503440), each `Ellipse <id> <position> <direction>
+    /// <a> <b>` or `<id> <position> <r>` (direction (1, 0), both radii r). In file order, each replaces the centre,
+    /// direction, radius (a) and half width (b) of the road FUN_00503598 finds: the nearest of the roads whose radius,
+    /// as the entries before left it, reaches the position; none, no change.
+    pub fn apply_overrides(&mut self, text: &str) {
+        let mut words = text.split_whitespace().skip_while(|w| *w != "{").skip(1).peekable();
+        while let Some(&w) = words.peek().filter(|w| **w != "}") {
+            let ellipse = w == "Ellipse";
+            if ellipse {
+                words.next();
+            }
+            let row: Vec<f32> = words.by_ref().take(if ellipse { 9 } else { 5 }).map_while(|w| w.parse().ok()).collect();
+            let (at, dir, a, b) = match row[..] {
+                [_, x, _, z, dx, _, dz, a, b] => ([x, z], [dx, dz], a, b),
+                [_, x, _, z, r] => ([x, z], [1.0, 0.0], r, r),
+                _ => return,
+            };
+            let mut best: Option<(usize, f32)> = None;
+            for (i, r) in self.roads.iter().enumerate() {
+                let d = ((r.unknown_08[0] - at[0]).powi(2) + (r.unknown_08[1] - at[1]).powi(2)).sqrt();
+                if d < r.unknown_18 && best.is_none_or(|(_, b)| d < b) {
+                    best = Some((i, d));
+                }
+            }
+            if let Some((i, _)) = best {
+                let n = dir[0] * dir[0] + dir[1] * dir[1];
+                let k = if n > 0.0 { 1.0 / n.sqrt() } else { 0.0 };
+                let road = &mut self.roads[i];
+                (road.unknown_08, road.direction) = (at, [dir[0] * k, dir[1] * k]);
+                (road.unknown_18, road.half_width) = (a, b);
+            }
+        }
     }
 
     pub fn parse(data: &[u8]) -> Result<RoadGraph> {
@@ -895,7 +941,7 @@ fn parse_road(b: &[u8]) -> Result<Road> {
     let n = (i16_at(take(&mut p, 2)?, 0) as u16 & 0xFF) as usize;
     let l = take(&mut p, n * 2)?;
     let links = (0..n).map(|i| u16_at(l, i * 2)).collect();
-    Ok(Road { name, kind, unknown_08, unknown_18, edges, links })
+    Ok(Road { name, kind, unknown_08, direction: [1.0, 0.0], unknown_18, half_width: unknown_18, edges, links })
 }
 
 #[cfg(test)]
@@ -955,6 +1001,19 @@ mod tests {
         assert!((g.nearest_t(0, Vec3::new(3.0, 1.0, 0.0)) - 0.3).abs() < 0.01);
         assert_eq!(g.first_edge_from(0), Some(0));
         assert_eq!(g.first_edge_from(1), None);
+    }
+
+    #[test]
+    fn overrides_replace_the_nearest_footprint() {
+        let road = |x: f32, r: f32| Road { name: "a_b".into(), kind: 1, unknown_08: [x, 0.0], direction: [1.0, 0.0], unknown_18: r, half_width: r, edges: vec![], links: vec![] };
+        let mut g = RoadGraph { roads: vec![road(0.0, 20.0), road(15.0, 20.0), road(200.0, 5.0)], ..RoadGraph::default() };
+        // The first entry reaches both roads and takes the nearer; the second is a circle; the third reaches none.
+        g.apply_overrides("NumIntersectionRoad 3 \nIntersectionRoad \n{\n\tEllipse 7 12.0 1.0 2.0 0.0 0.0 -2.0 14.0 9.0 \n\t8 -1.0 0.0 0.0 6.0 \n\t9 100.0 0.0 0.0 3.0 \n}\n");
+        let r = &g.roads[1];
+        assert_eq!((r.unknown_08, r.direction, r.unknown_18, r.half_width), ([12.0, 2.0], [0.0, -1.0], 14.0, 9.0));
+        let r = &g.roads[0];
+        assert_eq!((r.unknown_08, r.direction, r.unknown_18, r.half_width), ([-1.0, 0.0], [1.0, 0.0], 6.0, 6.0));
+        assert_eq!(g.roads[2], road(200.0, 5.0));
     }
 
     /// Against the extracted data when present (`out/assets`, git-ignored): every city's signals, controllers and

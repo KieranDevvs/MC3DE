@@ -143,6 +143,8 @@ pub struct HookmanAi {
     chase: Option<PointChase>,
     /// +0x1C8: the target (a local player index; the port has one).
     pub target: Option<usize>,
+    /// +0x274: a player's car has touched this one since the reset (FUN_003E73C8 → path vt+0x38).
+    pub bumped: bool,
     /// +0x1C4 the countdown, +0x1E0 its reset, +0x1DC the follow range², +0x1D0 lost.
     pub countdown: f32,
     pub countdown_reset: f32,
@@ -180,6 +182,7 @@ impl HookmanAi {
             route: None,
             chase: None,
             target: None,
+            bumped: false,
             countdown: 0.0,
             countdown_reset,
             range2,
@@ -201,6 +204,7 @@ impl HookmanAi {
     /// caller's.)
     pub fn reset(&mut self) {
         self.target = None;
+        self.bumped = false;
         self.lost = false;
         self.countdown = 0.0;
         self.contact = 0.0;
@@ -272,7 +276,7 @@ impl HookmanAi {
                 }
                 let (dx, dz) = (pos.x - p.pos.x, pos.z - p.pos.z);
                 let near = dx * dx + dz * dz < FLASH_RANGE * FLASH_RANGE && (pos.y - p.pos.y).abs() < FLASH_HEIGHT;
-                if !(near && p.headlights && *latch) {
+                if !(near && (p.headlights || self.bumped) && *latch) {
                     continue;
                 }
                 // FUN_002DF9A0 re-applies the player's car's ability locks (the caller, `relock`); the latch is cleared.
@@ -578,6 +582,13 @@ mod tests {
         assert!(h.update(None, Vec3::ZERO, rot, &[behind], &[], false, &mut latch, dt));
         assert_eq!((h.state, h.target, latch), (6, Some(0), false));
         assert!(h.relock, "the flash runs FUN_002DF9A0 on the player's car");
+        // A bump (path +0x274) does as a flash, until the reset.
+        let mut latch = true;
+        let mut h = HookmanAi::new(None, None, 2, None, None);
+        h.bumped = true;
+        assert!(h.update(None, Vec3::ZERO, rot, &[player(behind.pos, false)], &[], false, &mut latch, dt));
+        h.reset();
+        assert!(!h.bumped);
         // A cop car ahead in the sweep's sight: the flash only clears the latch.
         let ahead = player(Vec3::new(0.0, 0.0, -30.0), true);
         let mut latch = true;

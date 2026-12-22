@@ -206,7 +206,9 @@ target). Ported as `RoadGraph::nearest_road` / `segment_distance`.
 ## Intersection overrides
 
 With the graph, FUN_005032F0 reads `tune/race/<city>.override`: ellipse / circle footprints matched to roads
-(locations.md).
+(locations.md). Traced further 2026-12-22: FUN_00503440 parses an entry, FUN_00503598 finds the road it covers and
+FUN_00504430 replaces that road's centre (+0x08), direction (+0x10), radius (+0x18) and half width (+0x1C), which the
+opponents' waypoints use (opponent-ai.md). Ported: `roadgraph::apply_overrides`, with a synthetic test.
 
 ## Open
 

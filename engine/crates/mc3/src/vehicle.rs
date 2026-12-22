@@ -768,6 +768,8 @@ pub struct Car {
     /// 2 brake 0 / 1, 0x100 / 0x200 handbrake 0 / 1, 8 / 4 throttle 1 / 0, 0x10 / 0x20 steer −1 / 1, 0x40 negates the
     /// steer. Set by scripts (frenzy: 9).
     pub input_override: u32,
+    /// Car +0x144: the wheels' ordinary grip scale: 1 (the constructor), an AI car's tune +0x1C (FUN_00402E30).
+    pub grip: f32,
     /// Car +0x80 / +0x90: the respawn position and heading a race checkpoint stored (FUN_003F3DC8 → FUN_005611D8);
     /// the debug reset puts the car there when set.
     pub respawn: Option<(Vec3, f32)>,
@@ -1244,6 +1246,7 @@ impl Car {
                 fluid_recovery: false,
                 burn_state: 0,
                 input_override: 0,
+                grip: 1.0,
                 respawn: None,
                 health: sim.tune.damage.clone().map(crate::carsim::damage::Health::new),
                 stuck: None,
@@ -1353,6 +1356,7 @@ impl Car {
             fluid_recovery: false,
             burn_state: 0,
             input_override: 0,
+            grip: 1.0,
             respawn: None,
             health: None,
             stuck: None,
@@ -1640,8 +1644,8 @@ impl Car {
         }
         // FUN_002DDBD8 0x2DEF24..0x2DEF94 → FUN_002DF958: every wheel's grip scale +0x16C = car +0x140 (1.5, the
         // constructor FUN_002DBF10) with the aero scale below 1 or in mode 8 (wipeout) or 2 (wreck), else 10 with the
-        // override bit 0x80 (the Ice powerup), else car +0x144 (1.0).
-        let k = if sim.aero_scale < 1.0 || self.wreck.is_some() || self.wipeout.is_some() { 1.5 } else if self.input_override & 0x80 != 0 { 10.0 } else { 1.0 };
+        // override bit 0x80 (the Ice powerup), else car +0x144.
+        let k = if sim.aero_scale < 1.0 || self.wreck.is_some() || self.wipeout.is_some() { 1.5 } else if self.input_override & 0x80 != 0 { 10.0 } else { self.grip };
         for w in &mut sim.wheels {
             w.grip_scale = k;
         }
@@ -4258,4 +4262,20 @@ mod aero_tests {
         sim.extra_drag = 0.0025;
         assert_eq!(sim.aero_coefs().0, 0.0025);
     }
+}
+
+/// FUN_001BBB80: a racer's upward speed is at most 20 m/s, plus three quarters of its level speed above 20 m/s; past
+/// that the whole velocity is scaled down to the limit.
+pub fn limit_climb(v: Vec3) -> Option<Vec3> {
+    let limit = (20.0 + 0.75 * (v.x.hypot(v.z) - 20.0)).max(20.0);
+    (limit < v.y).then(|| v * (limit / v.y))
+}
+
+#[cfg(test)]
+#[test]
+fn a_racer_climbs_no_faster_than_its_limit() {
+    assert_eq!(limit_climb(Vec3::new(0.0, 19.0, 5.0)), None);
+    assert_eq!(limit_climb(Vec3::new(0.0, 40.0, 10.0)), Some(Vec3::new(0.0, 20.0, 5.0)));
+    assert_eq!(limit_climb(Vec3::new(60.0, 45.0, 0.0)), None);
+    assert_eq!(limit_climb(Vec3::new(60.0, 100.0, 0.0)), Some(Vec3::new(30.0, 50.0, 0.0)));
 }

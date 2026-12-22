@@ -788,3 +788,22 @@ FUN_002927D8 (140, right), lap counter FUN_0027C9F8 (200, right). Ported in `fon
   personal best, else the target, each line below the last by its measured height (the box centred, as the clock's).
   Ported (`hud.rs` `RaceTimers`; type 13 with the tag race, race.md "Tag", 2026-12-14).
 
+## Textures in the HUD colour (traced 2026-12-22)
+
+FUN_00271E30 also recolours textures (FUN_002790E8): a palette entry whose green is above both red and blue by at least
+0x11 becomes HUD colour · green / 255, its alpha scaled the same way. It is applied to the speedometer (FUN_002950C0),
+tachometer (FUN_00298E00), gear badge (FUN_0027A450), local map ring (FUN_00286340) and direction arrows
+(FUN_0029C2A8). Arcade team sessions use (0.7, 0.3, 0.3) for team 1 and (0.21, 0.35, 0.75) for team 2. Ported:
+`hud::tint_green`; a race render agrees with a PCSX2 capture (arrow, speedometer, badge and ring in the car's colour).
+
+## Local map ring (FUN_00286D78, traced 2026-12-22)
+
+In this order: tag's bands (race.md); while a cop in state 6 or 7 targets this player and its car is free
+(FUN_00284CD0, FUN_00401598), or with two flags while an enemy carries the player's team's flag (FUN_003E2B28), a blink
+between `CopWarningBorderColor1` and `2` by |sin(clock · `CopWarningBlinkSpeedModifier`)|; in paint and team flag
+modes the team's border colour; else `RegularBorderColor`. The alpha is always the regular one. `LocalMap::border`.
+
+## Mirror with several players (traced 2026-12-22)
+
+With two or more local players the Auto setting shows the mirror (FUN_00292CA0 sets +0x51), and FUN_00293658 draws the
+other local players' headlights in it unless they hold Stealth.

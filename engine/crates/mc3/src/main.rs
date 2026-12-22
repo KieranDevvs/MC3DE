@@ -2680,6 +2680,8 @@ struct Game {
     last_man: Option<lastman::LastMan>,
     /// The roads' +0x20 the race's parse leaves (`traffic::race_road_density`); none without a race (the load's 0.08).
     road_density: Option<f32>,
+    /// The race's `AmbientRoads` / `ClosedRoads`.
+    race_roads: traffic::RaceRoads,
     /// The pedestrians' density the race's parse applies (`traffic::race_ped_density`, FUN_0045E180); none without a
     /// race (the pack's caps, which are FUN_004B9918(3)'s).
     ped_density: Option<f32>,
@@ -3616,6 +3618,7 @@ impl Game {
             paint: None,
             last_man: None,
             road_density: None,
+            race_roads: Default::default(),
             ped_density: None,
             autocross: None,
             pre_race_audio: None,
@@ -4317,6 +4320,7 @@ impl Game {
             f
         });
         game.road_density = race.as_ref().zip(game.race.as_ref()).map(|(r, (p, _))| traffic::race_road_density(r.density, args.traffic.unwrap_or(4), p.race_type as usize));
+        game.race_roads = race.as_ref().map(|r| traffic::RaceRoads { ambient: r.ambient_roads.clone(), closed: r.closed_roads.clone(), traffic_option: args.traffic.unwrap_or(4) }).unwrap_or_default();
         // Nothing is parsed for an empty race name: the pedestrians keep their load's density.
         game.ped_density = race.as_ref().filter(|_| args.race.as_deref() != Some("")).zip(game.race.as_ref()).map(|(r, (p, _))| traffic::race_ped_density(r.density, args.peds.unwrap_or(4), p.race_type as usize));
         // Autocross (type 21): the loader FUN_003F1CC0 reads `<race>.autox` beside the `.rac` and draws the slots'
@@ -4395,14 +4399,7 @@ impl Game {
         if let Some((city, time, weather)) = game.variant.clone() {
             game.trains = game.load_trains(&city);
             game.traffic = game.load_traffic(&city, &time);
-            if let (Some(d), Some(t)) = (game.road_density, &mut game.traffic) {
-                t.road_density = d;
-            }
-            // A frenzy race (type 18): its class's set-up FUN_003F7640 (race vt+0x30) → the density apply (vt+0xC4,
-            // FUN_003D8678): every road's +0x20 = race +0x66C = 0.015.
-            if let (Some(f), Some(t)) = (&game.frenzy, &mut game.traffic) {
-                t.road_density = f.road_density();
-            }
+            game.apply_road_densities();
             game.traffic_lamps = game.traffic.iter().flat_map(|t| &t.models).map(|m| glow::TrafficLamps::new(&m.scene.exhaust)).collect();
             game.reflectors = game.load_reflectors(&city).map(|(f, s)| (f, s, None));
             game.race_bangers = race.as_ref().or(cruise_base.as_ref()).map(|r| r.bangers.clone()).unwrap_or_default();
@@ -4907,7 +4904,13 @@ impl Game {
                 let city = game.variant.as_ref().map(|v| v.0.clone()).unwrap_or_default();
                 if let Some(assets) = game.tune_dir.as_deref().and_then(|t| std::path::Path::new(t).parent()) {
                     match mc3_assets::roadgraph::RoadGraph::load(assets.join("city").join(&city).join(format!("{city}_city.aib"))) {
-                        Ok(g) => game.ai_graph = Some(g),
+                        Ok(mut g) => {
+                            // The game has one graph: the cops and hookmen see the race's closed roads too.
+                            for &road in &game.race_roads.closed {
+                                traffic::close_road(&mut g, road);
+                            }
+                            game.ai_graph = Some(g);
+                        }
                         Err(e) => log::warn!("opponent routes: {e:#}"),
                     }
                 }
@@ -5089,6 +5092,12 @@ impl Game {
                                 // FUN_00416BB8: the AI's arcade flags (no Spin180 / Reverse180).
                                 if let Some(a) = &mut c.arcade {
                                     a.ai_flags();
+                                }
+                                // FUN_00402700: the grip scale from the car's own AI tune (FUN_00402E30), then the
+                                // record's `CarAiInfo` over that tune.
+                                if let Some(ai) = c.sim.as_mut().and_then(|s| s.tune.ai.as_mut()) {
+                                    c.grip = ai.a1c;
+                                    ai.apply_info(&o.ai_info);
                                 }
                                 c.vinyl = opponent_vinyl.take();
                                 c.windows = opponent_windows.take();
@@ -5553,8 +5562,14 @@ impl Game {
             }
         }
         self.upload_bangers(renderer, device, queue);
+        let arrow_color = hud_color(self, 0);
         if let Some((_, scene, id)) = &mut self.hud_arrow {
-            let m = renderer.add_model(device, queue, scene);
+            // Its texture in the HUD colour (FUN_0029C2A8 → FUN_002790E8).
+            let mut tinted = scene.clone();
+            for t in &mut tinted.textures {
+                std::iter::once(&mut t.rgba).chain(&mut t.mips).for_each(|p| hud::tint_green(p, arrow_color));
+            }
+            let m = renderer.add_model(device, queue, &tinted);
             renderer.set_overlay(m, true);
             *id = Some(m);
         }
@@ -6576,6 +6591,20 @@ impl Game {
     }
 
     /// The variant's traffic from the extracted assets (`<tune>/..`) and the `va_*` models in the scene folder.
+    /// The loaded traffic's road densities: the race's density apply, its road lists over it, then for a frenzy race
+    /// (type 18) its class's set-up FUN_003F7640 (race vt+0x30) → the density apply (vt+0xC4 FUN_003D8678): every
+    /// road's +0x20 = race +0x66C = 0.015.
+    fn apply_road_densities(&mut self) {
+        let Some(t) = &mut self.traffic else { return };
+        if let Some(d) = self.road_density {
+            t.set_road_density(d);
+        }
+        t.apply_race_roads(&self.race_roads);
+        if let Some(f) = &self.frenzy {
+            t.set_road_density(f.road_density());
+        }
+    }
+
     fn load_traffic(&self, city: &str, time: &str) -> Option<traffic::CityTraffic> {
         let assets = std::path::Path::new(self.tune_dir.as_deref()?).parent()?;
         match traffic::CityTraffic::load(assets, &self.scene_dir, city, time) {
@@ -6677,12 +6706,7 @@ impl Game {
             g.particles.clear();
         }
         self.traffic = self.load_traffic(city, time);
-        if let (Some(d), Some(t)) = (self.road_density, &mut self.traffic) {
-            t.road_density = d;
-        }
-        if let (Some(f), Some(t)) = (&self.frenzy, &mut self.traffic) {
-            t.road_density = f.road_density();
-        }
+        self.apply_road_densities();
         self.traffic_lamps = self.traffic.iter().flat_map(|t| &t.models).map(|m| glow::TrafficLamps::new(&m.scene.exhaust)).collect();
         self.upload_traffic(renderer, device, queue);
         if city_changed && self.world.is_some() {
@@ -8667,7 +8691,7 @@ impl Game {
                 if let (race::Event::Lap(_), Some(f)) = (&e, &mut self.frenzy) {
                     f.lap();
                     if let Some(t) = &mut self.traffic {
-                        t.road_density = f.road_density();
+                        t.set_road_density(f.road_density());
                     }
                     log::info!("frenzy: traffic density {:.3}", f.density);
                 }
@@ -9047,6 +9071,10 @@ impl Game {
                 }
                 AvoidGrid { origin: self.city.city_bounds.map_or((0.0, 0.0), avoid::grid_origin), objects }
             };
+            // The cars a finished racer steers away from (`ai_driver::finish_steer`): the local players and the AI racers.
+            let place = |c: &Car| c.pose(world).w_axis.truncate();
+            let finish_players: Vec<Vec3> = std::iter::once(place(car)).chain(self.opponents.iter().filter(|o| o.local.is_some()).map(|o| place(&o.car))).collect();
+            let finish_racers: Vec<(usize, Vec3)> = self.opponents.iter().filter(|o| o.local.is_none()).map(|o| (o.id, place(&o.car))).collect();
             // The cars an opponent may draft (FUN_002E0B20): the player and the other opponents with a slipstream turbo
             // whose arcade controller is not leaning.
             let draftable: Vec<(Option<usize>, Vec3, glam::Quat, f32, carsim::slipstream::SlipTune)> = std::iter::once((None, &*car))
@@ -9513,8 +9541,6 @@ impl Game {
                 // The AI's draws: the shared simulation stream DAT_006D5550 ((x >> 16) & 0x7FFF over 32768).
                 let mut sim_rand = engine_sound::Lcg::default();
                 let mut rand = || sim_rand.next01();
-                // A finished racer keeps the normal update (FUN_00402248 has no finish test; the lap handler
-                // FUN_003F3878's race vt+0x70, base FUN_005C7230 empty, class FUN_003F5568, changes no AI state).
                 let ai = if kill || self.control_parked.contains(&k) {
                     None
                 } else if gave_up {
@@ -9624,6 +9650,18 @@ impl Game {
                         }
                     }
                 }
+                // The race path's frame ends with its finish test (vt+0x34 FUN_005C8170: path +0x1C4, copied from the
+                // race record's +0 by FUN_00414C40): FUN_003FB2B8 locks the wheels, which FUN_00417C10 applies over
+                // its own outputs. The other paths' slot returns 0.
+                let race_path = !o.cop && o.hook.is_none() && o.user.is_none() && o.rules.is_none();
+                let ai = if race_path && !held && !kill && !recovering && !gave_up && o.progress.racer.finished.is_some() {
+                    let steer = ai_driver::finish_steer(o.car.pose(world), o.driver.steer, finish_players.iter().copied(), finish_racers.iter().filter(|r| r.0 != o.id).map(|r| r.1));
+                    o.driver.steer = steer;
+                    (o.driver.brake, o.driver.handbrake) = (1.0, 1.0);
+                    Some(ai_driver::Output { steer, brake: 1.0, handbrake: 1.0, ..ai.unwrap_or_default() })
+                } else {
+                    ai
+                };
                 let c = match ai {
                     Some(out) => Controls { ai: Some(out), ..Default::default() },
                     // A held cop, or no goal: the brakes on through the AI inputs (the player's brake input would
@@ -10087,6 +10125,23 @@ impl Game {
                 before.restore(world);
                 hooks.ghosted.get_mut().unwrap().clear();
                 world.physics.step_with_events(&hooks, &());
+            }
+            // FUN_003E73C8 (the cruise class's contact callback vt+0x44): a contact of a hookman's car with the player's
+            // counts as a flash.
+            if self.opponents.iter().any(|o| o.hook.is_some()) {
+                let met = car.touching(world);
+                for o in &mut self.opponents {
+                    if let Some(h) = o.hook.as_mut().filter(|_| met.contains(&o.car.chassis)) {
+                        h.bumped = true;
+                    }
+                }
+            }
+            // FUN_001BBB80, at the end of the city's physics step: the racers' upward speed limit.
+            for h in std::iter::once(car.chassis).chain(self.opponents.iter().map(|o| o.car.chassis)) {
+                let b = &mut world.physics.bodies[h];
+                if let Some(v) = vehicle::limit_climb(b.linvel()) {
+                    b.set_linvel(v, true);
+                }
             }
             for p in [&mut self.props, &mut self.race_props].into_iter().flatten() {
                 p.unblast(world);
@@ -12158,7 +12213,15 @@ impl Game {
                 self.prop_sounds.extend(sounds.into_iter().map(|e| (source, e)));
             }
             // FUN_001D0190, after FUN_00392190 in App_UpdateWorld: the trails fade by the frame time DAT_00618E54.
-            self.light_trails.update(self.frame_dt.clamp(1e-4, 1.0 / 25.0), std::mem::take(&mut self.camera_cut));
+            // FUN_005124B8 sets their rate each frame; with two or more local players it leaves the front end's.
+            let rate = match (&self.world, &self.car) {
+                (Some(w), Some(c)) if self.fe_view.is_none() && self.local_controls.is_empty() => {
+                    let zone = self.ability.as_ref().is_some_and(|g| g.kind == ability::Kind::Zone && g.state == 3);
+                    lighttrail::speed_rate(c.speed(w), zone)
+                }
+                _ => lighttrail::FRONT_END_RATE,
+            };
+            self.light_trails.update(self.frame_dt.clamp(1e-4, 1.0 / 25.0), std::mem::take(&mut self.camera_cut), rate);
             let vp = proj * view;
             let occ = &self.occluder_view;
             let v = propglow::View {
@@ -14255,6 +14318,25 @@ impl Gfx {
 
 /// The HUD when driving: needs the tune folder and the exported HUD textures (`<data>/hud`).
 /// The HUDs of `players` local players (`hud::Slot` 0..players).
+/// The HUD colour of local player `player`.
+fn hud_color(game: &Game, player: usize) -> [f32; 4] {
+    let mut color = game.hud_color;
+    // FUN_00271E30's team override: with the session mode DAT_00619B00 = 1 and the team mode +0x24 set, the player's
+    // team (player +0x30, FUN_00519B78) colours it, team 1 (0.7, 0.3, 0.3) and team 2 (0.21, 0.35, 0.75), the alpha
+    // kept. The mode is 1 for an arcade race (MenuCustom's GO FUN_0034C870 → FUN_0033E850: 0 for roam (type 0), 1
+    // for every other type; Restart and Next Race request LoadRace, which keeps it) and a network race (FUN_001B4890);
+    // career sets 2 (0x3496BC) and the race editor's app state 6 4 (FUN_001A6050).
+    if !game.career_session && 0 < game.race.as_ref().map_or(0, |(p, _)| p.race_type) && game.team_mode != 0 {
+        let locals = 1 + game.opponents.iter().filter(|o| o.local.is_some()).count();
+        match paint::player_teams(game.team_mode, &vec![0; locals]).get(player) {
+            Some(1) => color[..3].copy_from_slice(&[0.7, 0.3, 0.3]),
+            Some(2) => color[..3].copy_from_slice(&[0.21, 0.35, 0.75]),
+            _ => {}
+        }
+    }
+    color
+}
+
 fn load_huds(ui: &mut mc3_render::ui::UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, game: &Game, settings: &settings::Settings, players: usize) -> Vec<hud::Hud> {
     let players = players as u32;
     (0..players).filter_map(|slot| load_hud(ui, device, queue, game, settings, hud::Slot { players, slot })).collect()
@@ -14263,7 +14345,7 @@ fn load_huds(ui: &mut mc3_render::ui::UiLayer, device: &wgpu::Device, queue: &wg
 fn load_hud(ui: &mut mc3_render::ui::UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, game: &Game, settings: &settings::Settings, slot: hud::Slot) -> Option<hud::Hud> {
     game.car.as_ref()?;
     let tune = std::path::PathBuf::from(game.tune_dir.as_deref()?);
-    let mut hud = hud::Hud::load(ui, device, queue, &tune, &game.scene_dir.join("hud"), &game.scene_dir.join("strings").join("fonts"), settings.lang(), slot);
+    let mut hud = hud::Hud::load(ui, device, queue, &tune, &game.scene_dir.join("hud"), &game.scene_dir.join("strings").join("fonts"), settings.lang(), slot, hud_color(game, slot.slot as usize));
     // In the PS2 look the HUD is drawn into the 512 x 448 frame, which it fills as on the PS2 (R-23).
     hud.stretch = settings.ps2_look || settings.hud_aspect.eq_ignore_ascii_case("stretch");
     Some(hud)
@@ -14365,7 +14447,26 @@ fn hud_input(hud: &hud::Hud, game: &Game, settings: &settings::Settings) -> Opti
         bases: c.base_slots().iter().map(|k| (c.bases[*k].x, c.bases[*k].z, *k)).collect(),
         flags: c.slots().iter().filter(|k| c.flags[**k].on_ground).map(|k| (c.flags[*k].pos.x, c.flags[*k].pos.z, *k)).collect(),
     });
-    input.map_border = game.tag.as_ref().zip(tag_view.as_ref()).zip(tag_index).and_then(|((t, v), i)| t.border_tint(i, v));
+    let race_type = own_progress.map_or(0, |p| p.race_type);
+    // FUN_00401598: a cop in state 6 or 7 whose own car drives freely has this player as its target.
+    let me = if player == 0 { cop::TargetId::Player } else { cop::TargetId::Racer(game.opponents.iter().position(|o| o.local == Some(player)).unwrap_or(usize::MAX)) };
+    let hunted = game.opponents.iter().any(|o| o.car.free() && o.cop_ai.as_ref().is_some_and(|a| matches!(a.state, 6 | 7) && a.target == Some(me)));
+    let team_flags = game.ctf.as_ref().filter(|c| c.teams_on).zip(tag_index);
+    // FUN_003E2B28 in basewar (session +0x28 = 2): the team's own flag is held by the other team.
+    let stolen = team_flags.is_some_and(|(c, i)| {
+        let team = c.team(i);
+        c.mode == 2 && c.flags.get(team as usize).is_some_and(|f| f.carrier_team != team && f.carrier_team != 0)
+    });
+    input.map_border = if hunted || stolen {
+        Some(hud::MapBorder::Warning)
+    } else if race_type == 20 {
+        Some(hud::MapBorder::Team(paint_team(player) == Some(true)))
+    } else if let Some((c, i)) = team_flags {
+        Some(hud::MapBorder::Team(c.team(i) == 1))
+    } else {
+        game.tag.as_ref().zip(tag_view.as_ref()).zip(tag_index).and_then(|((t, v), i)| t.border_tint(i, v)).map(hud::MapBorder::Tint)
+    };
+    input.tag_it = game.tag.as_ref().and_then(|t| t.it).zip(tag_view.as_ref()).and_then(|(it, v)| v.get(it)).filter(|r| !r.stealth).map(|r| (r.pos.x, r.pos.z));
     input.race_times = own_progress.zip(game.race.as_ref().map(|(_, c)| c)).map(|(p, clock)| hud::RaceTimes {
         race_type: p.race_type,
         timed: p.timed,
@@ -14466,16 +14567,23 @@ fn hud_input(hud: &hud::Hud, game: &Game, settings: &settings::Settings) -> Opti
         input.splashes.retain(|e| hud::splash_channel(e.index) == 2);
     }
     // The rear-view mirror (FUN_00292E30): shown unless the player's mirror option (options +0x298, reset to 2 by
-    // FUN_004BC790) is 1, and with 2 only when +0x51 is set: one player, opponents, and the session's race type not
-    // 0 or 1 (FUN_00292CA0); 0 shows it always (`rear_mirror` setting). The cars are the AI racers (DAT_00618B68),
-    // each with headlights (kind 0).
+    // FUN_004BC790) is 1, and with 2 only when +0x51 is set (FUN_00292CA0): with two or more local players always,
+    // with one when there are opponents and the session's race type is not 0 or 1; 0 shows it always (`rear_mirror`
+    // setting). The cars are the AI racers (DAT_00618B68), each with headlights (kind 0), then the other local
+    // players (FUN_00293658: kind 0, not under Stealth).
     let race_type = game.race.as_ref().map_or(0, |(p, _)| p.race_type);
     let shown = match mirror_option {
         1 => false,
-        2 => game.local_controls.is_empty() && game.opponents.iter().any(|o| o.local.is_none()) && race_type > 1,
+        2 => !game.local_controls.is_empty() || game.opponents.iter().any(|o| o.local.is_none()) && race_type > 1,
         _ => true,
     };
     if shown {
+        let list = vehicle_list(&game.opponents);
+        let stealth = stealthed(&list, &game.holders);
+        let hidden = |local: usize| {
+            let i = if local == 0 { Some(0) } else { list.iter().position(|v| v.is_some_and(|k| game.opponents[k].local == Some(local))) };
+            i.and_then(|i| stealth.get(i)).copied().unwrap_or(false)
+        };
         let rows = |m: glam::Mat4| [m.x_axis.truncate().to_array(), m.y_axis.truncate().to_array(), m.z_axis.truncate().to_array(), m.w_axis.truncate().to_array()];
         input.mirror = Some(hud::MirrorInput {
             player: rows(c.pose(w)),
@@ -14494,6 +14602,13 @@ fn hud_input(hud: &hud::Hud, game: &Game, settings: &settings::Settings) -> Opti
                     let kind = if !pursuit { 0 } else if 0.0 < o.lights.flash.0 { 1 } else if 0.0 < o.lights.flash.1 { 2 } else { 0 };
                     hud::MirrorCar { rows: rows(o.car.pose(w)), kind, two_wheels: o.car.wheel_count() == 2 }
                 })
+                .chain(
+                    std::iter::once((0, game.car.as_ref()))
+                        .chain(game.opponents.iter().filter_map(|o| o.local.map(|k| (k, Some(&o.car)))))
+                        .filter(|(k, _)| *k != player && !hidden(*k))
+                        .filter_map(|(_, c)| c)
+                        .map(|c| hud::MirrorCar { rows: rows(c.pose(w)), kind: 0, two_wheels: c.wheel_count() == 2 }),
+                )
                 .collect(),
         });
     }
@@ -14509,20 +14624,7 @@ fn hud_input(hud: &hud::Hud, game: &Game, settings: &settings::Settings) -> Opti
         input.nitro = hud::NitroHud { max_held: n.max_held, charges: n.charges, burn: n.active.then_some(n.timer) };
     }
     input.turbo = turbo_hud(c);
-    input.hud_color = game.hud_color;
-    // FUN_00271E30's team override: with the session mode DAT_00619B00 = 1 and the team mode +0x24 set, the player's
-    // team (player +0x30, FUN_00519B78) colours it, team 1 (0.7, 0.3, 0.3) and team 2 (0.21, 0.35, 0.75), the alpha
-    // kept. The mode is 1 for an arcade race (MenuCustom's GO FUN_0034C870 → FUN_0033E850: 0 for roam (type 0), 1
-    // for every other type; Restart and Next Race request LoadRace, which keeps it) and a network race (FUN_001B4890);
-    // career sets 2 (0x3496BC) and the race editor's app state 6 4 (FUN_001A6050).
-    if !game.career_session && 0 < own_progress.map_or(0, |p| p.race_type) && game.team_mode != 0 {
-        let locals = 1 + game.opponents.iter().filter(|o| o.local.is_some()).count();
-        match paint::player_teams(game.team_mode, &vec![0; locals]).get(player) {
-            Some(1) => input.hud_color[..3].copy_from_slice(&[0.7, 0.3, 0.3]),
-            Some(2) => input.hud_color[..3].copy_from_slice(&[0.21, 0.35, 0.75]),
-            _ => {}
-        }
-    }
+    input.hud_color = hud_color(game, player);
     if let Some(g) = game.ability.as_ref().filter(|_| player == 0) {
         input.ability = hud::AbilityHud { index: g.kind as i32, state: g.state, shown: g.shown, value: g.value, charges: g.charges, max_charges: g.tune.max_charges };
     }
@@ -21310,7 +21412,7 @@ impl App {
                 p.apply_density(peds);
             }
             if let Some(t) = &mut self.game.traffic {
-                t.road_density = roads;
+                t.set_road_density(roads);
                 t.clear();
             }
             self.game.reset_peds();

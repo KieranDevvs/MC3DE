@@ -132,6 +132,10 @@ pub fn parse_tree(text: &str) -> Result<Vec<Node>> {
     Ok(stack.pop().unwrap())
 }
 
+/// The keys of an opponent's `CarAiInfo` block (FUN_003D7910, read when `NumCarAiInfo` ≠ 0), record +0x70..+0x8C.
+pub const AI_INFO: [&str; 8] =
+    ["TurnConst", "HandbrakeEarlyTime", "HandbrakeSteerMultiplier", "MaxBrakeDeceleration", "SteerScalar", "CarFrictionHandling", "FrictionMultiplier", "SlidingFrictionFactor"];
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Opponent {
     /// `CarType <vp>`.
@@ -140,6 +144,8 @@ pub struct Opponent {
     pub direction: Vec3,
     /// `ThrottleLimit` (record +0x0C, default 1).
     pub throttle_limit: f32,
+    /// The `CarAiInfo` block (`AI_INFO`'s order, record +0x70..+0x8C): −1 = not given.
+    pub ai_info: [f32; 8],
     /// `ModValue` (FUN_004ADD20 on the car's config: +0xDD = the value as a byte); the tune blend fraction
     /// max(0, (s8)value / 100) (0 without the key: the config reset leaves +0xDD = 0xFF, i.e. −1).
     pub upgrade: f32,
@@ -420,6 +426,10 @@ pub struct Race {
     /// `RaceDensity a b` (FUN_003D49D0): a the traffic percent (race +0x66C = a / 100), b zero for no pedestrians
     /// (race +0x670); `mc3::traffic::race_density`.
     pub density: Option<[f32; 2]>,
+    /// `AmbientRoads { n × (road value) }` (FUN_003D87D0): a road's own traffic density, in percent.
+    pub ambient_roads: Vec<(u16, f32)>,
+    /// `ClosedRoads { n × road }` (FUN_003D89A0): roads without traffic. Both number the graph's roads (FUN_005017E8).
+    pub closed_roads: Vec<u16>,
     /// `BeforeCountDownLength` / `CountDownLength` (race state +0x18 / +0x1C; FUN_003D3A68 defaults 0.5 / 3.0).
     pub before_countdown: Option<f32>,
     pub countdown: Option<f32>,
@@ -745,6 +755,8 @@ pub fn parse(text: &str) -> Result<Race> {
                 let f = |i: usize| n.args.get(i).and_then(|a| a.parse().ok()).unwrap_or(0.0);
                 race.density = Some([f(0), f(1)]);
             }
+            "ambientroads" => race.ambient_roads.extend(n.children.iter().filter_map(|c| Some((c.key.parse().ok()?, *c.floats().first()?)))),
+            "closedroads" => race.closed_roads.extend(n.children.iter().filter_map(|c| c.key.parse::<u16>().ok())),
             "followmaxdistance" => race.follow_max_distance = n.args.first().and_then(|a| a.parse().ok()),
             "racestarttime" => race.start_time = n.args.first().and_then(|a| a.parse().ok()).unwrap_or(0.0),
             "numoflaps" => race.laps = n.args.first().and_then(|a| a.parse().ok()),
@@ -820,7 +832,8 @@ pub fn parse(text: &str) -> Result<Race> {
                 let rams_player = personality("RamsPlayer").map_or(-1, |v| v as i32 as i8);
                 let enabled_at_start = n.child("DisabledAtStart").and_then(num).is_none_or(|v| (v as i32) < 1);
                 let competitor = n.child("NonCompetitorAI").is_none();
-                race.opponents.push(Opponent { car, position, direction, throttle_limit, upgrade, rubber_band, route, cop, enabled_at_start, early_start, rams_player, competitor });
+                let ai_info = AI_INFO.map(|k| n.child("CarAiInfo").and_then(|b| b.child(k)).and_then(num).unwrap_or(-1.0));
+                race.opponents.push(Opponent { car, position, direction, throttle_limit, ai_info, upgrade, rubber_band, route, cop, enabled_at_start, early_start, rams_player, competitor });
             }
             "shortcut" => {
                 let int = |k: &str| n.child(k).and_then(|c| c.args.first()).and_then(|v| v.parse::<f32>().ok()).map_or(-1, |v| v as i32);
@@ -1066,6 +1079,13 @@ ControlledTrain
 }
 ").unwrap();
         assert_eq!(r.controlled_trains, vec![ControlledTrain { position: Vec3::new(-410.602997, 7.15, 319.283997), direction: Vec3::new(-0.944315, 0.0, 0.329044), speed: 35.0 }]);
+    }
+
+    #[test]
+    fn road_lists() {
+        let r = parse("NumAmbientRoads 2 \nAmbientRoads \n{\n\t154  2.000000 \n\t21  0.500000 \n}\nNumClosedRoads 2 \nClosedRoads \n{\n\t136  \n\t135  \n}\n").unwrap();
+        assert_eq!(r.ambient_roads, vec![(154, 2.0), (21, 0.5)]);
+        assert_eq!(r.closed_roads, vec![136, 135]);
     }
 
     #[test]

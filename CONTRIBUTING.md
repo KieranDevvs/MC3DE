@@ -59,6 +59,9 @@ Documentation:
   ./tools/ghidra/decompile.ps1 -Name <out> -Addresses 0x50ce60,0x2a6018    # → ghidra/out/<out>.c
   ```
 
+- `./tools/ghidra/decompile-all.ps1` decompiles every function into `ghidra/out/all` (git-ignored). Then
+  `python tools/function_coverage.py` rewrites `docs/function-coverage.md` and fails if a function has neither a citation
+  in the source nor a verdict in `docs/engine/functions.csv`. Update its row when you port a gap.
 - Virtual address ↔ ELF file offset: `va = 0x1A0000 + offset − 0x80`.
 - Packed runtime files (`.pck`) are memory images. Word 0 is the load address of file offset 0x80, so a pointer p
   maps to file offset p − base + 0x80.

@@ -9,8 +9,17 @@ use mc3_assets::prop::PlacedLight;
 use mc3_render::trails::{Sample, StripVertex, TrailDraw, LED_SIZE, POINTS, TRAILS};
 use std::collections::HashMap;
 
-/// Pool +0x00..+0x1C: the rate factors FUN_001D0190 builds each trail's from.
+/// Pool +0x00..+0x1C: the rate factors FUN_001D0190 builds each trail's from. The third, +0x08, is `speed_rate`'s.
 const RATES: [f32; 8] = [1.0, 2.331, 1.0, 1.0, 1.0, 1.0, 0.8, 1.0];
+/// FUN_005124B8 in the front end and the garage (app states 7 and 5): the trails go five times as fast.
+pub const FRONT_END_RATE: f32 = 5.0;
+
+/// FUN_005124B8: pool +0x08 for the only local player: 2 − r² with r the car's speed over 140 mph (0..1), so the
+/// trails last longer the faster it goes; three times that while Zone is active.
+pub fn speed_rate(speed: f32, zone: bool) -> f32 {
+    let r = (speed * 2.237 / 140.0).clamp(0.0, 1.0);
+    (2.0 - r * r) * if zone { 3.0 } else { 1.0 }
+}
 /// Pool +0x24 / +0x28: the screen step (|Δ ndc x|) over which a new point's alpha fades out.
 const STEP_FADE: (f32, f32) = (0.02, 0.223);
 /// Pool +0x2C / +0x30: the depth fade (also each trail's +0x10 / +0x14), and +0x30 the range of FUN_0038D9C0.
@@ -295,8 +304,8 @@ impl Pool {
 
     /// FUN_001D0190 (App_UpdateWorld, after the props): each trail's rates (pool +0x10..+0x1C × +0x04 · +0x08), alpha
     /// (+0x00 · +0x0C) and depth fade (+0x2C / +0x30), then each busy one's FUN_001D2000 with dt = DAT_00618E54.
-    pub fn update(&mut self, dt: f32, cut: bool) {
-        let r = RATES[1] * RATES[2];
+    pub fn update(&mut self, dt: f32, cut: bool, rate: f32) {
+        let r = RATES[1] * rate;
         for (i, t) in self.trails.iter_mut().enumerate() {
             t.rates = [RATES[4] * r, RATES[5] * r, RATES[6] * r, RATES[7] * r];
             t.alpha = RATES[0] * RATES[3];
@@ -488,13 +497,13 @@ mod tests {
         let p = pool.trails[i].points[1];
         assert_eq!(&p.rgba[..3], &[1.0, 0.5, 0.25]);
         assert!(!p.broken && 0.0 < p.rgba[3]);
-        pool.update(0.1, false);
+        pool.update(0.1, false, 1.0);
         let t = &pool.trails[i];
         assert_eq!(t.live, 1);
         assert!((t.points[1].rgba[0] - (1.0 - 0.2331)).abs() < 1e-6);
         assert!((t.points[1].rgba[2] - (0.25 - 0.8 * 0.2331)).abs() < 1e-6);
         // A camera cut resets the trail.
-        pool.update(0.1, true);
+        pool.update(0.1, true, 1.0);
         assert_eq!((pool.trails[i].live, pool.trails[i].points[1].rgba), (0, [0.0, 1.0, 1.0, 0.0]));
     }
 

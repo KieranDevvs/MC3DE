@@ -43,6 +43,43 @@ pub struct AiTune {
     pub a28: f32,
 }
 
+impl AiTune {
+    /// FUN_00402700's tail: an opponent's `CarAiInfo` values (`mc3_assets::race::AI_INFO`) that are not negative
+    /// replace the car's.
+    pub fn apply_info(&mut self, info: &[f32; 8]) {
+        let slots = [&mut self.a04, &mut self.a08, &mut self.a0c, &mut self.a10, &mut self.a14, &mut self.a1c, &mut self.a20, &mut self.a24];
+        for (slot, &v) in slots.into_iter().zip(info) {
+            if 0.0 <= v {
+                *slot = v;
+            }
+        }
+    }
+}
+
+/// FUN_003FB2B8: a finished racer's locked steering (driver +0x140; the brake and handbrake go to 1). Away from the
+/// nearest local player within 30 m (FUN_003FB0A8), else from the nearest other AI racer within 15 m (FUN_003FAE50),
+/// neither more than 15 m behind it; with nobody near, the sign of its steering (`steer`, driver +0x18).
+pub fn finish_steer(pose: glam::Mat4, steer: f32, players: impl Iterator<Item = Vec3>, racers: impl Iterator<Item = Vec3>) -> f32 {
+    let at = pose.w_axis.truncate();
+    let forward = -pose.z_axis.truncate();
+    fn nearest(at: Vec3, forward: Vec3, limit: f32, list: impl Iterator<Item = Vec3>) -> Option<Vec3> {
+        let mut best = (limit * limit, None);
+        for p in list {
+            let d = p - at;
+            if -15.0 < d.dot(forward) && d.length_squared() < best.0 {
+                best = (d.length_squared(), Some(d));
+            }
+        }
+        best.1
+    }
+    match nearest(at, forward, 30.0, players).or_else(|| nearest(at, forward, 15.0, racers)) {
+        // The z row's level perpendicular (z, −x) points right.
+        Some(d) => if 0.0 < pose.z_axis.z * d.x - pose.z_axis.x * d.z { -1.0 } else { 1.0 },
+        None if steer == 0.0 => 0.0,
+        None => steer.signum(),
+    }
+}
+
 /// The driver globals (DAT_00618C04..C50; only read, never written).
 const SLIDE_DECAY: f32 = 2.0; // DAT_00618C08
 const SLIDE_RISE: f32 = 10.0; // DAT_00618C04
@@ -596,6 +633,28 @@ pub fn blocked(pos: Vec3, vel: Vec3, neighbours: &[Neighbour]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_racers_car_ai_info_replaces_the_given_values() {
+        let mut t = tune();
+        t.apply_info(&[17.0, 0.0, -1.0, 6.0, 14.0, -1.0, -1.0, -1.0]);
+        assert_eq!((t.a04, t.a08, t.a0c, t.a10, t.a14, t.a1c, t.a24), (17.0, 0.0, 1.0, 6.0, 14.0, 0.7, 0.85));
+    }
+
+    #[test]
+    fn a_finished_racer_locks_its_wheels_away_from_the_nearest_car() {
+        use std::iter::{empty, once};
+        // At the origin, facing −z: right is +x.
+        let pose = glam::Mat4::IDENTITY;
+        let steer = |s, p: Option<Vec3>, r: Option<Vec3>| finish_steer(pose, s, p.into_iter(), r.into_iter());
+        assert_eq!(steer(0.3, Some(Vec3::new(5.0, 0.0, -20.0)), None), -1.0);
+        assert_eq!(steer(0.3, Some(Vec3::new(-5.0, 0.0, -20.0)), None), 1.0);
+        // A player goes before a nearer racer; out of 30 m or more than 15 m behind it does not count.
+        assert_eq!(steer(0.3, Some(Vec3::new(5.0, 0.0, -20.0)), Some(Vec3::new(-3.0, 0.0, 0.0))), -1.0);
+        assert_eq!(steer(0.3, Some(Vec3::new(5.0, 0.0, 20.0)), Some(Vec3::new(-3.0, 0.0, 0.0))), 1.0);
+        assert_eq!(steer(0.0, Some(Vec3::new(5.0, 0.0, -30.0)), Some(Vec3::new(3.0, 0.0, -15.0))), 0.0);
+        assert_eq!(finish_steer(pose, -0.2, empty(), once(Vec3::new(0.0, 0.0, 16.0))), -1.0);
+    }
 
     fn tune() -> AiTune {
         AiTune { a04: 16.0, a0c: 1.0, a10: 15.0, a14: 15.5, a18: 1.0, a1c: 0.7, a20: 1.1, a24: 0.85, a28: 0.5, ..Default::default() }

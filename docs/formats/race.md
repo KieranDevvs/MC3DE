@@ -495,7 +495,9 @@ shipped tag race (91) has one checkpoint, `RaceStartTime` 0 and opponents with e
   +0x12C4 = −1 and racer +0x48 bit 0 is clear (FUN_0027FED0, as the unordered races); the map border
   (FUN_00286D78) in a tag race with an it: the it player's by r (above 2 the colour +0x1320, above 0 +0x1330, else
   RegularBorderColor), another player's by its band (below 3: +0x1310 + 0x10·band), each with RegularBorderColor's
-  alpha (+0x6C), the constructor's alphas unused. The world icons: slot +0x11C FUN_003CE540 replaces the racers'
+  alpha (+0x6C). The constructor's alphas are the distance discs' (corrected 2026-12-22): FUN_002840B8, from
+  FUN_00282E68, draws an eight-sided disc for each band round the it car, largest first, unless it holds Stealth, on
+  the local map (where the ring's mask replaces the alpha: opaque) and the paused map (with the alpha). `hud::disc_quads`. The world icons: slot +0x11C FUN_003CE540 replaces the racers'
   icons with the `ctf_flag` (type 3, colour 0) over the it car, its immune flag = cooldown > 0 (GU-145).
 - The IT handicap (session +0x34): every racer but the it gets 0.0025 of extra drag (aero +0x28, vehicle-physics.md
   "Aero"); ported 2026-12-20. The AI: GU-145.
@@ -1820,8 +1822,9 @@ as they appear; their meaning is with the race logic (X-12) unless a key names t
 | `numAutoCopNodes n` (167) | FUN_003D9E78 | n × `CopImmune x y z radius` (race +0x44 count, +0x48 0x10-byte records: the centre and radius², each registered by FUN_004019F8 in the list DAT_00714240 that FUN_00401A38 checks; `Race::cop_immune`) |
 | `RoadBlockData` (0) | FUN_003D9788 | `maxRoadblockOpponentCops …` (unused by the shipped races) |
 
-What the road numbers in `AmbientRoads` / `ClosedRoads` index (road-graph roads, roadgraph.md, are the likely
-target) is not traced; the descriptions in brackets above come from the key names, not from traced code.
+The road numbers in `AmbientRoads` / `ClosedRoads` are the graph's (traced 2026-12-22): FUN_003D87D0 and FUN_003D89A0 look
+each up in the loaded road graph (roadgraph.md). An ambient road's density is its value (traffic.md); a closed road
+gets density 0 and FUN_005044C0 closes its edges, which the AI graph reads too. Ported: `traffic::apply_race_roads`.
 
 ## Race sound emitters (`numSounds`, traced 2026-12-14)
 

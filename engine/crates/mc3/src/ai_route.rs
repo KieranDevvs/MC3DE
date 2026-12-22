@@ -18,7 +18,7 @@ pub struct Waypoint {
     pub x: f32,
     pub z: f32,
     /// +0x08 / +0x0C: the direction: (1, 0) from FUN_0040F258, and for an intersection road +0x10 / +0x14 (FUN_0040F210),
-    /// which the road constructor FUN_00504090 sets to (1, 0) and the file never overrides.
+    /// which the city's `.override` sets (`RoadGraph::apply_overrides`).
     pub dir: [f32; 2],
     /// +0x10: the reach radius; +0x14: the half width.
     pub radius: f32,
@@ -281,7 +281,9 @@ impl Planner {
         let road = graph.roads.get(to as usize);
         self.segments.push_back(Segment { junction: road.is_none_or(|r| r.kind == 1 || r.kind == 5), ..Default::default() });
         if let Some(r) = road {
-            self.push(Waypoint::at(r.unknown_08[0], r.unknown_08[1], r.unknown_18, scale, speed, false, 1));
+            // FUN_0040F210 copies the road's +0x08..+0x1C whole: centre, direction, radius and half width.
+            let at = Waypoint::at(r.unknown_08[0], r.unknown_08[1], r.unknown_18, scale, speed, false, 1);
+            self.push(Waypoint { dir: r.direction, half_width: r.half_width, ..at });
         }
         self.slots.push(self.segments.len() - 1);
         if self.slots.len() == 1 {

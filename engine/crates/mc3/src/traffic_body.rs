@@ -923,7 +923,8 @@ fn insert_colliders(world: &mut World, handle: RigidBodyHandle, bound: &Bound, (
             .friction_combine_rule(CoefficientCombineRule::Multiply)
             .restitution_combine_rule(CoefficientCombineRule::Multiply)
             .collision_groups(groups);
-        // The hitch's pair is dropped in the contact hooks (FUN_00227FC8 zeroes its contact count).
+        // The contact hooks flatten the normals between two traffic cars (FUN_00227E78) and drop the hitch's pair
+        // (FUN_00227FC8 zeroes its contact count).
         if hooks {
             col = col.active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS);
         }
@@ -1065,7 +1066,7 @@ impl TrafficBodies {
                         parts = insert_colliders(world, handle, &s.trailer, material, at, kinematic_groups(phys.type_flags), true);
                     }
                     None => {
-                        insert_colliders(world, handle, bound, material, Pose::IDENTITY, kinematic_groups(phys.type_flags), false);
+                        insert_colliders(world, handle, bound, material, Pose::IDENTITY, kinematic_groups(phys.type_flags), true);
                     }
                 }
                 self.bodies.insert(c.slot, Body { handle, stamp: c.stamp, pool: c.pool, physical: None, held: None, time: 0.0, parts, trailer: None, records: Vec::new() });

@@ -266,6 +266,7 @@ pub fn to_race(race: &UserRace, graph: &RoadGraph, opponents: usize) -> Option<R
             position: p0 + grid_offset(dir, i),
             direction: dir,
             throttle_limit: 1.0,
+            ai_info: [-1.0; 8],
             upgrade: 0.0,
             rubber_band: Default::default(),
             route: Default::default(),

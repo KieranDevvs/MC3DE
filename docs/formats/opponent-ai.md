@@ -33,7 +33,18 @@
   through FUN_002674F0 with the gearbox +0x1C zeroed. Otherwise FUN_00417C10 brakes at the goal. A normal frame
   (FUN_003FA988) clears +0x134, +0x15C and +0x150.
 - In every other state, the racer update runs.
-- There is no finish test: a finished racer keeps driving. The opponents' lap handler FUN_003F3878 counts it (race +0x12C4) and calls race vt+0x70 (base FUN_005C7230 empty; the class slot FUN_003F5568 queries the route FUN_004089D0 without using it, shows the players the "finished" message FUN_003F4C20 and may end the race through vt+0x100).
+- A finished racer stops (corrected 2026-12-22): the checkpoint-race path's vt+0x34 (FUN_005C8170) returns path +0x1C4,
+  set from the race record's finished byte by FUN_00414C40, and the path update FUN_003FA988 then calls FUN_003FB2B8:
+  full brake, full handbrake and the steering locked to one side, away from the nearest local player within 30 m
+  (FUN_003FB0A8) or else the nearest racer within 15 m (FUN_003FAE50), both no more than 15 m behind; with nobody near
+  the sign of the current steering. The cop, flag, tag and paint paths return 0. Ported: `ai_driver::finish_steer`.
+- Grip: FUN_00402E30 gives every AI car its tune's +0x1C (0.7) as the wheels' grip scale (car +0x144; players 1.0), so
+  a surface grip g acts as g + 0.3 · (1 − g). It also scales the static and sliding friction (+0x20, +0x24), which the
+  race reset's tune blend (FUN_00402038 → FUN_002C2FF0) overwrites before the start (read, not measured). Ported: `Car::grip`.
+- `CarAiInfo` in a race's opponent (FUN_003D7910, FUN_00402700) replaces the AI tune's fields where its value is ≥ 0:
+  TurnConst, HandbrakeEarlyTime, HandbrakeSteerMultiplier, MaxBrakeDeceleration, SteerScalar, CarFrictionHandling,
+  FrictionMultiplier, SlidingFrictionFactor. 73 opponents in 11 Detroit races have it. Ported: `AiTune::apply_info`.
+- The opponents' lap handler FUN_003F3878 counts it (race +0x12C4) and calls race vt+0x70 (base FUN_005C7230 empty; the class slot FUN_003F5568 queries the route FUN_004089D0 without using it, shows the players the "finished" message FUN_003F4C20 and may end the race through vt+0x100).
 - The cursor +0xC cycles over the racers.
 
 ## Racer update FUN_00403450
@@ -723,7 +734,8 @@ of 0x58 bytes):
 - Intersection (road kind 1 / 5, FUN_0041B5A8): one waypoint at the road's centre +0x08, with radius and half width
   road +0x18 / +0x1C and direction road +0x10 / +0x14 (FUN_00419DC8 copies road +0x08..+0x1C into the slot, and
   FUN_0040F210 copies those 24 bytes into the waypoint). The direction is always (1, 0): the road constructor
-  FUN_00504090 sets +0x10 = 1, +0x14 = 0 and the file record (FUN_005042F8) does not include it.
+  FUN_00504090 sets +0x10 = 1, +0x14 = 0 and the file record (FUN_005042F8) does not include it. Corrected 2026-12-22:
+  it is (1, 0) only without an `.override` entry (roadgraph.md "Intersection overrides").
 - Road (kind 0 / 4, FUN_0041C098 → FUN_0041BC90 → FUN_0041B760):
   - The junction sets are the vertices shared by an edge of the previous road and an edge of this one, and likewise
     with the next road (FUN_0041B0D0: vertex 0 excluded, at most 12).

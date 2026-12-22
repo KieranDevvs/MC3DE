@@ -416,8 +416,11 @@ end at min(level, 0.04): 25 % races at 0.04, 2 % races at 0.02. `AmbientRoads` (
 sets its roads to (value / 100) · [0, 0.5, 1, 1.5, 1][session +0x0C] (0x6601E0), capped at FUN_004B9820(option)
 unless the option is 4 (5.0), none for option 0; `ClosedRoads` (FUN_003D89A0) sets 0. Entering the front end
 (FUN_001BE628) sets every road to FUN_004B9820(3). An arcade race's set-up has the option from MenuCustom or, for
-its default, the level of the race record's `AmbientDensity` (frontend.md "MenuCustom"). Ported: `traffic::race_road_density` (`Game::road_density`); open:
-the `AmbientRoads` / `ClosedRoads` per-road values (the road numbering, race.md), the peds, the network cap 5.
+its default, the level of the race record's `AmbientDensity` (frontend.md "MenuCustom"). Ported: `traffic::race_road_density` (`Game::road_density`) and, from 2026-12-22,
+the per-road values (`Traffic::apply_race_roads`); open: the peds, the network cap 5.
+
+Two traffic cars in contact have their contact normals flattened as a racer's and a traffic car's are (their own
+callback FUN_00227E78; damage.md): `props::ContactHooks`.
 
 ## Occupancy (traced 2026-12-02)
 

@@ -1251,7 +1251,8 @@ impl PhysicsHooks for ContactHooks {
         }
         let racer = |b: Option<RigidBodyHandle>| b.is_some_and(|b| self.racers.contains(&b));
         let traffic = |b: Option<RigidBodyHandle>| b.is_some_and(|b| self.traffic.contains(&b));
-        if (racer(b1) && (racer(b2) || traffic(b2))) || (traffic(b1) && racer(b2)) {
+        // Two traffic cars (or a car and a trailer) likewise: their own callback FUN_00227E78.
+        if (racer(b1) || traffic(b1)) && (racer(b2) || traffic(b2)) {
             let up = |b: Option<RigidBodyHandle>| b.and_then(|b| context.bodies.get(b)).map_or(1.0, |b| (*b.rotation() * Vec3::Y).y);
             let f = 1.0 - (up(b1) * up(b2)).abs();
             if let Some(m) = context.rigid_mut() {
