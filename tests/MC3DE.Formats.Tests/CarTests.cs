@@ -769,6 +769,32 @@ public class CarTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// Every car pack stores the two bones its damaged engine smokes from (model object +0x3154 / +0x3158,
+    /// FUN_002EFD98), and only 42 of the 94 name them `engine_smk_<k>`.
+    /// </summary>
+    [GameFact]
+    public void Every_car_has_two_engine_smoke_bones()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        var loader = new ModelLoader(assets);
+        int cars = 0, named = 0;
+        foreach (var e in assets.Entries.Where(e => Path.GetFileName(e.Name).StartsWith("vp_") && e.Name.EndsWith(".dat")).DistinctBy(e => e.Name))
+        {
+            var pack = loader.Package(e.Name);
+            string name = Path.GetFileNameWithoutExtension(e.Name) + ".pck";
+            if (pack.Entries.FirstOrDefault(p => Path.GetFileName(p.Name).Equals(name, StringComparison.OrdinalIgnoreCase)) is not { } main) continue;
+            var data = pack.Read(main);
+            var bones = CarDefinition.ReadEngineSmokeBones(data);
+            Assert.Equal(2, bones.Length);
+            int count = CarDefinition.ReadSkeleton(data)!.Count;
+            Assert.All(bones, b => Assert.InRange(b, 0, count - 1));
+            cars++;
+            if (System.Text.Encoding.Latin1.GetString(data).Contains("engine_smk_0")) named++;
+        }
+        Assert.Equal((94, 42), (cars, named));
+    }
+
+    /// <summary>
     /// GU-112: every rim has a level-1 mesh, and each of its spin-blur materials names the `_m`, `_b1` and `_b2`
     /// textures of one base (FUN_003BD390), all in its own slot.
     /// </summary>

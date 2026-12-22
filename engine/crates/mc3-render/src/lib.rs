@@ -3776,7 +3776,8 @@ impl Renderer {
             main(one(Pass::Translucent, &[&p.translucent])),
             // The car renderer (slot 10): pass 0x100 the wheels and body sweeps 0..4 (FUN_00304278), pass 0x400 the
             // glass sweeps 5 / 6 (FUN_003033E8), car by car in each.
-            (Draws::CarBody, models_group()),
+            // The riders draw in the body's step with their own passes: the opaque one, which no car body uses.
+            (Draws::CarBody, site_group()),
             (Draws::CarGlass, models_group()),
             // After the scene loop (FUN_005116C0): the body chunks (FUN_001BF960, 0x511BB8).
             (Draws::AfterScene, site_group()),

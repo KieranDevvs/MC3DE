@@ -26,7 +26,7 @@ the input character in that residue class (all codes decode to lower-case letter
 | `zzGvtHFsw` | `ontheroad` | DAT_0061624D = 1 |
 | `CuzpJA` | `rimbuk` | (DAT_00619E00 +0x0C) +0xAC0 −= 1 while > 0 |
 | `vGoAxH` | `kubmir` | (DAT_00619E00 +0x0C) +0xAC0 += 1 while ≤ 99999 |
-| `EDLHwyJsMBJIB` | `trythisathome` | toggles DAT_00619D64: the two-wheeler fire/smoke effect and its sound (audio.md "Cheat-only bike loop") |
+| `EDLHwyJsMBJIB` | `trythisathome` | toggles DAT_00619D64: the two-wheeler fire/smoke effect (particles.md "Damaged-engine smoke") and its loop, which has no sample (audio.md "Cheat-only bike loop") |
 | `rqGvtquB` | `getheadj` | DAT_00619D68 = 0 |
 | `rqGvtquC` | `getheadk` | DAT_00619D68 = 1 |
 | `rqGvtquD` | `getheadl` | DAT_00619D68 = 2 |

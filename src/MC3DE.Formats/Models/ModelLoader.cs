@@ -1679,8 +1679,8 @@ public sealed class ModelLoader
         else warnings.Add("Wheel positions not found.");
 
         // Effect locators: the model's outlet tables first (FUN_002ED808 reads them; some cars have no `carexhaust` node
-        // names), then the named tags, the engine-smoke bones `engine_smk_<k>` (the model table +0x3154 holds their bone
-        // indices; particles.md "Engine smoke") and the side lists as `side<s>_exhaust<k>`.
+        // names), then the named tags, the engine-smoke bones as `engine_smk_<k>` (from the model table +0x3154: only 42 of the
+        // 94 packs name them so; particles.md "Damaged-engine smoke") and the side lists as `side<s>_exhaust<k>`.
         Dictionary<string, System.Numerics.Matrix4x4>? exhaustLocators = null;
         Dictionary<string, int>? exhaustBones = null;
         if (pose is not null)
@@ -1698,7 +1698,7 @@ public sealed class ModelLoader
             // out under its own name too.
             list.AddRange(tagList.Where(t => t.Key.StartsWith("glow_") && t.Value >= 0 && t.Value < bones!.Count && bones[t.Value].Name != t.Key && bones[t.Value].Name.StartsWith(t.Key + "_"))
                 .Select(t => (bones![t.Value].Name, t.Value)));
-            list.AddRange(bones!.Select((b, i) => (b.Name, i)).Where(b => System.Text.RegularExpressions.Regex.IsMatch(b.Item1, "^engine_smk_[0-9]$")));
+            list.AddRange(CarDefinition.ReadEngineSmokeBones(data).Select((bone, k) => ($"engine_smk_{k}", bone)));
             if (exhaustTables is { } et)
                 list.AddRange(et.Sides.SelectMany((l, side) => l.Take(Math.Clamp(et.SideCounts[side], 0, 4)).Select((bone, k) => ($"side{side}_exhaust{k}", bone))));
             exhaustLocators = list.Where(b => b.Bone >= 0 && b.Bone < pose.Length).GroupBy(b => b.Key).ToDictionary(g => g.Key, g => pose[g.First().Bone]);

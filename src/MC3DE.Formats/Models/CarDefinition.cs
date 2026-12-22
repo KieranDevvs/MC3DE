@@ -446,6 +446,19 @@ public static class CarDefinition
     }
 
     /// <summary>
+    /// The two bones the damaged engine smokes from (model object +0x3154 / +0x3158, FUN_002EFD98 at 0x2F0484); empty
+    /// without a model object. All 94 car packs have both.
+    /// </summary>
+    public static int[] ReadEngineSmokeBones(byte[] data)
+    {
+        if (data.Length < 0x90) return [];
+        uint p = U32(data, 0x88);
+        long m = (long)p - U32(data, 0) + 0x80;
+        if (p == 0 || m < 0x80 || m + 0x3830 > data.Length) return [];
+        return [BitConverter.ToInt32(data, (int)m + 0x3154), BitConverter.ToInt32(data, (int)m + 0x3158)];
+    }
+
+    /// <summary>
     /// A two-wheeler's per-wheel width value v (front, rear) the parts draw FUN_00304278 multiplies into the tyre and rim
     /// width (x row × 0.89 × 4v): the vehicle model object (pack root +0x08) → wheel bone record (+0x3824 / +0x3828, bone
     /// index +8) → model +0xDC → +8 (0x44-byte records by bone index) → record +0x40 → +0x24. Null when any link is

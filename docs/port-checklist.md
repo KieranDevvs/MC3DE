@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 440 / 453 items checked (97%)**
+**Progress: 442 / 453 items checked (98%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -3131,10 +3131,19 @@ values below are interim placeholders that keep the engine runnable; each must b
       these classes the car's shaders or called the signs unused. City.md "Turning cards". Seen in Atlanta renders before and
       after; not compared with the PS2 picture. The city models must be exported again (`mc3de world`): older exports draw as
       before. Tests `an_animated_sign_steps_through_its_frames`, `City_signs_and_cards_carry_their_motion`.
-- [ ] GU-190 `trythisathome`: the bike's fire and its wind loop (FUN_004BD938, FUN_0056F418, FUN_0056F540, FUN_0056F578).
-      The flag is set and never read (F-19).
-- [ ] GU-191 Powerups: the active one's lightning arcs (FUN_002F1F18, FUN_002F39B8) and the ended one's shrinking icon
-      (FUN_002F29F8).
+- [x] GU-190 `trythisathome`, the burning rider (opened and closed 2026-12-22): fire, sparks, smoke and the light on the
+      smoke (FUN_002EFD98, FUN_001D9BD8; particles.md "Damaged-engine smoke", `exhaust::EngineSmoke`). Its loop has no sample
+      in any car pack, so the game plays nothing (audio.md). Test `engine_smoke_counts_by_the_fire_radius`; seen on a Ducati
+      standing, riding and stopped; not compared with the PS2 picture. Two faults found on the way:
+      - Riders were not drawn since 7b23ab3e (GU-125): the car-body step lacked the opaque pass. Fixed and seen on two bikes.
+      - 52 of the 94 vehicles, every two-wheeler among them, never smoked when damaged, because the export looked the smoke
+        bones up by name and not in the pack's table. Test `Every_car_has_two_engine_smoke_bones`. The car models must be
+        exported again (`mc3de setup`); older exports stay without smoke and fire on those vehicles.
+- [x] GU-191 Powerups (opened and closed 2026-12-22): the active one's two lightning arcs and its small icon where the
+      car's previous effect ended (FUN_002F1F18, FUN_002F39B8) and the ended one's shrinking icon (FUN_002F29F8).
+      Abilities.md "An active effect's arcs and an ended one's icon". Test `an_effect_draws_arcs_and_leaves_its_icon`;
+      the arcs seen in a run, not compared with the PS2's picture. Viewing it showed the HUD arrow missing since
+      b60f337b coloured its texture: it draws with blending off (FUN_0052EBF0 is PRMODE's ABE), as PCSX2 shows.
 - [x] GU-192 Car paint map (opened 2026-12-22 by the function audit, closed 2026-12-22 by fa7151dc): the reflection
       blended in before the trim (FUN_00303880, `paint.wgsl`) and the key light's spot (FUN_002CD848, `direction_spot`), for
       every car. Checked by reading the code against both functions; that commit compared the garage view with the PS2's
@@ -6229,7 +6238,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       grid velocity); the burnout release chirp (vehAudio +0x17 latch in FUN_002D10F0, audWheel +0x46 → the chirp
       voice, audio.md "Tyre sounds", `WheelSound::release_chirp`) and the vehAudio reset FUN_002D0508 for the lost
       hookman (audio.md "Reset", `CarAudio::reset` / `GameAudio::reset_racer`) ported 2026-12-14; closed 2026-12-14:
-      the bike loop stays with F-19 (the `trythisathome` cheat), the siren's reverb send with A-08)
+      the bike loop is silent in the game (GU-190), the siren's reverb send with A-08)
 - [x] A-06 Music: radio stations/playlists, track skipping, front-end music (random in-game tracks; MUSIC_UP /
       MUSIC_DOWN step through the list in order with the 0.33 s guard and the silent −1 state, audio.md "Situations";
       the channel selection (options and in-race spinners), the race-over stinger and won / lost lists; closed
@@ -6501,7 +6510,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `blend_tune` kept them stock); the neon shadow M+0x2DA0 and the handlebars M+0x2DAC are exported and posed
       (`car_bones::Bones::update`) (from R-18 2026-12-13: the `trythisathome` fire of a two-wheeler,
       FUN_002EFD98's fire branch, particles.md "Damaged-engine smoke": its fire / sparks / smoke at the rider's frame
-      (owner +0x20 → FUN_002E9058) wait for bikes and their rider). The crash ragdoll, traced 2026-12-14 (not
+      (owner +0x20 → FUN_002E9058), ported 2026-12-22, GU-190). The crash ragdoll, traced 2026-12-14 (not
       ported: its own articulated-body code is ~250 functions, 0x443E40..0x446958, 0x57C060..0x581F68 and the
       link / joint classes 0x1E6108..0x1EDB10; decompiles ghidra/out/rag1..3.c):
       - Start, FUN_002EA4C0 (from the rider update at an eject state 0xD..0x11's last frame, once per crash: rider

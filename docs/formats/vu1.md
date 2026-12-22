@@ -1219,7 +1219,9 @@ Ported (`mc3_render::zbuf`):
 
 ## Program 20: the immediate-mode renderer's state word and fog
 
-GS TEST (FUN_0052F360, register 0x47 + context): ATE = DAT_0061C4C8 (FUN_0052EBF0), ATST = DAT_0070E5AC
+GS TEST (FUN_0052F360, register 0x47 + context): ATE = DAT_0061C4C8 (set by FUN_0052EBF0, which itself only
+writes PRMODE (register 0x1B, FUN_0052F2E0) with it as bit 6, **ABE**: it is the blend enable, and the alpha test
+follows it at the next TEST write), ATST = DAT_0070E5AC
 (FUN_0052EEC0), AREF = byte DAT_0070E5A9, AFAIL = DAT_0070E5B0, DATE = DAT_00715CB0 (FUN_0052EFE0), DATM =
 DAT_00715CB4, ZTE always 1, ZTST = DAT_0070E5A4 (FUN_0052EC98); ZBUF (0x4E): ZMSK = !FUN_0052EE80's argument.
 

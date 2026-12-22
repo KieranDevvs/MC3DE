@@ -388,8 +388,8 @@ stretched to the display.
   `hud_glow` loaded; it never is: the name is on no part of the disc, so FUN_00521ED0 returns the sentinel
   DAT_006F4864) is drawn first as a quad (GlowPos.x ± GlowZoom, GlowPos.y ± GlowZoom, −10) in the identity view
   0x6BBBD0 with z test 1, no z write; then the arrow with z test 2 and z write, light 1 = type 3 with
-  `Light1Diffuse` along the normalised `Light1Dir`, the colour FUN_0052F890(`AmbientLight` × 255, alpha 0x80), alpha
-  test off, the model's materials' textures = +0x2C, FUN_001EB948.
+  `Light1Diffuse` along the normalised `Light1Dir`, the colour FUN_0052F890(`AmbientLight` × 255, alpha 0x80), blending
+  off (FUN_0052EBF0(0)), the model's materials' textures = +0x2C, FUN_001EB948.
 - **Lighting (traced 2026-12-07).** The model is loaded by FUN_0029C040 with FUN_001ED2F0(name, 0, 0x112) →
   FUN_001ED248 → FUN_001EBB28(model, path, name, flags 0, 0x112): flags bit 0x10 is clear, so every packet's chain
   (FUN_001EDB10) ends with MSCAL 0 (bit 0x10 would make it 0x0E, an entry the resident microcode traps on). The
@@ -410,7 +410,8 @@ stretched to the display.
   2–4 player tunes have 0.5 (127 / 255) plus `Scale` (0.06..0.1) × the two lights' dots.
 - Port: `hud::ArrowTune`, `hud::arrow_target`, `hud::arrow_matrix`, drawn as a renderer overlay model with its own
   projection over the scene (cleared depth), before the 2D HUD; the `hud_arrow` setting is the option (default
-  Classic). Its materials are rig-lit (`Layer::Rig`, scale 1) with `hud::arrow_rig` as the overlay pass's rig
+  Classic). It draws opaque (`Pass::Opaque`): the half alpha FUN_002790E8 gives its
+  palette (confirmed in PCSX2's memory, 2026-12-22) has no effect with blending off. Its materials are rig-lit (`Layer::Rig`, scale 1) with `hud::arrow_rig` as the overlay pass's rig
   (`Frame::overlay_rig`): the lights' colours pre-multiplied by `Scale`.
 
 ## HUD tune field reference (F-92)

@@ -451,9 +451,11 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
   path is in state 6 or 7; the reverb send is not modelled: the sound manager's update (0x206EDC) applies the
   request as the global reverb, flag 1 → FUN_0044AF60(+0x8C depth), flag 2 → FUN_003C8510(1, +0x90 type, 0, 0),
   which belongs to the mixer (A-08).
-- **Cheat-only bike loop** (vehAudio +0x28, not ported): the pack object (tag 0x7B0868, base fields plus `Sample`
-  +0x24 and StartVolume / EndVolume / StartPitch / EndPitch at +0x44..+0x50: the audFire layout; e.g. bank `Wind`,
-  `Wind:WINDNOISE`, 0.1 → 0.95, 0.08 → 1.1) becomes runtime +0x7C (FUN_0056F418, vtable 0x635048) when not
+- **Cheat-only bike loop** (vehAudio +0x28; silent in the game, so not ported): the pack object (tag 0x7B0868, base
+  fields plus `SoundName` +0x24 and StartVolume / EndVolume / StartPitch / EndPitch at +0x44..+0x50: the `audFire`
+  layout, 0.1 → 0.95, 0.08 → 1.1). Its `BankName` +4 and `SoundName` are empty in all 94 car packs and in
+  `tune/vehicle/fire.audfire` (checked 2026-12-22; the `Wind:WINDNOISE` noted here before is the wind object's). An
+  empty bank is not loaded (FUN_0056FB28) and a voice without a sample returns before it starts (FUN_0044A1E8). It becomes runtime +0x7C (FUN_0056F418, vtable 0x635048) when not
   networked (FUN_004B7218() = 0). Its update FUN_0056F578 (from FUN_002D16B8) ramps +0x10 by DAT_00618E24 (1/60) ·
   0.25 per frame up to 1 while the on-flag +0x0C is set, playing the sample at volume and pitch lerped from Start to
   End; when off it resets the ramp and stops. The only writer of the flag is FUN_002D1C28, called by the car
@@ -473,7 +475,7 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
   +0x58 / +0x60 / +0x68 = 0, the bytes +0x40..+0x48 = 0, the voices +0x7C..+0x90 stopped), the impacts +0x60 vt+0x14
   FUN_0044E618 (+0x28..+0x2A = 0; their voices play on), the horn +0x64 vt+0x24 FUN_0056F910 (stopped); then +0x44 =
   −1, +0x18 / +0x1C = 0, the powerup voices +0x48 / +0x4C stopped (vt+0x20), +0x28 = 0, +0x30 = 2, +0x15 / +0x17 =
-  0, +0x2C = 0. Ported (`CarAudio::reset`, `GameAudio::reset_racer`) apart from the bike loop (F-19).
+  0, +0x2C = 0. Ported (`CarAudio::reset`, `GameAudio::reset_racer`) apart from the silent bike loop.
 - **Unused vehAudio parts**: no code reads engine-audio `EngineRevSound` (+0x68) or the params' `RevTimeMin` /
   `RevTimeMax` (+0x20 / +0x24): the only params readers are FUN_002D06A0, 2D0838, 2D0B20, 2D0C30, 2D0C98, 2D0CF8 and
   2D14B8. Runtime +0x48 / +0x4C are two plain voices (distances 5 / 40 m, setup end of FUN_002CFB40) that the
@@ -522,8 +524,7 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
   below it the loop stops. The `VolumeCurve` is evaluated (FUN_0044BD40) but the result is not used. Vehicle
   audio record layout (vp pack, tag 0x7A1A28): +0x18 audImpact, +0x1C audHorn, +0x3C..+0x44 the suspension sounds
   (below), +0x20
-  audWind, +0x28 an object of tag 0x7B0868 (bank `Wind`, sample `Wind:WINDNOISE`, floats 0.1, 0.95, 0.08, 1.1, 25,
-  1.0, 1.2 from +0x44; class not identified: the `bigair*.audbigair` files hold only a curve), +0x30 audWheel ×3,
+  audWind, +0x28 the `audFire` object of tag 0x7B0868 ("Cheat-only bike loop"), +0x30 audWheel ×3,
   +0x48 gearshift ×3, +0x54 backfire ×3.
 - Each car's vehAudio is built with the car (FUN_002CFB40), so every race load has fresh ones: `GameAudio::cars_loaded`
   (2026-12-22; the player's sounds were built only at the start and at the front end, so a car or city chosen in a menu

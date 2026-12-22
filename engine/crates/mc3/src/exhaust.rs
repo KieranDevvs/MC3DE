@@ -43,13 +43,32 @@ pub struct EngineSmoke {
     /// The engine fire's (+0x1C, library +0x4C = `engineFire`) RadiusBirth.x: FUN_002EFD98 reads that emitter's
     /// params vt+0x38 for the smoke's count (0x2EFFE8).
     pub fire_radius: f32,
+    /// The `trythisathome` fire (+0x1C, `engineFire`) with its carry +0x68, and the sparks (+0x24, `engineSparks`).
+    pub fire: Emitter,
+    pub fire_carry: f32,
+    pub sparks: Emitter,
+    /// The fire's light on the smoke: its place (smoke params +0x160) and colour (+0x16C, black without the fire).
+    pub light: (Vec3, Vec3),
 }
+
+/// Smoke params +0x178: the light's range.
+const LIGHT_RANGE: f32 = 0.75;
 
 impl EngineSmoke {
     /// The constructor leaves +0x94 to the allocator, whose fill 0xCD (particles.md "Fresh memory")
     /// picks the second bone until the first reset.
-    pub fn new(ptx: Ptx, fire_radius: f32, positions: [Vec3; 2]) -> EngineSmoke {
-        EngineSmoke { emitter: Emitter::new(ptx, 512), positions, second: true, timer: 3.0, carry: 0.0, fire_radius }
+    pub fn new(ptx: Ptx, fire: Ptx, sparks: Ptx, positions: [Vec3; 2]) -> EngineSmoke {
+        let fire_radius = fire.radius_birth.x;
+        // FUN_002ED250 makes the fire and the sparks with 0x20 particles each.
+        let (fire, sparks) = (Emitter::new(fire, 32), Emitter::new(sparks, 32));
+        EngineSmoke { emitter: Emitter::new(ptx, 512), positions, second: true, timer: 3.0, carry: 0.0, fire_radius, fire, fire_carry: 0.0, sparks, light: Default::default() }
+    }
+
+    /// The fire frees with the smoke (FUN_002ED0B8's vt+0x14 on every emitter instance).
+    pub fn clear(&mut self) {
+        for e in [&mut self.emitter, &mut self.fire, &mut self.sparks] {
+            e.particles.clear();
+        }
     }
 
     /// The bone the smoke spawns at (FUN_002EFD98 at 0x2F0484: +0x94 ≠ 0 → +0x3158, else +0x3154).
@@ -57,8 +76,10 @@ impl EngineSmoke {
         self.positions[self.second as usize]
     }
 
-    /// One frame. `damage`: damage object +0x24 / MaxDamage; `speed`: car +0xB0.
-    pub fn update(&mut self, car: Mat4, body_velocity: Vec3, speed: f32, damage: f32, dt: f32, rand: &mut GameRand) {
+    /// One frame. `damage`: damage object +0x24 / MaxDamage; `speed`: car +0xB0; `fire`: the burning rider's point
+    /// ([`fire_point`]), which with the cheat forces the smoke on and takes its place.
+    #[allow(clippy::too_many_arguments)]
+    pub fn update(&mut self, car: Mat4, body_velocity: Vec3, speed: f32, damage: f32, fire: Option<Vec3>, dt: f32, rand: &mut GameRand) {
         // (Above 9/11 the game calls FUN_00263588, the "in fluid" getter, and drops the result.) The damage object's +0x46 (its
         // "damage out" state) suppresses the smoke; it is never set by the ported response, so it reads as clear.
         let mut on = 7.0 / 11.0 < damage;
@@ -71,7 +92,7 @@ impl EngineSmoke {
         if self.timer < 0.0 {
             on = false;
         }
-        if on {
+        if on || fire.is_some() {
             let step = body_velocity * dt;
             let r = self.fire_radius.max(0.05);
             let f = (speed * dt / r).max(1.0);
@@ -87,16 +108,69 @@ impl EngineSmoke {
                 self.emitter.ptx.life = life * (5.0 - f);
             }
             self.emitter.ptx.velocity = vel + body_velocity;
-            let p = car.transform_point3(self.position());
+            let p = fire.unwrap_or_else(|| car.transform_point3(self.position()));
+            let c = if fire.is_some() { 1.0 - ((n - 1) as f32 * 0.25).clamp(0.0, 1.0) } else { 0.0 };
+            self.light = (p + step + Vec3::Y * 0.43, Vec3::new(1.0, 0.398, 0.211) * c);
+            if fire.is_some() {
+                let f = (speed * dt * 15.0).max(1.0);
+                let mut n = f as i32;
+                self.fire_carry += f - n as f32;
+                if 1.0 < self.fire_carry {
+                    n += self.fire_carry as i32;
+                    self.fire_carry -= (self.fire_carry as i32) as f32;
+                }
+                let (life, vel) = (self.fire.ptx.life, self.fire.ptx.velocity);
+                self.fire.ptx.life = (1.0 - (speed * dt * 0.5).clamp(0.0, 1.0)) * 0.5 + 0.039;
+                self.fire.ptx.velocity = vel + body_velocity;
+                for i in 0..n {
+                    self.fire.position = p - step * (i as f32 / n as f32);
+                    self.fire.spawn(1, rand);
+                }
+                (self.fire.ptx.life, self.fire.ptx.velocity) = (life, vel);
+            }
             for i in 0..n {
                 self.emitter.position = p - step * (i as f32 / n as f32);
                 self.emitter.spawn(1, rand);
             }
             self.emitter.ptx.life = life;
             self.emitter.ptx.velocity = vel;
+            if fire.is_some() && 1.0 < speed * dt {
+                let vel = self.sparks.ptx.velocity;
+                self.sparks.ptx.velocity = vel + body_velocity;
+                self.sparks.position = p;
+                self.sparks.spawn(1, rand);
+                self.sparks.ptx.velocity = vel;
+            }
         }
         self.emitter.update(dt, rand);
+        self.fire.update(dt, rand);
+        self.sparks.update(dt, rand);
     }
+
+    /// FUN_001D9BD8: the smoke in its first tile and, over each puff while the fire is lit, its last tile unturned in the
+    /// light's colour, at half the birth alpha, fading to nothing at the light's range. That colour is not halved.
+    fn smoke_triangles(&self, dt: f32, right: Vec3, up: Vec3, out: &mut Vec<DynTri>) {
+        let p = &self.emitter.ptx;
+        let (at, color) = self.light;
+        for mut s in self.emitter.sprites(dt) {
+            s.tile = p.start_tile as u8;
+            billboards(&[s], right, up, 4, 4, out);
+            if 0.01 < color.length() {
+                let near = 1.0 - (s.position.distance(at) / LIGHT_RANGE).clamp(0.0, 1.0);
+                let first = out.len();
+                billboards(&[Sprite { tile: p.end_tile as u8, angle: 0.0, ..s }], right, up, 4, 4, out);
+                let byte = |v: f32| (v * 255.0) as i32 & 0xFF;
+                let c = [byte(color.x), byte(color.y), byte(color.z), (byte(near * p.color_birth.w * 0.5) + 1) >> 1].map(|v| v as f32 / 128.0);
+                out[first..].iter_mut().for_each(|t| t.colors = [c; 3]);
+            }
+        }
+    }
+}
+
+/// The burning rider's point (FUN_002EFD98): the `head` bone's world matrix (rider +0xE0), its place plus 0.15 of its y
+/// row, less one step of the body's velocity.
+pub fn fire_point(head: Mat4, body_velocity: Vec3, dt: f32) -> Vec3 {
+    (head.w_axis + head.y_axis * 0.15).truncate() - body_velocity * dt
 }
 
 #[derive(Clone)]
@@ -146,7 +220,7 @@ impl ExhaustFx {
         }
         let r = rand.next();
         if let Some(e) = &mut self.engine_smoke {
-            e.emitter.particles.clear();
+            e.clear();
             e.second = r & 1 == 0;
         }
         self.firing = false;
@@ -161,7 +235,7 @@ impl ExhaustFx {
     pub fn clear_shared(&mut self) {
         self.flames.particles.clear();
         if let Some(e) = &mut self.engine_smoke {
-            e.emitter.particles.clear();
+            e.clear();
         }
     }
 
@@ -311,15 +385,16 @@ impl ExhaustFx {
         let mut out = Vec::new();
         billboards(&self.smoke.sprites(dt), right, up, 4, 4, &mut out);
         if let Some(e) = &self.engine_smoke {
-            billboards(&e.emitter.sprites(dt), right, up, 4, 4, &mut out);
+            e.smoke_triangles(dt, right, up, &mut out);
         }
         out
     }
 
-    /// The additive emitters' sprites (flames, nitro, nitro puff).
+    /// The additive emitters' sprites (flames, nitro, nitro puff, the burning rider's fire and sparks).
     pub fn triangles(&self, dt: f32, right: Vec3, up: Vec3) -> Vec<DynTri> {
         let mut out = Vec::new();
-        for e in [&self.flames, &self.nitro, &self.puff] {
+        let burning = self.engine_smoke.iter().flat_map(|e| [&e.fire, &e.sparks]);
+        for e in [&self.flames, &self.nitro, &self.puff].into_iter().chain(burning) {
             billboards(&e.sprites(dt), right, up, 4, 4, &mut out);
         }
         out
@@ -358,12 +433,32 @@ mod tests {
     /// the disc), not the smoke's own (0.09).
     #[test]
     fn engine_smoke_counts_by_the_fire_radius() {
-        let (Some(smoke), Some(fire)) = (ptx("enginesmoke.ptx"), ptx("enginefire.ptx")) else { return };
+        let (Some(smoke), Some(fire), Some(sparks)) = (ptx("enginesmoke.ptx"), ptx("enginefire.ptx"), ptx("enginesparks.ptx")) else { return };
         assert!((fire.radius_birth.x - 0.18).abs() < 1e-3 && (smoke.radius_birth.x - 0.09).abs() < 1e-3);
-        let mut e = EngineSmoke::new(smoke, fire.radius_birth.x, [Vec3::ZERO; 2]);
+        let radius = fire.radius_birth.x;
+        let mut e = EngineSmoke::new(smoke, fire, sparks, [Vec3::ZERO; 2]);
         // 30 m/s for 1/60 s: 0.5 / 0.18 = 2.78 → 2 now, the 0.78 carried.
-        e.update(Mat4::IDENTITY, Vec3::ZERO, 30.0, 0.9, 1.0 / 60.0, &mut GameRand::new(1));
-        assert!((e.carry - (0.5 / fire.radius_birth.x - 2.0)).abs() < 1e-4, "{}", e.carry);
+        e.update(Mat4::IDENTITY, Vec3::ZERO, 30.0, 0.9, None, 1.0 / 60.0, &mut GameRand::new(1));
+        assert!((e.carry - (0.5 / radius - 2.0)).abs() < 1e-4, "{}", e.carry);
+        assert!(e.fire.particles.is_empty() && e.light.1 == Vec3::ZERO);
+        // The cheat on an undamaged bike, above 60 m/s: the fire (up to its tune's 10), one spark and lit smoke at the rider; the range hides the
+        // glow of the puffs further back.
+        e.clear();
+        let head = Mat4::from_translation(Vec3::Y);
+        let v = Vec3::new(0.0, 0.0, 66.0);
+        let p = fire_point(head, v, 1.0 / 60.0);
+        assert!((p - Vec3::new(0.0, 1.15, -1.1)).length() < 1e-5, "{p}");
+        e.update(Mat4::IDENTITY, v, 66.0, 0.0, Some(p), 1.0 / 60.0, &mut GameRand::new(1));
+        assert_eq!((e.fire.particles.len(), e.sparks.particles.len(), e.emitter.particles.len()), (10, 1, 6));
+        // Standing: one of each, no spark, the light at its brightest, a second sprite over the puff.
+        e.clear();
+        e.update(Mat4::IDENTITY, Vec3::ZERO, 0.0, 0.0, Some(Vec3::ZERO), 1.0 / 60.0, &mut GameRand::new(1));
+        assert_eq!((e.fire.particles.len(), e.sparks.particles.len(), e.emitter.particles.len()), (1, 0, 1));
+        assert_eq!(e.light.1.x, 1.0);
+        let mut t = Vec::new();
+        e.smoke_triangles(1.0 / 60.0, Vec3::X, Vec3::Y, &mut t);
+        assert_eq!(t.len(), 4);
+        assert!(t[2].colors[0][0] == 255.0 / 128.0 && t[0].colors[0][0] < 0.5);
     }
 
     #[test]
@@ -420,7 +515,7 @@ mod tests {
         assert!(fx.nitro.particles.iter().all(|q| q.velocity.z > 0.0));
         // FUN_002ED0B8: everything freed and the flags cleared; the smoke carry stays; one LCG draw picks the
         // engine-smoke bone (bit 0 clear → +0x3158).
-        fx.engine_smoke = Some(EngineSmoke::new(fx.smoke.ptx.clone(), fx.smoke.ptx.radius_birth.x, [Vec3::X, Vec3::Y]));
+        fx.engine_smoke = Some(EngineSmoke::new(fx.smoke.ptx.clone(), fx.smoke.ptx.clone(), fx.smoke.ptx.clone(), [Vec3::X, Vec3::Y]));
         fx.smoke_carry = 0.5;
         let mut probe = GameRand::new(7);
         let draw = probe.next();

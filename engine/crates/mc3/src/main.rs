@@ -1174,6 +1174,20 @@ struct HeadDraw<'a> {
     stealth: bool,
 }
 
+/// The `head` bone's world matrix of a two-wheeler's rider while the `trythisathome` cheat is on (FUN_002EFD98; the
+/// game's stays at the origin without a rider).
+fn burning_head(cheat: bool, car: &vehicle::Car, actor: &Option<CutsceneActor>, world: &vehicle::World) -> Option<glam::Mat4> {
+    if !cheat || car.wheel_count() != 2 {
+        return None;
+    }
+    let head = || {
+        let actor = actor.as_ref()?;
+        let bone = actor.skin.joints.iter().position(|j| j.name == "head")?;
+        Some(car.rider_matrix(world).unwrap_or_else(|| car.bone_pose(world)) * *actor.skin.pose(&car.rider.as_ref()?.channels).ok()?.get(bone)?)
+    };
+    Some(head().unwrap_or(glam::Mat4::from_cols(glam::Vec4::ZERO, glam::Vec4::ZERO, glam::Vec4::ZERO, glam::Vec4::W)))
+}
+
 /// Poses and places a rider's model (FUN_00458C88's fast path from the rider's channels, skinned on the CPU), lit by
 /// `rig` through the skinned entry when there is one, then its novelty head (`draw_head`). Both draw after the body of
 /// `bike` (its model): the bike's pass-0x100 draw calls the rider's (FUN_002FD818 → vt+0x14 FUN_002E97A8 at 0x2FF1BC).
@@ -2104,13 +2118,13 @@ fn build_exhaust(scene: &Scene, cfg: Option<&Tune>, tune_dir: &std::path::Path, 
     }
     let ptx = |n: &str| -> Result<particles::Ptx> { Ok(particles::Ptx::from_tune(&Tune::load(tune_dir.join("vehicle").join(n))?)) };
     let mut fx = exhaust::ExhaustFx::new(outlets, ptx("exhaustsmoke.ptx")?, ptx("exhaustbackfire.ptx")?, ptx("exhaustnitro.ptx")?, ptx("exhaustnitropuff.ptx")?);
-    // The engine-smoke bones `engine_smk_0` / `engine_smk_1` (model table +0x3154 / +0x3158; every exported car has
+    // The engine-smoke bones (model table +0x3154 / +0x3158, exported as `engine_smk_0` / `engine_smk_1`; every pack has
     // both, so the table's −1 fallback, car +0xC4 + (0, 2, 0), is not reached).
     let bone = |name: &str| scene.exhaust.iter().find(|(n, _)| n == name).map(|(_, m)| Vec3::new(m[9], m[10], m[11]));
     if let Some(first) = bone("engine_smk_0") {
         // The smoke's count divides by the engine fire's RadiusBirth.x (FUN_002EFD98 reads effect +0x1C's params).
-        if let (Ok(t), Ok(fire)) = (Tune::load(tune_dir.join("vehicle").join("enginesmoke.ptx")), ptx("enginefire.ptx")) {
-            fx.engine_smoke = Some(exhaust::EngineSmoke::new(particles::Ptx::from_tune(&t), fire.radius_birth.x, [first, bone("engine_smk_1").unwrap_or(first)]));
+        if let (Ok(smoke), Ok(fire), Ok(sparks)) = (ptx("enginesmoke.ptx"), ptx("enginefire.ptx"), ptx("enginesparks.ptx")) {
+            fx.engine_smoke = Some(exhaust::EngineSmoke::new(smoke, fire, sparks, [first, bone("engine_smk_1").unwrap_or(first)]));
         }
     }
     // The nitrous colour (0x2C70EC..0x2C7164 → car +0x304 +0x1340): `NitrousColor` −1 / 255 → the colour wheel at
@@ -2526,6 +2540,7 @@ struct Game {
     lightning_layers: Vec<[mc3_render::DynLayerId; 2]>,
     /// The shot draw's seeds and counters (FUN_002F1868 / FUN_002F1360).
     shot_draw: powerups::ShotDraw,
+    effect_arcs: powerups::EffectArcs,
     /// Pulse's blast per racer (holder +0x20: the blast pool's slot) and its explosion object (the Pulse type's +0xE4,
     /// one for every car).
     pulse_blasts: Vec<Option<usize>>,
@@ -3266,7 +3281,7 @@ impl Game {
                 }
                 None => Some("no profile loaded: the money cheat has nothing to change"),
             },
-            cheats::Cheat::Unlock => None,
+            cheats::Cheat::Unlock | cheats::Cheat::BikeFire => None,
             _ => Some("no engine effect yet (cheats.md)"),
         }
     }
@@ -3536,6 +3551,7 @@ impl Game {
             lightning_texture: None,
             lightning_layers: Vec::new(),
             shot_draw: powerups::ShotDraw::default(),
+            effect_arcs: powerups::EffectArcs::default(),
             pulse_blasts: Vec::new(),
             pulse_explosion: None,
             roar_explosion: None,
@@ -4246,6 +4262,9 @@ impl Game {
                         for m in &mut scene.materials {
                             m.layer = mc3_assets::Layer::Rig { scale: [1.0; 4], morph: false, texgen: None, tinted: false, opaque: false, extra: mc3_assets::RigPasses::None };
                         }
+                        // Drawn with blending off (FUN_0052EBF0(0): PRMODE's ABE), so the half alpha its recoloured
+                        // texture has does not show.
+                        scene.instances.iter_mut().for_each(|i| i.pass = mc3_assets::Pass::Opaque);
                         game.hud_arrow = Some((t, scene, None));
                     }
                     (t, m) => log::warn!("hud arrow {model}: {:?} {:?}", t.err(), m.err()),
@@ -5519,11 +5538,11 @@ impl Game {
                 renderer.set_visible(id, false);
             }
         }
-        // One `hud_powerup` slot per pickup record.
+        // One `hud_powerup` slot per pickup record, then two per racer (its effect's and its ended effect's icons).
         if let (Some((scene, id)), Some(pk)) = (&mut self.pickup_model, &self.pickups) {
             let per = scene.instances.len();
             let one: Vec<_> = scene.instances[..per].to_vec();
-            scene.instances = (0..pk.list.len().max(1)).flat_map(|_| one.iter().cloned()).collect();
+            scene.instances = (0..(pk.list.len() + 2 * self.holders.len()).max(1)).flat_map(|_| one.iter().cloned()).collect();
             *id = Some(renderer.add_model(device, queue, scene));
             scene.instances.truncate(per);
         }
@@ -8073,7 +8092,8 @@ impl Game {
             }
             if let Some(e) = &mut fx.engine_smoke {
                 let damage = car.health.as_ref().map_or(0.0, |h| h.fraction());
-                e.update(car.bone_pose(world), v, car.speed(world), damage, dt, &mut self.debris_rand);
+                let fire = burning_head(self.cheats.bike_fire, car, &self.player_rider, world).map(|h| exhaust::fire_point(h, v, dt));
+                e.update(car.bone_pose(world), v, car.speed(world), damage, fire, dt, &mut self.debris_rand);
             }
         }
         // Every other car with the effect runs it too (FUN_002FC880 → FUN_002F8280 → FUN_002ED6C8); another local
@@ -8098,7 +8118,8 @@ impl Game {
                 }
                 if let Some(e) = &mut fx.engine_smoke {
                     let damage = car.health.as_ref().map_or(0.0, |h| h.fraction());
-                    e.update(car.bone_pose(world), v, car.speed(world), damage, dt, &mut self.debris_rand);
+                    let fire = burning_head(self.cheats.bike_fire, car, &o.rider_draw, world).map(|h| exhaust::fire_point(h, v, dt));
+                    e.update(car.bone_pose(world), v, car.speed(world), damage, fire, dt, &mut self.debris_rand);
                 }
             }
         }
@@ -11958,21 +11979,25 @@ impl Game {
             };
             let shown = pk.visible(camera, range, skip_last, &probe);
             let mut tris: Vec<Vec<mc3_render::DynTri>> = vec![Vec::new(); self.pickup_layers.len()];
-            let n = pk.list.len().max(1);
+            let n = (pk.list.len() + 2 * self.holders.len()).max(1);
             let mut mats = vec![glam::Mat4::ZERO; n];
             let mut cols = vec![[0.0f32; 4]; n];
-            for (i, grounded) in shown {
-                let r = &pk.list[i];
-                let Some(t) = self.pickup_tunes.get(r.kind as usize) else { continue };
+            // Then the holders' icons (FUN_002DBD90, `powerups::icons`), which the game draws right after the pickups.
+            let mut draws: Vec<(usize, u32, Vec3, f32, f32, bool)> = shown.into_iter().map(|(i, grounded)| (i, pk.list[i].kind, pk.list[i].position, 0.0, 1.0, grounded)).collect();
+            for (k, h) in self.holders.iter().enumerate() {
+                draws.extend(powerups::icons(h, &self.powerup_tunes).enumerate().map(|(j, (kind, scale))| (pk.list.len() + 2 * k + j, kind, h.end_point, -0.5, scale, false)));
+            }
+            for (i, kind, position, lift, scale, grounded) in draws {
+                let Some(t) = self.pickup_tunes.get(kind as usize) else { continue };
                 pickup_drawn = true;
-                let d = pickups::draw(t, r.position, grounded, camera, right, up);
+                let d = pickups::draw(t, position, lift, scale, grounded, camera, right, up);
                 if let Some(v) = tris.get_mut(0) {
                     v.extend(d.glow);
                 }
                 if let Some(v) = tris.get_mut(1) {
                     v.extend(d.bubble);
                 }
-                if let Some(v) = tris.get_mut(2 + r.kind as usize) {
+                if let Some(v) = tris.get_mut(2 + kind as usize) {
                     v.extend(d.icon);
                 }
                 if let Some(v) = tris.last_mut() {
@@ -12872,6 +12897,17 @@ impl Game {
                                 let c = |v: glam::Vec4| v.to_array();
                                 self.sparks.scatter(&mut sound::GameRand::shared(), 1.0, -10000.0, 0.25, count as usize, end, velocity + Vec3::new(0.0, 7.0, 0.0), Vec3::new(7.0, 5.0, 7.0), c(tune.lightning1), c(tune.lightning2), 1.0 / 60.0);
                             }
+                        }
+                    }
+                }
+                // The arcs of any other effect with an icon (FUN_002F1F18), through the car's matrix.
+                if let (Some(a), Some(pose)) = (self.holders[i].active, self.racer_car_ref(i).map(|c| c.pose(world))) {
+                    if powerups::has_arcs(a.kind) && self.powerup_tunes.get(a.kind as usize).is_some_and(|t| t.draw_icon) {
+                        let tune = self.pickup_tunes.get(a.kind as usize).cloned().unwrap_or_default();
+                        let mut rand = sound::GameRand::shared();
+                        let mut unit = || rand.next() as f32 * 3.0517578e-05;
+                        for b in self.effect_arcs.draw(pose, tune.lightning1, tune.lightning2, self.hud_paused, self.step, &mut unit) {
+                            ring_bolts[i].extend(bolt::lightning(&b));
                         }
                     }
                 }
@@ -21022,6 +21058,7 @@ impl App {
                             ability: None,
                             backfire_fired: o.exhaust.as_mut().is_some_and(|fx| std::mem::take(&mut fx.fired)),
                             boost_fired: c.boost_fired.take(),
+                           
                             horn: false,
                             hydraulics: c.hydraulics.as_ref().filter(|h| h.usable).map(|h| (h.active(), h.moving, h.dir)),
                             air_ride: c.air_ride.as_ref().filter(|a| a.usable).map(|a| (a.on || a.moving.iter().any(|&m| m), a.moving, a.dir)),

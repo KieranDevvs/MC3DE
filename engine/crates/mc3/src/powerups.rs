@@ -108,6 +108,12 @@ pub struct Active {
 pub struct Holder {
     pub shot: Option<Shot>,
     pub active: Option<Active>,
+    /// +0x40: the car's position at the last update.
+    pub position: Vec3,
+    /// +0x64 / +0x74: the last effect's type and the time its icon still shows (1 s from its end).
+    pub ended: Option<Active>,
+    /// +0x68: where the last effect ended, the world's origin before one has.
+    pub end_point: Vec3,
 }
 
 impl Holder {
@@ -192,6 +198,7 @@ fn end_shot(car: usize, h: &mut Holder, tunes: &[PowerupTune], out: &mut Vec<Fx>
 pub fn end_active(car: usize, h: &mut Holder, tunes: &[PowerupTune], out: &mut Vec<Fx>) {
     if let Some(a) = h.active.take() {
         out.push(Fx::End { car, kind: a.kind });
+        (h.ended, h.end_point) = (Some(Active { kind: a.kind, timer: 1.0 }), h.position);
         if let Some(t) = tunes.get(a.kind as usize) {
             sound(out, car, 1, &t.sounds[TARGET_END]);
         }
@@ -201,8 +208,10 @@ pub fn end_active(car: usize, h: &mut Holder, tunes: &[PowerupTune], out: &mut V
 /// FUN_002DADE8 (the wreck recovery, a Last Man Out elimination): the effect ends (FUN_002DB3F8), the shot ends
 /// (FUN_002DB350), the holder is emptied.
 pub fn reset(car: usize, held: &mut u32, h: &mut Holder, tunes: &[PowerupTune], out: &mut Vec<Fx>) {
+    h.end_point = Vec3::ZERO;
     end_active(car, h, tunes, out);
     end_shot(car, h, tunes, out);
+    (h.ended, h.position) = (None, Vec3::ZERO);
     *held = NONE;
 }
 
@@ -316,6 +325,10 @@ pub fn update(dt: f32, holders: &mut [Holder], poses: &[Mat4], tunes: &[PowerupT
                 out.push(Fx::Tick { car, kind: a.kind });
             }
         }
+        // (+0x4C, which would let +0x40 trail the car, is set only for a type used the moment it is picked up: none.)
+        let h = &mut holders[car];
+        h.position = poses[car].w_axis.truncate();
+        h.ended = h.ended.map(|e| Active { timer: e.timer - dt, ..e }).filter(|e| 0.0 < e.timer);
     }
 }
 
@@ -486,6 +499,75 @@ pub struct ShotDraw {
     pub seek_ends: [f32; 2],
     pub lock_seed: i32,
     pub lock_counter: f32,
+}
+
+/// The arcs round a car under an effect (FUN_002F1F18, shared by every holder): two bolts through the car's matrix
+/// between points drawn anew each time, the front DAT_006162F8 running from 0 to 2 at 4 a second, the seeds DAT_00616300
+/// (2355, 8674 in the image) and the bends DAT_006BEAA8, which change when the front starts again.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EffectArcs {
+    pub phase: f32,
+    pub seeds: [i32; 2],
+    pub bends: [Vec3; 2],
+}
+
+impl Default for EffectArcs {
+    fn default() -> Self {
+        EffectArcs { phase: 0.0, seeds: [0x933, 0x21E2], bends: [Vec3::ZERO; 2] }
+    }
+}
+
+impl EffectArcs {
+    /// One holder's draw: from `m_lightningColor1` to `m_lightningColor2`, width 1, depth 5, two branches with jittered
+    /// ends, jitter (1, 1, 1). Unless paused the front moves and both seeds step.
+    pub fn draw(&mut self, car: Mat4, c1: glam::Vec4, c2: glam::Vec4, paused: bool, dt: f32, rand: &mut impl FnMut() -> f32) -> [crate::bolt::BoltArgs; 2] {
+        let mut point = || Vec3::new(rand() * 2.0 - 1.0, rand(), rand() * 2.0 - 1.0).normalize_or_zero();
+        let out = [0, 1].map(|i| crate::bolt::BoltArgs {
+            front: self.phase,
+            width: 1.0,
+            a: point(),
+            b: point(),
+            matrix: car,
+            near: c1,
+            far: c2,
+            depth: 5,
+            seed: self.seeds[i],
+            branches: 2,
+            bend: self.bends[i],
+            jitter: Vec3::ONE,
+            jitter_ends: true,
+            flag: false,
+        });
+        if !paused {
+            self.phase += dt * 4.0;
+            self.seeds = self.seeds.map(|s| s.wrapping_add(1));
+        }
+        if 2.0 < self.phase {
+            self.phase = 0.0;
+            self.bends = [0, 1].map(|_| ((point() + point()) * Vec3::new(1.5, 1.0, 2.5)).normalize_or_zero() * 1.5);
+        }
+        out
+    }
+}
+
+/// Whether a type's effect draw (vt+0x30) is FUN_002F1F18: not Ice's cube or the Shield's bubble.
+pub fn plain_effect(kind: u32) -> bool {
+    kind != ICE && kind != SHIELD
+}
+
+/// The type's vt+0x0C, which lets its arcs draw: 0 for Stealth and Pulse.
+pub fn has_arcs(kind: u32) -> bool {
+    plain_effect(kind) && kind != STEALTH && kind != PULSE
+}
+
+/// The small icons of a holder (FUN_002DBD90, for the types with `DrawIcon`): (type, scale) of the running effect
+/// (FUN_002F1F18: 0.25) and of the one that ended (FUN_002F29F8: 0.25 × the time left), both at `end_point` − 0.5 on y.
+/// The game hands both that point, so a running effect's icon stands where the car's previous one ended.
+pub fn icons(h: &Holder, tunes: &[PowerupTune]) -> impl Iterator<Item = (u32, f32)> {
+    let active = h.active.filter(|a| plain_effect(a.kind)).map(|a| (a.kind, 0.25));
+    let ended = h.ended.map(|e| (e.kind, e.timer * 0.25));
+    let shown: Vec<_> = active.into_iter().chain(ended).filter(|&(k, _)| tunes.get(k as usize).is_some_and(|t| t.draw_icon)).collect();
+    shown.into_iter()
 }
 
 impl Default for ShotDraw {
@@ -773,6 +855,46 @@ mod tests {
         let (b, end, front) = d.locked(0.1, Mat4::IDENTITY, Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0)), glam::Vec4::ONE, glam::Vec4::ZERO, false);
         assert_eq!((end, b[0].a, front), (Vec3::new(10.0, 0.5, 0.0), Vec3::new(0.0, 0.5, -1.0), 0.5));
         assert_eq!(ShotDraw::spark_count(front, 1.0 / 30.0), 25);
+    }
+
+    #[test]
+    fn an_effect_draws_arcs_and_leaves_its_icon() {
+        let mut arcs = EffectArcs::default();
+        let mut r = || 1.0;
+        let b = arcs.draw(Mat4::IDENTITY, glam::Vec4::ONE, glam::Vec4::ZERO, false, 0.3, &mut r);
+        assert_eq!((b[0].front, b[0].seed, b[1].seed, b[1].bend), (0.0, 2355, 8674, Vec3::ZERO));
+        assert!((b[0].a - Vec3::ONE.normalize()).length() < 1e-6);
+        // 0.3 s more passes 2: the front starts again with new bends, 1.5 long.
+        let b = arcs.draw(Mat4::IDENTITY, glam::Vec4::ONE, glam::Vec4::ZERO, false, 0.3, &mut r);
+        assert_eq!((b[0].front, b[0].seed, arcs.phase), (1.2, 2356, 0.0));
+        assert!((arcs.bends[0] - Vec3::new(1.5, 1.0, 2.5).normalize() * 1.5).length() < 1e-5);
+        // Paused: nothing moves on.
+        let before = arcs.clone();
+        arcs.draw(Mat4::IDENTITY, glam::Vec4::ONE, glam::Vec4::ZERO, true, 0.3, &mut r);
+        assert_eq!(arcs, before);
+
+        // Quad for a moment while the car moves: its icon waits at the origin, then shrinks for a second where it ended.
+        const QUAD: u32 = 7;
+        let mut tunes: Vec<PowerupTune> = (0..15).map(PowerupTune::base).collect();
+        tunes[QUAD as usize].active_time = 0.15;
+        let mut h = [Holder::default()];
+        let mut out = Vec::new();
+        apply(0, QUAD, &mut h[0], &tunes, &mut out);
+        let at = |x: f32| [Mat4::from_translation(Vec3::X * x)];
+        update(0.1, &mut h, &at(1.0), &tunes, &mut out);
+        assert_eq!((icons(&h[0], &tunes).collect::<Vec<_>>(), h[0].end_point), (vec![(QUAD, 0.25)], Vec3::ZERO));
+        update(0.1, &mut h, &at(2.0), &tunes, &mut out);
+        // It ended before this update's position was taken, and its second already runs.
+        assert_eq!(h[0].end_point, Vec3::X);
+        let left: Vec<_> = icons(&h[0], &tunes).collect();
+        assert!(left.len() == 1 && (left[0].1 - 0.225).abs() < 1e-6);
+        update(0.95, &mut h, &at(3.0), &tunes, &mut out);
+        assert_eq!(icons(&h[0], &tunes).count(), 0);
+        // A type without `DrawIcon` shows none, and only plain types have arcs.
+        tunes[QUAD as usize].draw_icon = false;
+        h[0].active = Some(Active { kind: QUAD, timer: 1.0 });
+        assert_eq!(icons(&h[0], &tunes).count(), 0);
+        assert!(has_arcs(QUAD) && ![ICE, SHIELD, STEALTH, PULSE].into_iter().any(has_arcs));
     }
 
     #[test]

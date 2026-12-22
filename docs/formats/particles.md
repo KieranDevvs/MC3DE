@@ -192,25 +192,29 @@ to 3.0, and smoke only spawns while it is ≥ 0 (3 s on, 3.5 s off). Count per f
 RadiusBirth.x, 0.05), 1) (effect +0x1C's params vt+0x38 at 0x2EFFE8: `engineFire`'s 0.18, not the smoke's 0.09),
 ⌊f⌋ plus a carried fraction (+0x64); below 5, the tune's Life is scaled by (5 − f); the
 tune's Velocity gets the body velocity added; the particles spawn at the engine bone `engine_smk_<k>` (model table
-+0x3154 / +0x3158, `engine_smk_0` / `_1`, the second when effect byte +0x94 is non-zero (0x2F0484); −1 → car +0xC4
-+ (0, 2, 0); every exported car has both bones), stepped back along the frame's motion.
++0x3154 / +0x3158, the second when effect byte +0x94 is non-zero (0x2F0484); −1 → car +0xC4
++ (0, 2, 0); all 94 packs have both indices, but only 42 name the bones `engine_smk_0` / `_1`, so the export reads the
+table since 2026-12-22: before, the other 52 had no smoke), stepped back along the frame's motion.
 **Fire branch** (traced 2026-12-13): on when the `trythisathome` flag DAT_00619D64 is set (read for an offline local
 player (owner +0x5E clear) or the player numbered DAT_00619D5C +0x10; otherwise FUN_004BD938 on the player's
 record, DAT_00619B10 + 0x114 + 0x2C · index: online its byte +0x24, offline the flag again) and the
 car-sim's wheel count (+0x18) is 2: a two-wheeler. It forces the smoke on and, with FUN_002D1C28(owner +0xC, on)
 (the cheat's audio loop, audio.md), spawns the fire (+0x1C, `engineFire`): int(max(speed · dt · 15, 1)) plus the
 carry +0x68, its Life (+0x50) = (1 − clamp(speed · dt / 2, 0, 1)) · 0.5 + 0.039 for the frame, and one spark
-(+0x24, `engineSparks`) when speed · dt > 1; all three emitters' Velocity get the body velocity. Their point is the
-rider's (owner +0x20, FUN_002E9058: its +0xE0 frame) translation + 0.15 × its first row, less one step of the body
-velocity, when the rider's +0xD8 is set, else the origin. The smoke emitter's light (params +0x160 position = that
-point + one step + (0, 0.43, 0), +0x16C colour (c, 0.398 c, 0.211 c) with c = 1 − clamp((⌊f⌋ − 1) / 4, 0, 1) while
-the fire is on, else 0, +0x178 = 0.75; the library writes (1, 0.399, 0.212) at FUN_002ED250) is therefore dark for
-every car. Bikes are not run in the port (V-09), so the branch has nothing to drive. The library's names
+(+0x24, `engineSparks`) when speed · dt > 1; all three emitters' Velocity get the body velocity. Their Their point is the
+rider's (owner +0x20, FUN_002E9058: its +0xE0 frame, the `head` bone) translation + 0.15 × its second row (y; +0xC..+0x14
+of the 3 × 4 matrix), less one step of the body velocity, when the rider's +0xD8 is set, else the origin. The smoke
+emitter's light (params +0x160 position = that point + one step + (0, 0.43, 0), +0x16C colour (c, 0.398 c, 0.211 c) with
+c = 1 − clamp((⌊f⌋ − 1) / 4, 0, 1) while the fire is on, else 0, +0x178 = 0.75; the library writes (1, 0.399, 0.212) at
+FUN_002ED250) is therefore dark for every car. The smoke's draw FUN_001D9BD8 draws each puff in the tune's first tile
+and, while the light's colour is longer than 0.01, a second time over it: the last tile, unturned, in the light's colour
+(not halved), its alpha half the birth alpha × (1 − distance / 0.75), clamped. The library's names
 (FUN_002ED250): +0x14 `waterTrail`, +0x18 `rainParticle` (class FUN_001F0C08), +0x1C `mistParticle`, +0x20
 `shallowWaterParticle`, +0x24 `deepWaterParticle`, +0x28 `engineSmoke`, +0x2C `engineFire`, +0x30 `engineSparks`,
 +0x34..+0x40 the exhaust's four; instances +0x48 (of DAT_006145F8 +4 → +0x10, 0x60), +0x4C fire (0x20), +0x50 smoke
 (vtable 0x624078, 0x60), +0x54 sparks (0x20), +0x58 backfire (0x40).
-Ported: the smoke (`exhaust::EngineSmoke`, both bones, +0x94 set by the reset, the count by the fire's radius).
+Ported: the smoke (`exhaust::EngineSmoke`, both bones, +0x94 set by the reset, the count by the fire's radius) and, since
+2026-12-22, the fire branch with the light (GU-190; not the loop, which is silent: audio.md "Cheat-only bike loop").
 
 ## Fresh memory (2026-12-20)
 

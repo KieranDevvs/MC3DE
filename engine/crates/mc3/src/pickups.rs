@@ -444,25 +444,30 @@ fn strip(v: &[(Vec3, [f32; 2]); 4], col: [f32; 4]) -> Vec<mc3_render::DynTri> {
     ]
 }
 
-/// FUN_00553A20(0, 1, identity at `pos`, type, `grounded`) seen from `camera` (view rows `right`, `up`). Colours on
+/// FUN_00553A20(`lift`, `scale`, identity at `pos`, type, `grounded`) seen from `camera` (view rows `right`, `up`). Colours on
 /// the PS2 scale (GS halves, `markers::gs_half`), alpha × the fade.
-pub fn draw(t: &DrawTune, pos: Vec3, grounded: bool, camera: Vec3, right: Vec3, up: Vec3) -> Draw {
+///
+/// `lift` is added to every height but the fan's and `scale` multiplies every size, but not the icon's `m_powerupWidth`
+/// in front of the model (a pickup on the road: 0 and 1).
+#[allow(clippy::too_many_arguments)]
+pub fn draw(t: &DrawTune, pos: Vec3, lift: f32, scale: f32, grounded: bool, camera: Vec3, right: Vec3, up: Vec3) -> Draw {
     use crate::markers::{circle, gs_half, look_rows, mem42};
     let a = fade(pos.distance(camera));
     let half = |c: glam::Vec4| gs_half(c, c.w * a);
-    let glow = billboard(pos + Vec3::Y * t.glow_height, right, up, t.glow_scale, half(t.glow_color));
+    let glow = billboard(pos + Vec3::Y * (t.glow_height + lift), right, up, t.glow_scale * scale, half(t.glow_color));
     // FUN_00553D70: rows facing the camera (FUN_002410D8 with camera − position) at + y `m_iconHeight`.
-    let at = pos + Vec3::Y * t.icon_height;
+    let at = pos + Vec3::Y * (t.icon_height + lift);
     let [x, y, z] = look_rows(camera - at);
-    let model = glam::Mat4::from_cols((x * t.icon_scale).extend(0.0), (y * t.icon_scale).extend(0.0), (z * t.icon_scale).extend(0.0), at.extend(1.0));
+    let s = t.icon_scale * scale;
+    let model = glam::Mat4::from_cols((x * s).extend(0.0), (y * s).extend(0.0), (z * s).extend(0.0), at.extend(1.0));
     // The model's colour FUN_0052F5A8: `m_iconColor` rgb with alpha = the fade.
     let tint = mem42(glam::Vec4::new(t.icon_color.x, t.icon_color.y, t.icon_color.z, a), 1.0);
     // The icon: the rows × `m_powerupScale`, moved `m_powerupWidth` along −z (towards the camera), the quad ±1.
     let c = at - z * t.powerup_width;
-    let (xs, ys) = (x * t.powerup_scale, y * t.powerup_scale);
+    let (xs, ys) = (x * t.powerup_scale * scale, y * t.powerup_scale * scale);
     let v = [(c - xs - ys, [1.0, 0.0]), (c - xs + ys, [1.0, 1.0]), (c + xs - ys, [0.0, 0.0]), (c + xs + ys, [0.0, 1.0])];
     let icon = strip(&v, half(t.powerup_color));
-    let bubble = billboard(pos + Vec3::Y * t.sphere_height, right, up, t.sphere_scale, half(t.sphere_color));
+    let bubble = billboard(pos + Vec3::Y * (t.sphere_height + lift), right, up, t.sphere_scale * scale, half(t.sphere_color));
     // FUN_00554F18 (grounded): a fan from (0, 0.1, 0) to the 32-point ring × `m_groundGlowScale` at y 0.1.
     let mut fan = Vec::new();
     if grounded {
@@ -615,8 +620,8 @@ mod tests {
         assert_eq!(fade(300.0), 0.0);
         let t = DrawTune::default();
         let (r, u) = (Vec3::X, Vec3::Y);
-        let d = draw(&t, Vec3::ZERO, true, Vec3::new(0.0, 2.0, 10.0), r, u);
+        let d = draw(&t, Vec3::ZERO, 0.0, 1.0, true, Vec3::new(0.0, 2.0, 10.0), r, u);
         assert_eq!((d.glow.len(), d.icon.len(), d.bubble.len(), d.fan.len()), (2, 2, 2, 31));
-        assert!(draw(&t, Vec3::ZERO, false, Vec3::new(0.0, 2.0, 10.0), r, u).fan.is_empty());
+        assert!(draw(&t, Vec3::ZERO, 0.0, 1.0, false, Vec3::new(0.0, 2.0, 10.0), r, u).fan.is_empty());
     }
 }

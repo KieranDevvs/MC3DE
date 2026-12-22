@@ -3406,13 +3406,13 @@ address,status,purpose,where
 002F0CB0,unused,"No call, pointer or table reaches it",
 002F0EB0,ported,Same body as FUN_00308F98,FUN_00308F98
 002F1140,replaced,Powerup type base destructor,drop
-002F1F18,gap,Active powerup draw: pickup art plus lightning arcs,GU-191
-002F29F8,gap,Ended powerup draw: icon shrinks away for one second,GU-191
+002F1F18,ported,Active powerup draw: pickup art plus lightning arcs,powerups.rs EffectArcs and icons
+002F29F8,ported,Ended powerup draw: icon shrinks away for one second,powerups.rs icons
 002F2D80,ported,construct the +1 Nitro pickup,powerups.rs
 002F33F8,ported,"Powerup type constructor: id, name, kind",powerups.rs type table
 002F3470,ported,"Powerup type constructor: id, name, kind",powerups.rs type table
 002F3900,ported,"Powerup type constructor: id, name, kind",powerups.rs type table
-002F39B8,gap,Active powerup draw: pickup art plus lightning arcs,GU-191
+002F39B8,ported,Active powerup draw: pickup art plus lightning arcs,FUN_002F1F18
 002F3B10,replaced,Powerup type destructor,drop
 002F4250,ported,set crumple glow constant for explosion/impact draw,"explosion.rs, scene.wgsl"
 002F42E0,ported,reset deform constants to identity,"explosion.rs, scene.wgsl"
@@ -8202,7 +8202,7 @@ address,status,purpose,where
 004BD800,replaced,"Player session record construct, copy, reset",main.rs session state
 004BD840,replaced,"Player session record construct, copy, reset",main.rs session state
 004BD8E0,replaced,"Player session record construct, copy, reset",main.rs session state
-004BD938,gap,Per-player test for the bike fire cheat,GU-190
+004BD938,ported,Per-player test for the bike fire cheat,main.rs burning_head
 004BD980,helper,Accessor,its callers
 004BD9A0,ported,Whether the shake option is on,camera.rs
 004BD9C0,ported,Whether the hill camera is on,camera.rs
@@ -10363,14 +10363,14 @@ address,status,purpose,where
 0056F140,replaced,vehicle audio constructor or destructor,Rust ownership / static data
 0056F370,ported,"engine, wheel or vehicle voice set-up, reset or mix group","engine_sound.rs, wheel_sound.rs, sound.rs"
 0056F3C8,replaced,vehicle audio constructor or destructor,Rust ownership / static data
-0056F418,gap,Create the bike fire wind loop,GU-190
+0056F418,unused,Create the bike fire wind loop,"silent: the bank and sample names are empty in every car pack (audio.md, Cheat-only bike loop)"
 0056F450,replaced,vehicle audio constructor or destructor,Rust ownership / static data
 0056F4B0,ported,"engine, wheel or vehicle voice set-up, reset or mix group","engine_sound.rs, wheel_sound.rs, sound.rs"
 0056F4D8,ported,"engine, wheel or vehicle voice set-up, reset or mix group","engine_sound.rs, wheel_sound.rs, sound.rs"
-0056F540,gap,Reset the bike fire wind loop,GU-190
-0056F578,gap,Ramp the bike fire loop's volume and pitch,GU-190
+0056F540,unused,Reset the bike fire wind loop,"silent: the bank and sample names are empty in every car pack (audio.md, Cheat-only bike loop)"
+0056F578,unused,Ramp the bike fire loop's volume and pitch,"silent: the bank and sample names are empty in every car pack (audio.md, Cheat-only bike loop)"
 0056F680,replaced,vehicle audio constructor or destructor,Rust ownership / static data
-0056F6F0,gap,Bike fire loop tune fields,GU-190
+0056F6F0,unused,Bike fire loop tune fields,"silent: the bank and sample names are empty in every car pack (audio.md, Cheat-only bike loop)"
 0056F7D0,helper,Accessor,its callers
 0056F820,replaced,vehicle audio constructor or destructor,Rust ownership / static data
 0056F880,ported,"engine, wheel or vehicle voice set-up, reset or mix group","engine_sound.rs, wheel_sound.rs, sound.rs"

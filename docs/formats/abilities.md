@@ -417,6 +417,27 @@ flag, detonate, paint and tag races.
 
 Behaviour (gauge fill, strikes, time warp) is X-10.
 
+### An active effect's arcs and an ended one's icon (traced 2026-12-22, GU-191)
+
+FUN_002DBD90 (each session player's holder, then the AI racers') draws a running effect through its type's vt+0x30 and
+one that ended less than 1 s ago through vt+0x34. Ice and Shield have draws of their own (above); every other type uses:
+
+- **vt+0x30, FUN_002F1F18** (FUN_002F39B8 only calls it): nothing without `DrawIcon` (0 for Nitro, StealthMode, Shield
+  and Teleport). The type's icon, FUN_00553A20 with 0.5 taken from its height and scale 0.25, stands at holder +0x68:
+  the car's position when its *previous* effect ended (FUN_002DB3E0), or the world origin before one has. So it is
+  not on the car, and is seen only near that spot. Then, where vt+0xC is 1 (all but Stealth and Pulse), two lightning
+  bolts FUN_001D2CD8 through the car's matrix, each between two random unit points drawn afresh each frame. They
+  share a front, DAT_006162F8, + 4 · dt; past 2 it returns to 0 with new bends (random state 0x6BEAA8). Their seeds
+  DAT_00616300 start at 0x933 and 0x21E2 and rise by 1 a draw; depth 5, 2 branches, jitter (1, 1, 1) at the ends too, colours
+  `m_lightningColor1` → `m_lightningColor2`.
+- **vt+0x34, FUN_002F29F8**: the same icon at the same point (now where this effect ended), its scale 0.25 · the time
+  left of the second.
+
+The holder's draw for a held, unfired powerup (+0x78 with +0x7C = 0) and the branches on +0x4C / +0x50 are never
+reached. Port: `powerups::EffectArcs`, `powerups::icons`, `Holder::{position, ended, end_point}`; test
+`an_effect_draws_arcs_and_leaves_its_icon`. Seen in a run: Quad's and the Disruptor's arcs. One difference: the
+bolts' fog switch is one per view, so a shot's bolts drawn before the first icon are unfogged with those after it.
+
 ## Run-time object (car +0x180; X-10)
 
 The player-vehicle setup builds it at 0x50BF38: FUN_002DA4B0(obj, owner +0xE8 short, owner, tune = setup arg +0x50 →
