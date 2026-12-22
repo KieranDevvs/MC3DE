@@ -258,7 +258,7 @@ impl RoadGraph {
     /// An end that is an intersection is used as it is; any other end is replaced by each of its linked
     /// intersections (road +0x30) that are themselves intersections, and every start / end pair is tried
     /// (FUN_005059A8: follow the next-hop table; a pair with no route is skipped; a path reaching `max_len` stops
-    /// there). The shortest path wins, the first found on a tie. With `heading` = (position, direction), a start
+    /// there). The lowest score (the length and the bias below) under `max_len` wins, the first found on a tie. With `heading` = (position, direction), a start
     /// intersection replacing a non-intersection start counts 2 fewer when it lies ahead of the position (the x/z
     /// direction to its centre has a dot product above 0.707107 with the direction) and 2 more otherwise.
     pub fn plan_route(&self, from: u16, to: u16, heading: Option<(Vec3, Vec3)>, max_len: usize) -> Option<Vec<u16>> {
@@ -287,7 +287,7 @@ impl RoadGraph {
             for &g in &goals {
                 let Some(path) = self.routing_path(s, g, max_len) else { continue };
                 let score = path.len() as i64 + bias;
-                if best.as_ref().is_none_or(|(b, _)| score < *b) {
+                if score < best.as_ref().map_or(max_len as i64, |(b, _)| *b) {
                     best = Some((score, path));
                 }
             }
@@ -324,25 +324,26 @@ impl RoadGraph {
         best.0
     }
 
-    /// FUN_00506458(graph, start, end, out, n, &end_link): the plan without a heading (FUN_00505B48; shorter than n),
-    /// then two fix-ups. When the plan does not begin at the start road, the start road's first link that is neither
-    /// of the plan's first two roads goes in front (the plan keeps at most n − 1 after it). Then, while the list is
-    /// not full, the end road's first link that is not the list's second-to-last road (its only road for a list of
-    /// one or two; none when empty) is appended.
-    pub fn plan_route_fixed(&self, start: u16, end: u16, n: usize) -> Vec<u16> {
-        let mut path = self.plan_route(start, end, None, n).filter(|p| p.len() < n).unwrap_or_default();
+    /// FUN_00506458 (no heading) / FUN_00506800 (with the position and direction): the plan of FUN_00505B48, then two
+    /// fix-ups. When the plan does not begin at the start road, the start road's first link that is neither of the
+    /// plan's first two roads goes in front (the plan keeps at most n − 1 after it). When the plan's end intersection
+    /// is not the end road and the list is not full, the end road's first link that is neither that intersection nor
+    /// the list's second-to-last road (its only road for a list of one) is appended. So the list runs one intersection
+    /// past both ends of a trip within one road.
+    pub fn plan_route_fixed(&self, start: u16, end: u16, heading: Option<(Vec3, Vec3)>, n: usize) -> Vec<u16> {
+        let mut path = self.plan_route(start, end, heading, n).unwrap_or_default();
+        let last = path.last().copied();
         if path.first() != Some(&start) {
             let links = self.roads.get(start as usize).map_or(&[][..], |r| &r.links[..]);
             if let Some(&l) = links.iter().find(|&&l| path.first() != Some(&l) && path.get(1) != Some(&l)) {
-                let mut front = vec![l];
-                front.extend(path.iter().take(n.saturating_sub(1)));
-                path = front;
+                path.insert(0, l);
+                path.truncate(n);
             }
         }
-        if path.len() < n {
+        if last != Some(end) && path.len() < n {
             let before = if path.len() <= 2 { path.first().copied() } else { path.get(path.len() - 2).copied() };
             let links = self.roads.get(end as usize).map_or(&[][..], |r| &r.links[..]);
-            if let Some(&l) = links.iter().find(|&&l| Some(l) != before) {
+            if let Some(&l) = links.iter().find(|&&l| Some(l) != last && Some(l) != before) {
                 path.push(l);
             }
         }
@@ -413,7 +414,7 @@ impl RoadGraph {
         let a = self.nearest_road(from, f32::MAX, false, 10.0)?;
         let b = self.nearest_road(to, f32::MAX, false, 10.0)?;
         // FUN_00505B48's best starts at n, so a plan must be shorter.
-        let plan = self.plan_route(a, b, Some((from, heading)), n).filter(|p| p.len() < n)?;
+        let plan = self.plan_route(a, b, Some((from, heading)), n)?;
         self.expand_route(a, b, &plan, n)
     }
 

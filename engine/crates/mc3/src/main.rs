@@ -8958,7 +8958,9 @@ impl Game {
             }
             // FUN_003DC158: each racer's lead = the nearest unfinished player's distance remaining (FUN_003F5870) minus
             // its own, then the race's place offsets (+0x744 / +0x764: zero unless the difficulty preset FUN_003F6018 wrote
-            // them, `difficulty`).
+            // them, `difficulty`). Only the checkpoint classes run it (from FUN_003F32C0 in their vt+0x3C), and it leaves
+            // the team / score types (FUN_004B9F28) out: `race::has_leads`.
+            let leads = self.race.as_ref().is_some_and(|(p, _)| race::has_leads(p.race_type));
             let player_remaining = match &mut self.race {
                 Some((p, _)) if p.racer.finished.is_none() => {
                     let l = p.lap_length();
@@ -9238,7 +9240,8 @@ impl Game {
                 let mine = o.progress.update_remaining(l);
                 // Path +0x20: d plus the race's behind offset (+0x764) when the player's place is ahead of the racer's,
                 // else minus its ahead offset (+0x744), at n = clamp(|place difference|, 1, 8).
-                let lead = player_remaining.map_or(f32::MAX, |p| p - mine);
+                // Outside those races the reset's zeros stay (FUN_003FA048), but a hookman car's +0x1C is its own.
+                let lead = if leads { player_remaining.map_or(f32::MAX, |p| p - mine) } else { o.hook.as_ref().map_or(0.0, |h| h.distance) };
                 o.lead = lead;
                 // FUN_003FB4B0 (after the rubber band): the penalty when outside the player's traffic bubble (view
                 // circle 2, around the point 1.5 s of travel ahead of the player's car).
@@ -9252,7 +9255,11 @@ impl Game {
                 };
                 let (mine_place, player_place) = (self.places.get(k + 1).copied().unwrap_or(1), self.places.first().copied().unwrap_or(1));
                 let n = (mine_place - player_place).abs().clamp(1, 8) as usize;
-                let lead = if player_place < mine_place { lead + self.lead_offsets.1[n - 1] } else { lead - self.lead_offsets.0[n - 1] };
+                let lead = match (leads, player_place < mine_place) {
+                    (false, _) => 0.0,
+                    (_, true) => lead + self.lead_offsets.1[n - 1],
+                    _ => lead - self.lead_offsets.0[n - 1],
+                };
                 // FUN_00403450 step 1: below the kill height (the routing grid's min y, DAT_0061B170 +0x58 → +4, minus
                 // 10) the path's vt+0x40 (the respawn) runs instead of the update (the car gets the held inputs here).
                 let kill = self.ai_graph.as_ref().is_some_and(|g| at.y < g.routing.min.y - 10.0);

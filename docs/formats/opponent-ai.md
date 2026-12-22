@@ -1084,6 +1084,13 @@ Spline methods:
 
 So d > 0 means the racer leads.
 
+Only the checkpoint classes run it: FUN_003F32C0 is the vt+0x3C of 0x630770 and is called from those of 0x630B20,
+0x630C68, 0x62FEA0, 0x6309D8 and 0x630628. In the career cruise, free roam, the flag, tag and paint races and
+(FUN_004B9F28) frenzy, +0x20 keeps the path reset's 0 (FUN_003FA048), so the cap is the throttle limit; a hookman's +0x1C is
+its own (race.md "The hookman driver"). Ported 2026-12-22 (`race::has_leads`): the port had given every racer without a
+race an endless lead, which held a cruise rival at the preset's least throttle, about 19.6 m/s. Live, the driver with
+the record's default rubber band does 34..48 m/s from (−285, −694) to the start; the port's Carlos now 33..50.
+
 **Distance remaining FUN_003F5870** (race vtable, per racer record):
 - A finished record (+0 set) with a next checkpoint gets 0.
 - Otherwise, when the next checkpoint changed or +0x38 < 0, +0x3C is recomputed as:
@@ -1242,18 +1249,25 @@ The global AI tune `tune/ai/global` is not shipped in ASSETS.DAT. Its keywords a
 
 Engine: `engine/crates/mc3/src/ai_driver.rs`. The racer's goal is still an interim (GU-54).
 
-## A race to the start that stops (traced offline 2026-12-21, G-01)
+## A race to the start that stops (traced offline 2026-12-21, settled live 2026-12-22, G-01)
 
-Carlos (San Diego, UID 12, race to the Freeway Haul start at (−2.3, −901.3)) was seen standing in state 4 near
-(−270, −837) or (−303, −855) in x-z, about 275 m out. Replaying behaviour 5's drive on `sd_city.aib` from both spots
-(a throwaway test, y = 0):
-- The replan (FUN_0040F040 / FUN_0040ED98) finds a start road (155 at (−270, −837), 144 at (−303, −855); radius 8) and
-  the target's road 155, and plans the single road 144. FUN_004191B0's first-plan test drops a one-waypoint window, so
-  the route is done at once, and since the end road does not change no new plan is made.
-- FUN_0040BA58 then gives nothing and FUN_0040BD20 takes the road fallback: FUN_005051A0's edge under the car and
-  FUN_00506458's plan (144 → 36 or 155 → 36 → 144). Coming from either side, the chosen edge's chosen vertex is
-  the one the car is beside, (−270.3, −837.4) or (−302.4, −855.1). The goal is cleared within 4 m and recomputed
-  to the same vertex, so the car settles there with throttle near zero and no recovery mode.
-Every step is the port's traced code (the strict-less edge choice, the first-plan test, the 4 m clear). So the
-stop is what the traced logic does, not a port slip. Whether the PS2 stops at the same spot needs a live run, which
-needs pad input.
+Carlos (San Diego, UID 12, race to the Freeway Haul start) stood still in the port in state 4 near (−270, −837) or
+(−303, −855) in x-z. That was the port's error: its chase plan left out FUN_00506800's two fix-ups (roadgraph.md "Route
+planning"), so a trip within one road planned the single road 144, whose window FUN_004191B0 empties. (The note of
+2026-12-21 took the stop for the game's own.)
+
+Live (PCSX2, `rival_icons` state; the game's own driver FUN_003FDB60 built on an opponent with the start's point,
+radius 5 and state 4's calls; placed by FUN_0051B618, which shifts the car along its heading):
+
+| Car at (x, z) | Facing | Start road | Plan |
+| --- | --- | --- | --- |
+| −270, −836.48 | −z | 144 | 144, 36 |
+| −270, −838.63 | +z | 155 | 36, 144 |
+| −268.87, −837.5 | −x | 155 | 36, 144 |
+| −271, −837.5 | +x | 144 | 144, 36 |
+| −303, −856 | +z | 149 | 146, 144, 36 |
+
+The port's planner gives the same (test `a_race_to_the_start_plans_as_the_game`). The PS2 car reached the start from
+three of the eight placements and from (−552, −274) and (−375, −552); four runs were cut off while it was still
+driving. Facing −x beside road 155 it stood still, its two-road plan emptied behind it: that stop is the game's.
+

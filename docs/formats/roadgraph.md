@@ -175,6 +175,13 @@ pair), and keep the path if its length is below the best so far (the caller's in
 heading (position, direction) and a non-intersection start, a start intersection whose centre (road +0x08) lies
 ahead (x/z dot product above 0.707107) scores 2 less, any other 2 more. Ported as `RoadGraph::plan_route`.
 
+FUN_00506458 (no heading) and FUN_00506800 (with one) then extend the plan, and always report success (2026-12-22):
+- when it does not begin at the start road, the start road's first link that is neither of its first two roads goes in front;
+- when its end intersection is not the end road and the list has room, the end road's first link that is neither that
+  intersection nor the list's second-to-last road (its only one for a list of one) is appended.
+So a trip within one road runs along both its intersections. Ported as `RoadGraph::plan_route_fixed`; the chase
+(FUN_0040ED98: cops, hookmen, the flag, bomb, paint and user racers) had used the bare plan until then.
+
 ### Full road list (FUN_005060A8) and the cop relocation route (FUN_00506BE8)
 
 FUN_005060A8(graph, start, end, plan, out, n) turns a plan of intersections into the roads to drive: the start

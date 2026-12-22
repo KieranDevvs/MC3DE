@@ -455,7 +455,7 @@ pub fn chase_fallback(g: &RoadGraph, cop: Vec3, z_row: Vec3, target: Vec3, remem
     let (a, b) = (g.vertices[edge.from as usize].position, g.vertices[edge.to as usize].position);
     let along = (b - a).normalize_or_zero();
     let roads = match (g.nearest_road(cop, f32::MAX, false, DEFAULT_ROAD_TOLERANCE), g.nearest_road(target, f32::MAX, false, DEFAULT_ROAD_TOLERANCE)) {
-        (Some(s), Some(t)) => g.plan_route_fixed(s, t, 20),
+        (Some(s), Some(t)) => g.plan_route_fixed(s, t, None, 20),
         _ => Vec::new(),
     };
     let (point, dir) = if roads.len() < 2 {
@@ -634,7 +634,8 @@ impl ChasePlanner {
 
     /// FUN_0040B960's replan: FUN_0040EBD8 takes the start road within 8 m of the cop (railways skipped) and, when it
     /// leaves the plan, forgets the end road; then the end road nearest the target. Only when the end road changed
-    /// FUN_0040ED98 plans (FUN_00506800 with the heading: the cop's position and −z row, 20 intersections) and
+    /// FUN_0040ED98 plans (FUN_00506800 with the heading: the cop's position and −z row, 20 intersections; it always
+    /// reports a plan) and
     /// FUN_00408410 builds the route — node i = intersection i with speed scale and speed 1, linked to node i + 1, one
     /// lap — whose walk (FUN_00407D80) starts at node 0, kept even for one intersection (FUN_0040ED98 has no length
     /// test). Returns true when a new route was made.
@@ -653,12 +654,7 @@ impl ChasePlanner {
         }
         self.end = end;
         let Some(end) = end else { return false };
-        let Some(plan) = graph.plan_route(start, end, Some((cop, -z_row)), 20) else {
-            self.start = None;
-            self.end = None;
-            return false;
-        };
-        self.plan = plan;
+        self.plan = graph.plan_route_fixed(start, end, Some((cop, -z_row)), 20);
         // FUN_0040ED98 keeps the route whatever its length: a plan of one intersection is a route of one node.
         // FUN_0040B960 then fills the window with FUN_004191B0's first-plan test (`chase_fill`).
         let mut route = AiRoute::planned(chase_route(&self.plan), 1, Vec::new(), graph);
@@ -1622,6 +1618,30 @@ mod tests {
         if q.replan(&g, centre(b), Vec3::Z, centre(b)) && q.plan.len() == 1 {
             let r = q.route.as_ref().unwrap();
             assert!(r.done && r.window.waypoints.is_empty());
+        }
+    }
+
+    /// The rival's drive to the Freeway Haul start, San Diego: the plans the game made on PCSX2 (2026-12-22, its own
+    /// hookman driver FUN_003FDB60 put on an opponent at these places; opponent-ai.md "A race to the start that stops").
+    #[test]
+    fn a_race_to_the_start_plans_as_the_game() {
+        let path = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../out/assets/city/sd/sd_city.aib"));
+        if !path.exists() {
+            return;
+        }
+        let g = RoadGraph::load(path).unwrap();
+        let target = Vec3::new(-2.3, 0.0, -901.3);
+        for (x, z, z_row, start, plan) in [
+            (-270.0, -836.48, Vec3::Z, 144, vec![144, 36]),
+            (-270.0, -838.63, Vec3::NEG_Z, 155, vec![36, 144]),
+            (-268.87, -837.5, Vec3::X, 155, vec![36, 144]),
+            (-271.13, -837.5, Vec3::NEG_X, 144, vec![144, 36]),
+            (-303.0, -856.1, Vec3::NEG_Z, 149, vec![146, 144, 36]),
+        ] {
+            let mut p = ChasePlanner::default();
+            assert!(p.replan(&g, Vec3::new(x, 0.0, z), z_row, target));
+            assert_eq!((p.start, p.end, &p.plan), (Some(start), Some(155), &plan), "at {x} {z}");
+            assert!(!p.route.unwrap().window.waypoints.is_empty());
         }
     }
 }

@@ -1668,9 +1668,9 @@ A separate control test changed only the race index of UID 12 in a disposable pr
 7 to 45, retaining Carlos's patrol. He drove from roughly 34 m out to within 1 m of the
 Jumps Galore beacon. State 4 → 5 produced HookmanThere once, then player entry registered
 lost and loaded sd_ordered_med_jumpsgalore_race02 through race GO. This isolates the rival-first
-handoff. On the normal Freeway Haul approach Carlos can stop in state 4 near (−270, −837)
-or (−303, −855) in XZ. The cruise clock fix enabled recovery logging but did not resolve that
-junction. Dropping from the map restored patrol and allowed a new challenge. See G-01.
+handoff. Carlos used to stop
+on the normal Freeway Haul approach near (−270, −837) or (−303, −855) in XZ: a planner error, fixed 2026-12-22
+(opponent-ai.md "A race to the start that stops"). He now drives from his patrol to the start in about 70 s (state 5).
 
 **The cruise's handling** (vt+0x40 FUN_003E6F90, every unpaused frame after vt+0x3C and the racers, before the
 countdown FUN_003DE380): over the cars of path type 2: following (1..3) → f = the car; when its route is done (path

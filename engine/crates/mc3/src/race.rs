@@ -315,6 +315,13 @@ pub fn ranks_by_score(race_type: usize) -> bool {
     matches!(race_type, 10..=15 | 18 | 20)
 }
 
+/// The race types whose AI racers get a lead from FUN_003DC158 (path +0x1C / +0x20, the rubber band): the checkpoint
+/// classes' (FUN_003F32C0, reached from the vt+0x3C of 0x630770, 0x630B20, 0x630C68, 0x62FEA0, 0x6309D8 and 0x630628:
+/// 4..9, 16..19, 21, 22) that are not FUN_004B9F28's. Elsewhere the path reset's zeros stay (FUN_003FA048).
+pub fn has_leads(race_type: usize) -> bool {
+    4 <= race_type && !ranks_by_score(race_type)
+}
+
 /// The player's racer record (race +0x98, 0xA4 bytes; FUN_003D1508 / FUN_003D1590 / FUN_003D15B0).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Racer {
@@ -1191,5 +1198,12 @@ mod camera_tests {
         clock.scene_plays = false;
         clock.update(1.0 / 60.0);
         assert_eq!((clock.state, clock.time), (3, -clock.countdown));
+    }
+
+    /// The cruise, the flag races and frenzy have no lead: their racers drive at the throttle limit.
+    #[test]
+    fn only_the_checkpoint_races_have_leads() {
+        let without: Vec<usize> = (0..=22).filter(|&t| !has_leads(t)).collect();
+        assert_eq!(without, [0, 1, 2, 3, 10, 11, 12, 13, 14, 15, 18, 20]);
     }
 }
