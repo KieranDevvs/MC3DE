@@ -2,26 +2,41 @@
 //! --engine` from the disc's PSS movies (docs/formats/movies.md). The PS2 shows the 512 × 448 picture on a 4:3
 //! screen, so frames are drawn 4:3, centred on black. The video clock is the wall clock from the first frame;
 //! the soundtrack starts with it.
+//!
+//! Without a `.mjv` the disc's own `.pss` beside it is played as it is (`mc3_assets::pss`, `mpeg2`): the browser build
+//! (PC-09, PC-only) has the disc's `VIDEO/` there.
 
 use mc3_assets::fs::OnDisk as _;
 use anyhow::{Context, Result, bail};
+use mc3_assets::mpeg2::Video;
 use mc3_render::ui::{Sprite, UiTexture};
 use mc3_assets::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
-/// A `.mjv` file: header and frame offsets; frames are read on demand.
+enum Frames {
+    /// A `.mjv` file with its frame offsets; frames are read on demand.
+    File(File, Vec<u64>),
+    Disc(Box<Video>),
+}
+
 pub struct MovieFile {
-    file: File,
+    source: Frames,
+    /// A `.pss` file's own sound, until the movie starts.
+    sound: Option<mc3_audio::Sound>,
     pub width: u32,
     pub height: u32,
     pub fps_num: u32,
     pub fps_den: u32,
-    offsets: Vec<u64>,
 }
 
 impl MovieFile {
+    /// The `.mjv` file, or without one the `.pss` file beside it.
     pub fn open(path: &Path) -> Result<MovieFile> {
+        let disc = path.with_extension("pss");
+        if !mc3_assets::overlay::resolve(path).on_disk() && disc.on_disk() {
+            return Self::from_disc(&mc3_assets::fs::read(&disc)?).with_context(|| format!("reading {}", disc.display()));
+        }
         let mut file = File::open(mc3_assets::overlay::resolve(path)).with_context(|| format!("opening {}", path.display()))?;
         let mut head = [0u8; 24];
         file.read_exact(&mut head)?;
@@ -32,12 +47,28 @@ impl MovieFile {
         let n = u(20) as usize;
         let mut raw = vec![0u8; 8 * (n + 1)];
         file.read_exact(&mut raw)?;
-        let offsets = raw.chunks_exact(8).map(|c| u64::from_le_bytes(c.try_into().unwrap())).collect();
-        Ok(MovieFile { file, width: u(4), height: u(8), fps_num: u(12).max(1), fps_den: u(16).max(1), offsets })
+        let offsets: Vec<u64> = raw.chunks_exact(8).map(|c| u64::from_le_bytes(c.try_into().unwrap())).collect();
+        Ok(MovieFile { source: Frames::File(file, offsets), sound: None, width: u(4), height: u(8), fps_num: u(12).max(1), fps_den: u(16).max(1) })
+    }
+
+    fn from_disc(pss: &[u8]) -> Result<MovieFile> {
+        let (video, sound) = mc3_assets::pss::demux(pss)?;
+        let video = Video::new(video)?;
+        let sound = mc3_audio::Sound { pcm: mc3_assets::pss::pcm(&sound).into(), channels: 2, rate: mc3_assets::pss::RATE, loop_start: None };
+        let (width, height, (fps_num, fps_den)) = (video.width as u32, video.height as u32, video.fps);
+        Ok(MovieFile { source: Frames::Disc(Box::new(video)), sound: Some(sound), width, height, fps_num, fps_den })
+    }
+
+    /// The soundtrack: the `.pss` file's own, else the `.wav` file.
+    pub fn soundtrack(&mut self, wav: &Path) -> Result<mc3_audio::Sound> {
+        self.sound.take().map_or_else(|| mc3_audio::load_wav(wav), Ok)
     }
 
     pub fn frames(&self) -> usize {
-        self.offsets.len() - 1
+        match &self.source {
+            Frames::File(_, offsets) => offsets.len() - 1,
+            Frames::Disc(video) => video.len(),
+        }
     }
 
     pub fn duration(&self) -> f64 {
@@ -52,10 +83,14 @@ impl MovieFile {
 
     /// Decodes frame `i` to RGBA8.
     pub fn decode(&mut self, i: usize) -> Result<Vec<u8>> {
-        let (a, b) = (self.offsets[i], self.offsets[i + 1]);
+        let (file, offsets) = match &mut self.source {
+            Frames::File(file, offsets) => (file, offsets),
+            Frames::Disc(video) => return video.rgba(i),
+        };
+        let (a, b) = (offsets[i], offsets[i + 1]);
         let mut jpeg = vec![0u8; (b - a) as usize];
-        self.file.seek(SeekFrom::Start(a))?;
-        self.file.read_exact(&mut jpeg)?;
+        file.seek(SeekFrom::Start(a))?;
+        file.read_exact(&mut jpeg)?;
         let img = image::load_from_memory_with_format(&jpeg, image::ImageFormat::Jpeg)?.to_rgba8();
         if img.width() != self.width || img.height() != self.height {
             bail!("frame {i} is {}x{}, expected {}x{}", img.width(), img.height(), self.width, self.height);
@@ -202,6 +237,27 @@ mod tests {
         assert_eq!(m.frame_at(0.0), Some(0));
         assert_eq!(m.frame_at(0.034), Some(1));
         assert_eq!(m.frame_at(0.07), None);
+    }
+
+    /// The picture of the disc's own file against the desktop's export of it: the same but for the JPEG step and how the
+    /// chroma is spread, and the same sound.
+    #[test]
+    fn the_disc_file_plays_like_its_export() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let Ok(pss) = mc3_assets::fs::read(root.join("game/VIDEO/ROCKSTAR.PSS")) else { return };
+        let mjv = root.join("out/engine/movies/rockstar.mjv");
+        let Ok(mut export) = MovieFile::open(&mjv) else { return };
+        let mut disc = MovieFile::from_disc(&pss).unwrap();
+        assert_eq!((disc.width, disc.height, disc.frames(), disc.fps_num, disc.fps_den), (export.width, export.height, export.frames(), export.fps_num, export.fps_den));
+        // Out of order too, as after a slow frame.
+        for i in [0, 90, 91, 120, 60, 209] {
+            let (a, b) = (disc.decode(i).unwrap(), export.decode(i).unwrap());
+            let off = a.iter().zip(&b).map(|(a, b)| f64::from(a.abs_diff(*b))).sum::<f64>() / a.len() as f64;
+            assert!(off < 2.5, "frame {i}: {off}");
+        }
+        let wav = mjv.with_extension("wav");
+        let (a, b) = (disc.soundtrack(&wav).unwrap(), export.soundtrack(&wav).unwrap());
+        assert!(a.pcm == b.pcm && (a.rate, a.channels) == (b.rate, b.channels));
     }
 
     #[test]

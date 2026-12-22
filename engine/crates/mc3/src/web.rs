@@ -74,8 +74,23 @@ async fn open(canvas: web_sys::OffscreenCanvas, args: Vec<String>) -> Result<Eng
     let surface = instance.create_surface(wgpu::SurfaceTarget::OffscreenCanvas(canvas))?;
     let (adapter, device, queue) = gpu(&instance, Some(&surface)).await?;
     let mut app = Box::new(start_app(args)?);
-    app.init_surface(None, surface, &adapter, device, queue, size)?;
+    app.init_surface(None, surface, &adapter, device, queue.clone(), size)?;
+    // The browser goes on building the pipelines for some 4 s and shows nothing meanwhile: the first movie, whose clock
+    // starts with the first frame, would lose its beginning.
+    let built = js_sys::Promise::new(&mut |done, _| {
+        queue.on_submitted_work_done(move || {
+            let _ = done.call0(&JsValue::NULL);
+        })
+    });
+    let _ = wasm_bindgen_futures::JsFuture::from(built).await;
     Ok(Engine { app, load_drawn: None })
+}
+
+impl Engine {
+    /// Whether a movie plays or is about to.
+    fn movies(&self) -> bool {
+        self.app.movie.is_some() || !self.app.movie_queue.is_empty()
+    }
 }
 
 #[wasm_bindgen]
@@ -87,12 +102,16 @@ impl Engine {
             return false;
         }
         self.app.draw();
-        self.load_drawn = self.app.loading.as_ref().map(|_| self.load_drawn.unwrap_or_else(Instant::now));
+        self.load_drawn = self.app.loading.as_ref().filter(|_| !self.movies()).map(|_| self.load_drawn.unwrap_or_else(Instant::now));
         true
     }
 
-    /// Whether a load's work is to be done now; `work` does it and holds the worker until it is done.
+    /// Whether a load's work is to be done now; `work` does it and holds the worker until it is done. It would hold a movie
+    /// still, so it comes after them.
     pub fn work_waits(&self) -> bool {
+        if self.movies() {
+            return false;
+        }
         let up = self.app.loading.as_ref().is_none_or(|l| l.quiet) || self.load_drawn.is_some_and(|t| t.elapsed().as_secs_f32() >= LOAD_SHOWN);
         up && mc3_assets::jobs::waiting()
     }

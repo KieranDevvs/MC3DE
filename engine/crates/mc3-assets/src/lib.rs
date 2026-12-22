@@ -21,6 +21,8 @@ pub mod fogpack;
 pub mod flash;
 pub mod fs;
 pub mod jobs;
+pub mod mpeg2;
+pub mod pss;
 pub mod time;
 pub mod glow;
 pub mod gs;

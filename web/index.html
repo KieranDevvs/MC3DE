@@ -28,6 +28,7 @@
   #problem { color: var(--bad); overflow-wrap: anywhere; }
   #game { position: fixed; inset: 0; background: #000; }
   #game canvas { display: block; width: 100%; height: 100%; outline: none; }
+  #game p { position: absolute; inset: 0; margin: auto; height: 1.5em; text-align: center; color: var(--quiet); }
 </style>
 </head>
 <body>
@@ -50,7 +51,7 @@
 
   <section id="ready" hidden>
     <div class="row"><button id="play" class="main">Play</button><button id="other">Choose another image</button><button id="remove">Remove game files</button></div>
-    <p class="quiet">A new city takes some seconds longer to load the first time. Keyboard and gamepads both work; the key bindings are in the game's options. The movies are not in the browser version yet.</p>
+    <p class="quiet">A new city takes some seconds longer to load the first time. Keyboard and gamepads both work; the key bindings are in the game's options.</p>
   </section>
 </main>
 <div id="game" hidden></div>

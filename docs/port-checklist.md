@@ -7782,7 +7782,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       opponents, pause, stats, Tokyo cruise, save kept over a reload, resizing, removing the game files. The desktop
       pictures are unchanged. Found on the way and fixed for the desktop: `setup` left out most of `out/assets` and
       `out/png`, so a new installation had no loading screens, garage screens, occluders or effect textures;
-      `fs_train_alpha` had no value after `discard`, which stopped `--backend dx12`. Remaining: the movies; a gamepad and
+      `fs_train_alpha` had no value after `discard`, which stopped `--backend dx12`. The movies play from the image's
+      `VIDEO/*.PSS` with the engine's own MPEG-2 decoder (movies.md "Playing a PSS as it is"): all 104,936 pictures
+      equal ffmpeg's and all 106 soundtracks the export's; boot movies, a story scene and a captioned tutorial watched
+      in Edge at 180 fps, skipping and the title's replay of the intro too. Remaining: a gamepad and
       the remembered disc image are written but not tried; busy race views fall to about 34 fps)
 
         | | Off (no antialiasing) | DLAA | Quality | Performance | Ultra Performance |

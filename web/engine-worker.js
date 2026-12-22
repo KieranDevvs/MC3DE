@@ -3,7 +3,7 @@
 import init, { inflate, start } from "./engine/mc3.js";
 import { openDisc } from "./disc-tool.js";
 import { Files } from "./files.js";
-import { Assets, Maker, streams } from "./maker.js";
+import { Assets, Maker, movies, streams } from "./maker.js";
 import { openPack } from "./storage.js";
 
 /** The most storage the made files take: some eight cities, or the cars of a long session. */
@@ -94,7 +94,7 @@ onmessage = async ({ data }) => {
     memory = wasm.memory;
     const shared = await openPack("shared");
     const maker = new Maker(disc, shared, await openPack("made", false, CACHE));
-    globalThis.mc3files = new Files([new Assets(disc, shared, inflate), streams(disc, shared), maker, shared], await openPack("user"));
+    globalThis.mc3files = new Files([new Assets(disc, shared, inflate), streams(disc, shared), movies(disc), maker, shared], await openPack("user"));
     engine = await start(data.canvas, data.args);
     for (const e of early) handlers[e.type](e);
     postMessage({ started: true });

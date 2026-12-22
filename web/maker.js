@@ -61,6 +61,12 @@ export function streams(disc, shared) {
   return new Disc(disc.read, lines(shared, "engine/audio/streams.txt").map(([name, offset, size]) => ({ path: `engine/audio/${name}`, offset: start + +offset, size: +size })));
 }
 
+/** The movies as they are on the disc; the engine decodes them (`mc3::movie`). */
+export function movies(disc) {
+  const files = disc.entries.filter((e) => /^VIDEO\/.+\.PSS$/i.test(e.path));
+  return new Disc(disc.read, files.map(({ path, offset, size }) => ({ path: `engine/movies/${path.slice(6).toLowerCase()}`, offset, size })));
+}
+
 /** The files the tool makes (`on-demand.txt`: name, then the command). As a tree it is also where the tool writes. */
 export class Maker extends Tree {
   constructor(disc, shared, cache) {

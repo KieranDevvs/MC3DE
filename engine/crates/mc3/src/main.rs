@@ -21013,10 +21013,10 @@ impl App {
             let Some(g) = &mut self.gfx else { self.movie_queue.push_front(name); return true };
             let movies = self.game.scene_dir.join("movies");
             let city = self.session_city.unwrap_or(self.game.city_id as i32);
-            let tokyo = movie::tokyo_tutorial(&name, city).filter(|n| movie::MovieFile::open(&movie::resolve(n, &movies).0).is_ok());
-            let name = tokyo.unwrap_or(name);
+            let tokyo = movie::tokyo_tutorial(&name, city).and_then(|n| movie::MovieFile::open(&movie::resolve(&n, &movies).0).ok().map(|f| (n, f)));
+            let (name, opened) = tokyo.map_or((name, None), |(n, f)| (n, Some(f)));
             let (mjv, wav) = movie::resolve(&name, &movies);
-            let file = match movie::MovieFile::open(&mjv) {
+            let mut file = match opened.map_or_else(|| movie::MovieFile::open(&mjv), Ok) {
                 Ok(f) => f,
                 Err(e) => {
                     log::warn!("movie {name}: {e:#} (export with `mc3de movies <VIDEO> <data>/movies --engine`)");
@@ -21024,7 +21024,7 @@ impl App {
                 }
             };
             let texture = g.ui.add_dynamic_texture(&g.device, file.width, file.height);
-            let voice = match (&self.sound, mc3_audio::load_wav(&wav)) {
+            let voice = match (&self.sound, file.soundtrack(&wav)) {
                 (Some(s), Ok(snd)) => Some(s.play_movie(&snd)),
                 (_, Err(e)) => {
                     log::warn!("movie {name} soundtrack: {e:#}");
@@ -21709,9 +21709,9 @@ impl App {
     }
 
     /// The last boot movie plays over a load still running (port-only): it cannot be skipped yet, so that it never
-    /// gives way to a wait, and shows the loading symbol.
+    /// gives way to a wait, and shows the loading symbol. In the browser build the load begins after the movies.
     fn intro_waits(&self) -> bool {
-        self.movie_queue.is_empty() && self.loading.as_ref().is_some_and(|l| l.legal && l.loaded.is_none())
+        cfg!(not(target_arch = "wasm32")) && self.movie_queue.is_empty() && self.loading.as_ref().is_some_and(|l| l.legal && l.loaded.is_none())
     }
 
     /// The legal screen is on (after the boot movies or the title's replay of the intro).

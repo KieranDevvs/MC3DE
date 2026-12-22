@@ -78,7 +78,9 @@ async function play() {
   const holder = $("game");
   const canvas = document.createElement("canvas");
   canvas.tabIndex = 0;
-  holder.replaceChildren(canvas);
+  const starting = document.createElement("p");
+  starting.textContent = "Starting the game";
+  holder.replaceChildren(canvas, starting);
   $("start").hidden = true;
   holder.hidden = false;
   const pixels = () => ({ width: Math.max(1, Math.round(canvas.clientWidth * devicePixelRatio)), height: Math.max(1, Math.round(canvas.clientHeight * devicePixelRatio)) });
@@ -169,7 +171,8 @@ async function play() {
     $("play").focus();
   };
   worker.onmessage = ({ data }) => {
-    if (data.motors) motors(data.motors);
+    if (data.started) starting.remove();
+    else if (data.motors) motors(data.motors);
     else if (data.failed) end(`The game stopped: ${data.failed}`);
     else if (data.ended) end();
   };

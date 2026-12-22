@@ -30,6 +30,23 @@ For the engine, `--engine` also turns each video into `.mjv` (our format, `Imagi
 baseline JPEG (ffmpeg's MPEG-2 decode, `-q:v 2`). The `.m2v` is then deleted. The engine (`mc3::movie`) plays
 `<data>/movies/<name>.mjv` with `<name>.wav`, shown 4:3 on black at the stream's frame rate.
 
+### Playing a PSS as it is (PC-09, PC-only)
+
+Where the engine finds no `.mjv` it plays a `.pss` beside it, without ffmpeg: the browser build has the disc's `VIDEO/`
+there. `mc3_assets::pss` takes the stream apart as above and `mc3_assets::mpeg2` decodes the video, as far as ISO/IEC
+13818-2 is used on the disc. A count over all 106 files (6,294 I, 29,041 P and 69,601 B pictures):
+
+- frame pictures only, none progressive, both frame and field prediction and DCT; no field pictures, dual-prime or
+  concealment vectors, and no repeated fields;
+- `q_scale_type`, `intra_vlc_format` and `alternate_scan` always 1; DC precision 9 or 10 bits; the default matrices;
+- a sequence header with every I picture, most groups open.
+
+The transform is ffmpeg's `simple` one in the same fixed point, so the results can be compared exactly: all 104,936
+pictures are byte for byte ffmpeg's (`-idct simple`, YUV), and all 106 soundtracks those of `mc3de movies`. The colours
+are converted as the IPU does for the stills below, each chroma sample over its 2 x 2 pixels. That the player's libmpeg
+converts with the IPU the same way is inferred, not traced; the `.mjv` path smooths the chroma instead. A picture takes
+0.4 ms on the desktop.
+
 ## Movie subtitles (traced 2026-12-14, K-03)
 
 L-03 regression coverage checks the first active cue of Story/Sgameint with subtitles enabled and

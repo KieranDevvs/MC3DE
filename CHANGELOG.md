@@ -7,7 +7,7 @@ it. A release needs its section here. Progress is tracked item by item in `docs/
 ## [Unreleased]
 
 - The game also runs in a web page, as another way in beside the Windows app: choose your own disc image and it plays from
-  it (`python tools/release_web.py`). The movies are not in the browser version yet.
+  it (`python tools/release_web.py`). The movies play from the disc image too, without ffmpeg.
 - `mc3de setup` now exports everything the engine reads. Loading screens, garage screens, shader templates, animations,
   cutscenes, occluders and effect textures were missing from a new installation. Run setup again to add them.
 - `--backend dx12` no longer stops at the start.
