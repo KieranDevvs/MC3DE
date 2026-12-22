@@ -433,27 +433,27 @@ address,status,purpose,where
 001D6348,replaced,zero-initialise effect list or object,Rust constructors
 001D63C8,replaced,free effect or renderer objects at unload,Rust drop
 001D6458,replaced,static initialiser of file globals,C++ start-up; Rust statics
-001D6478,gap,Car headlight cone: renderer callback and object construction,GU-193
+001D6478,ported,Car headlight cone: renderer callback and object construction,headlight.rs (glow.md Headlight cone)
 001D64A0,unused,construct or load police helicopter searchlight cone tune,"only 3fe8c0 (helicopter); numHelicopters is 0 in shipped races, race.md"
 001D6590,unused,construct or load police helicopter searchlight cone tune,"only 3fe8c0 (helicopter); numHelicopters is 0 in shipped races, race.md"
 001D6600,replaced,Registers mcSpotlight tune fields,tune registration; only the missing cone reads them
-001D6810,gap,Car headlight cone: renderer callback and object construction,GU-193
-001D6928,gap,"Car headlight cone: set-up, queue, layered draw, composite",GU-193
+001D6810,ported,Car headlight cone: renderer callback and object construction,headlight.rs (glow.md Headlight cone)
+001D6928,ported,"Car headlight cone: set-up, queue, layered draw, composite",headlight.rs (glow.md Headlight cone)
 001D6E70,replaced,free headlight volume render targets,wgpu resources dropped by Rust; effect itself is GU-193
 001D7058,replaced,destructor,Rust drop
-001D7088,gap,build full-screen strip packet compositing headlight volume,GU-193
-001D7298,gap,"Car headlight cone: set-up, queue, layered draw, composite",GU-193
+001D7088,ported,build full-screen strip packet compositing headlight volume,headlight.rs (glow.md Headlight cone)
+001D7298,ported,"Car headlight cone: set-up, queue, layered draw, composite",headlight_cone.rs (glow.md Headlight cone)
 001D72C0,helper,Accessor,its callers
-001D72D0,gap,find which headlight cone faces look away from camera,GU-193
+001D72D0,unused,find which headlight cone faces look away from camera,only on the path with object +0x08 clear; the shipped object takes the counting path
 001D7688,unused,"No call, pointer or table reaches it",
-001D7690,gap,"Car headlight cone: set-up, queue, layered draw, composite",GU-193
-001D7888,gap,"Car headlight cone: set-up, queue, layered draw, composite",GU-193
-001D7A40,gap,set accumulation target and blend for headlight volume,GU-193
-001D7B60,gap,set custom blend equation for headlight volume composite,GU-193
-001D7BA0,gap,"Car headlight cone: set-up, queue, layered draw, composite",GU-193
-001D85F8,gap,test whether camera sits inside a headlight cone layer,GU-193
+001D7690,ported,"Car headlight cone: set-up, queue, layered draw, composite",headlight.rs (glow.md Headlight cone)
+001D7888,ported,"Car headlight cone: set-up, queue, layered draw, composite",headlight_cone.rs (glow.md Headlight cone)
+001D7A40,ported,set accumulation target and blend for headlight volume,headlight.rs (glow.md Headlight cone)
+001D7B60,ported,set custom blend equation for headlight volume composite,headlight.rs (glow.md Headlight cone)
+001D7BA0,ported,"Car headlight cone: set-up, queue, layered draw, composite",headlight.rs (glow.md Headlight cone)
+001D85F8,unused,test whether camera sits inside a headlight cone layer,only on the path with object +0x08 clear; the shipped object takes the counting path
 001D8690,unused,"No call, pointer or table reaches it",
-001D8698,gap,"Car headlight cone: set-up, queue, layered draw, composite",GU-193
+001D8698,ported,"Car headlight cone: set-up, queue, layered draw, composite",headlight_cone.rs (glow.md Headlight cone)
 001D9360,replaced,static initialiser of file globals,C++ start-up; Rust statics
 001D9420,replaced,static initialiser of file globals,C++ start-up; Rust statics
 001D9440,replaced,zero-initialise effect list or object,Rust constructors

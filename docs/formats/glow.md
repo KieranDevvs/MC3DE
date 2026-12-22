@@ -478,13 +478,48 @@ Port: `Game::sync` builds the list in that order (the sun, `PropGlows::reflectio
 the traffic, then the local players from the last, the player car with its neon, the AI racers from the last) and
 draws it on `reflection_layer`. Interims: GU-128.
 
+## Headlight cone (FUN_001D7888, FUN_001D7690; traced and ported 2026-12-22, `mc3::headlight_cone`, `mc3_render::headlight`, GU-193)
+
+The player's car lights the road ahead. PCSX2 (San Diego race at midnight, 2026-12-22) shows it: with the renderer's flag
+DAT_0070E600 cleared the road in front of the car goes dark, and nothing else changes.
+
+- **Hand-over** (FUN_002FD818, pass 0x80, the player's own car only): lights on (car +0x1C0: everywhere but the garage),
+  car +0x308 built (FUN_001D6810), and the look-back camera (player +0x38) neither the view nor an end of a running
+  transition (FUN_0031F308). The matrix is the bone at vehicle model +0x2AF8 (`headlight_cone`, on some packs `hl_cone`;
+  all 94 have one), −1 the car itself. With car +0x13C = 0 (POV) it starts 1.5 further along −z. FUN_001D7888 adds the
+  record's offset. The priority is 1 when +0x13C = 1 and the speed is above car +0x298 (60 mph, read live), else 0. The
+  draw FUN_001D7690 drops the list with more than one local player.
+- **Record** (vehicle model +0x3864, registered by FUN_001D6600; the same in all 94 packs, test
+  `Every_car_has_the_same_headlight_cone`): offset (0, 0.15, 1.26), `sharpness` +0x40 0.91, `falloff` +0x44 1.05,
+  `m_aimTweak` +0x48 −0.24, `m_hiBeamTweak` +0x54 0.2, `m_hiBeamYScale` +0x38 1.008, +0x60 = 11. Its colour is not used
+  on this path.
+- **Model** `fx/fx_headlight_cone_car`: two elliptical cones along −z, about 32 long. Nothing names
+  `fx_headlight_cone_bike`; bikes use the car's.
+- **Layers** (FUN_001D8698): DAT_006146F4 (8) at priority 0, half at 1 (a quarter at 2, which is never passed). Row
+  vectors: a turn about x by the aim, a scale of (1, `yscale` 1, 1), then per layer once more (sharpness, sharpness,
+  1 + (falloff − 1) · 1, 2 or 4 by priority), then the bone. HEADLIGHTS held (+0x148, FUN_002F7608) adds the high-beam
+  tweak to the aim and makes the scale (2, 1 + 1.008, 2).
+- **Count.** Into a cleared 512 × 448 target with the scene's depth tested and not written: a layer's front faces add
+  green 8, its back faces then take 9 off and scale by 127 / 128. A pixel keeps 8 per cone that contains its surface, at
+  most 128. The base green is 11 (· 1.7 at priority 1, · 3.2 at 2), so the halved layers add 16 each.
+- **Mask and frame** (FUN_001D7BA0): the count at the nearest texel in 256 × 256, · 127 >> 7, becomes the alpha of a white
+  texture. Two sprites over (0, 0)..(512, 446), bilinear, colour only: frame += frame · A >> 7, then frame += tint ·
+  (A · 9 >> 7) >> 7 with the tint (1, 0.9, 0.6), or (0.8, 0.8, 1) for `m_hasXenonHeadlights` (DAT_00614700).
+- **Place**: slot 13, after the colour filter (12), before the sense of speed (14) and the cars of pass 0x100, so it falls
+  on the road, the city and the traffic but not on the racers' bodies.
+
+Checked against PCSX2's software renderer: the mask read from GS memory has our cone's shape and steps; the frame with the
+cone predicted from the one without it is 60 / 54 / 54 against 61 / 55 / 55 beside the car. The port keeps the count at the
+window's size with its samples. The cone needs the bone and the model from a new export (`mc3de setup`); older ones draw
+none.
+
 ## Sense of speed (FUN_001DC108 → FUN_001CA438; traced and ported 2026-12-13, `mc3::senseofspeed`, `mc3_render::sos`)
 
 FUN_001DD580 is not a blur but the per-view present copy ("Display output"). The live effect is the `mcSenseOfSpeed` object (DAT_00614714,
 0x90 bytes, constructor FUN_001DBEC0 from FUN_001DC030, tune `tune/vehicle/default.mcsenseofspeed`, small-tunes.md;
 registered by FUN_0024A770 with +0x20 = 0xE; its draw method at 0x5B97D8 calls FUN_001DC108). **Frame order:** the
 constructor sets the renderer mask +0 = 0x80 and slot 14; the colour filter (FUN_001DD868) is mask 0x80, slot 12.
-So both draw in FUN_0024A810's pass 0x80 (slot 10 the car renderer's +0x308 list, 12 the colour filter, 14 the
+So both draw in FUN_0024A810's pass 0x80 (12 the colour filter, 13 the headlight cone, 14 the
 sense of speed), after the traffic (pass 0x20) and the city, and before pass 0x100 (car bodies and wheels), 0x200
 (prop light glows) and 0x400 (glass, drop shadows, neon): the player's and the opponents' cars are not blurred. Its state lives in the glow object DAT_0061462C: +0xD4 path flag, +0x320 / +0x32C two
 RGB colours, +0x338 / +0x33C the blur centre (screen −1..1), +0x340 layer count, +0x344 layer step, +0x348 alpha.

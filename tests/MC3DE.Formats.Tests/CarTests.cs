@@ -794,6 +794,34 @@ public class CarTests(ITestOutputHelper output)
         Assert.Equal((94, 42), (cars, named));
     }
 
+    /// <summary>GU-193: every pack has the same headlight cone record; the bone it hangs on.</summary>
+    [GameFact]
+    public void Every_car_has_the_same_headlight_cone()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        var loader = new ModelLoader(assets);
+        var records = new HashSet<CarDefinition.HeadlightCone>();
+        int cars = 0;
+        foreach (var e in assets.Entries.Where(e => Path.GetFileName(e.Name).StartsWith("vp_") && e.Name.EndsWith(".dat")).DistinctBy(e => e.Name))
+        {
+            var pack = loader.Package(e.Name);
+            string name = Path.GetFileNameWithoutExtension(e.Name) + ".pck";
+            if (pack.Entries.FirstOrDefault(p => Path.GetFileName(p.Name).Equals(name, StringComparison.OrdinalIgnoreCase)) is not { } main) continue;
+            var data = pack.Read(main);
+            var (bone, r) = CarDefinition.ReadHeadlightCone(data)!.Value;
+            var bones = CarDefinition.ReadSkeleton(data)!;
+            Assert.Contains(bones[bone].Name.ToLowerInvariant(), new[] { "headlight_cone", "hl_cone", "hlight_cone" });
+            records.Add(r);
+            cars++;
+        }
+        Assert.Equal(94, cars);
+        // The engine's constants (`mc3::headlight_cone`).
+        var one = Assert.Single(records);
+        Assert.Equal(((1f, 1f, 1f), 11), (one.Scale, one.Intensity));
+        foreach (var (want, got) in new[] { (0f, one.Offset.X), (0.15f, one.Offset.Y), (1.26f, one.Offset.Z), (1.008f, one.HiBeamYScale), (0.91f, one.Sharpness), (1.05f, one.Falloff), (-0.24f, one.AimTweak), (0.2f, one.HiBeamTweak) })
+            Assert.Equal(want, got, 0.0001f);
+    }
+
     /// <summary>
     /// GU-112: every rim has a level-1 mesh, and each of its spin-blur materials names the `_m`, `_b1` and `_b2`
     /// textures of one base (FUN_003BD390), all in its own slot.

@@ -350,8 +350,7 @@ Where the non-city models draw:
 - **Car +0x308** (FUN_001D6810, 0x150 bytes, built at 0x2F6DEC): the car's pass 0x80 queues it with FUN_001D7888,
   a list sorted by its priority argument. Slot 13's draw FUN_001D6478 → FUN_001D7690 (one local player only) then
   draws the list through FUN_001D8698. That is after the colour filter (12) and before the sense of speed (14).
-  Priority 0 / 1 / 2 scale its layer count DAT_006146F4 by 1 / 0.5 / 0.25, and 3 skips it. What it draws is not
-  traced (shadows.md), and the port does not draw it.
+  It is the player's headlight cone (glow.md "Headlight cone"), ported in that place.
 - **Car pass 4**: FUN_00310BE8 and the neon's mode 4 only queue reflection sprites into the target's list (glow.md
   "Cars"). The port builds that list in the game's order, so no mesh draw of the cars needs placing in pass 4.
 

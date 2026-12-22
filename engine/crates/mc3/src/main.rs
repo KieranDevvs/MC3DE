@@ -87,6 +87,7 @@ mod cruise;
 mod ctf;
 mod flag_ai;
 mod paint;
+mod headlight_cone;
 mod hookman;
 mod console;
 mod carsim;
@@ -2532,6 +2533,10 @@ struct Game {
     /// `fx/powerup_shield` (DAT_00622FDC), one renderer model per racer car.
     shield: powerups::ShieldFx,
     shield_models: Option<(Scene, Vec<ModelId>)>,
+    /// The player's headlight cone (GU-193): `fx/fx_headlight_cone_car` and the car's `headlight_cone` bone, with its
+    /// rest frame.
+    head_cone: Option<headlight_cone::Cone>,
+    head_cone_bone: Option<(usize, glam::Mat4)>,
     /// Ice's cube `fx/powerup_icecube` (DAT_00622FD8), one renderer model per racer car.
     ice_models: Option<(Scene, Vec<ModelId>)>,
     /// The lightning bolts' texture `fx_lightning` (FUN_001D2538) and their additive layer (the Shield's rings).
@@ -3547,6 +3552,8 @@ impl Game {
             shockwave_ring: None,
             shield: powerups::ShieldFx::default(),
             shield_models: None,
+            head_cone: None,
+            head_cone_bone: None,
             ice_models: None,
             lightning_texture: None,
             lightning_layers: Vec::new(),
@@ -4325,6 +4332,11 @@ impl Game {
             Ok(scene) => game.shield_models = Some((scene, Vec::new())),
             Err(e) => log::warn!("powerup_shield: {e:#}"),
         }
+        // The headlight cone (FUN_001D6928: `fx/fx_headlight_cone_car`).
+        match Scene::load(game.scene_dir.join("fx_headlight_cone_car.glb")) {
+            Ok(scene) => game.head_cone = Some(headlight_cone::Cone::new(&scene)),
+            Err(e) => log::warn!("fx_headlight_cone_car: {e:#}"),
+        }
         // Ice's cube (FUN_002F2E80): `fx/powerup_icecube` through `distort.shadert`.
         match Scene::load(game.scene_dir.join("powerup_icecube.glb")) {
             Ok(scene) => game.ice_models = Some((scene, Vec::new())),
@@ -4901,6 +4913,7 @@ impl Game {
             if let Some(b) = &car.bones {
                 lights.bind_bones(&car_scene.exhaust, &car_scene.exhaust_bones, |k| b.moves(k));
             }
+            game.head_cone_bone = car_scene.exhaust.iter().find(|(n, _)| n == "headlight_cone").and_then(|(n, m)| Some((*car_scene.exhaust_bones.get(n)?, car_bones::mat(m))));
             let custom = Tune::load(tune_dir.join("vehicle").join("customdata").join(sound::vp_name(car_path)).join("default.mccarcustom")).ok();
             game.head_color = glow::headlight_color(custom.is_some_and(|c| c.f32("m_hasXenonHeadlights", 0.0) != 0.0));
             log::info!("car lights: {} fog, {} brake, {} side (kits {kits:?})", lights.fog.len(), lights.brake.len(), lights.side.len());
@@ -12788,6 +12801,7 @@ impl Game {
             }
         }
         renderer.set_sos_movers(device, &self.sos_lists.all());
+        renderer.set_headlight_cone(device, self.headlight_cone().as_ref());
         // The traffic's loose parts (FUN_0022AEC8 after each car's body, 0x22C4B0..): an attached part with its car's
         // gate, a thrown one by its own sphere (radius 2) against the car's draw distance; each at the draw's GS base
         // colour.
@@ -13376,6 +13390,25 @@ impl Game {
             self.sos_drawn.set(true);
         }
         Some(draw)
+    }
+
+    /// The headlight cone's hand-over in the car's pass 0x80 (FUN_002FD818): the player's own car with its lights on
+    /// (car +0x1C0: everywhere but the garage), one local player, and the look-back camera neither the view nor part of
+    /// a transition (FUN_0031F308).
+    fn headlight_cone(&self) -> Option<mc3_render::headlight::HeadlightCone> {
+        let (Some(cone), Some((bone, rest)), Some(world), Some(car)) = (&self.head_cone, self.head_cone_bone, &self.world, &self.car) else { return None };
+        let looking_back = |c: &ChaseCamera| c.slot == Some(camera::SLOT_REVERSE);
+        if self.garage || self.fe_view.is_some() || !self.local_controls.is_empty() || self.chase.as_ref().is_some_and(looking_back) || self.cam_blend.as_ref().is_some_and(|(from, _, _)| looking_back(from)) {
+            return None;
+        }
+        let local = car.bones.as_ref().and_then(|b| b.worlds.get(bone).copied()).unwrap_or(rest);
+        Some(cone.draw(&headlight_cone::Inputs {
+            bone: car.bone_pose(world) * local,
+            inside: self.car_body_hidden(),
+            speed: world.physics.bodies[car.chassis].linvel().length(),
+            high_beam: self.headlights_held,
+            xenon: self.head_color == glow::headlight_color(true),
+        }))
     }
 
     fn frame(&self, aspect: f32) -> mc3_render::Frame {

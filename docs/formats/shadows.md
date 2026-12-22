@@ -43,14 +43,8 @@ shadow is most likely a shadow volume of this hull, not a projected quad; `shade
 direction, the extrusion length, how the hull is scaled to each car (both hulls are generic), and the stencil / GS
 state of the passes.
 
-Lead: the car draw FUN_002FD818 ends (0x2FF3AC / 0x2FF430, also in POV where the model passes are skipped) with
-FUN_001D7888(car +0x308, matrix, priority), which inserts the object into a list sorted by priority at
-DAT_006146BC. The object is FUN_001D6810's (0x150 bytes, built at 0x2F6DEC and set up by FUN_001D7298). The car's
-pass 0x80 queues it when car +0x1C0 is set and the game is not in the garage. Renderer slot 13 (mask 0x80, built
-by FUN_001C7CE8) draws the list in the same pass through FUN_001D6478 → FUN_001D7690 → FUN_001D8698, one local
-player only (traced 2026-12-21, models.md "Frame draw sites"). FUN_001D8698 draws several layers scaled per layer
-(the count DAT_006146F4 × 1 / 0.5 / 0.25 by priority 0 / 1 / 2; 3 skips) with z write off and blend preset 7
-(FUN_0052ECB8(7, 0x80)). What it looks like is not traced, and the port does not draw it.
+Not a shadow: the object at car +0x308, queued at the end of the car draw FUN_002FD818, is the player's headlight cone
+(glow.md "Headlight cone").
 
 ## Car drop shadow (traced 2026-12-02)
 

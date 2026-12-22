@@ -21,6 +21,7 @@ pub mod fbglow;
 pub mod lighting;
 pub mod panel;
 pub mod rider;
+pub mod headlight;
 pub mod sos;
 pub mod sun;
 pub mod trails;
@@ -1673,6 +1674,9 @@ pub struct Renderer {
     glow: GlowPipelines,
     sun: SunPipelines,
     sos: sos::SosPipelines,
+    cone: headlight::ConePipelines,
+    /// The player's headlight cone (`set_headlight_cone`).
+    cone_draw: Option<headlight::ConeDraw>,
     /// `fx_hlight_glow` as the sun's group 1 (`set_sun_texture`).
     sun_glow: Option<wgpu::BindGroup>,
     /// The light trails' pipelines and `led` target, and this frame's draw (`set_trails`).
@@ -2115,6 +2119,7 @@ pub struct Targets {
     glow: GlowTargets,
     sun: SunTargets,
     sos: sos::SosTargets,
+    cone: headlight::ConeTargets,
     trails: trails::TrailTargets,
 }
 
@@ -2818,6 +2823,7 @@ impl Renderer {
         let glow = GlowPipelines::new(device, color_format, samples);
         let sun = SunPipelines::new(device, color_format, samples);
         let sos = sos::SosPipelines::new(device, color_format, samples);
+        let cone = headlight::ConePipelines::new(device, color_format, samples);
         let trails = trails::TrailPipelines::new(device, color_format, samples);
         Self {
             glow,
@@ -2827,6 +2833,8 @@ impl Renderer {
             trails,
             trail_draw: None,
             sos_movers: None,
+            cone,
+            cone_draw: None,
             pipelines, camera_buffer, camera_group, overlay_buffer, overlay_group, clear_buffer, clear_group, stealth_group, material_layout, sampler, ps2_mips: false, object_rigs: [[[0.0; 4]; 8]; OBJECT_RIGS], white, models: Vec::new(), color_format, samples,
             render_scale: 1.0, fixed_size: None, gpu_timer: None, drawn: std::cell::Cell::new(0), fxaa: false, post_pipeline, level_pipeline, display_level: display_level(None), paint: Vec::new(), paint_pipeline, paint_layout, post_layout, post_sampler, clamp_sampler: env_sampler, grab_pipeline, grab_layout, frame_copy_pipeline, frame_copy_layout, dynamic: Vec::new(), effects: Vec::new(), bolt_state: BoltState::default(), traffic: Vec::new(), debris: None, env,
             reflect,
@@ -3013,6 +3021,11 @@ impl Renderer {
         if let Some(l) = self.dynamic.get_mut(layer.0) {
             l.reflection = on;
         }
+    }
+
+    /// The player's headlight cone for the next frames (`headlight`), drawn only with one view covering the frame.
+    pub fn set_headlight_cone(&mut self, device: &wgpu::Device, cone: Option<&headlight::HeadlightCone>) {
+        self.cone_draw = cone.and_then(|c| headlight::ConeDraw::new(device, c));
     }
 
     /// The traffic cars and trains FUN_001C9C78 draws into the sense of speed's source (`sos::Mover`), in order.
@@ -3485,7 +3498,8 @@ impl Renderer {
         let frames: Vec<&wgpu::TextureView> = std::iter::once(scene_view).chain(cloak.resolve.as_ref()).collect();
         let sos = self.sos.targets(device, &frames, &depth, (width, height));
         let trails = self.trails.targets(device, &depth, (width, height));
-        Targets { depth, msaa, scene, post_uniform, size: (width, height), cloak, glow, sun, sos, trails }
+        let cone = self.cone.targets(device, (width, height));
+        Targets { depth, msaa, scene, post_uniform, size: (width, height), cloak, glow, sun, sos, cone, trails }
     }
 
     /// The present's modulate over the finished picture, the interface included ([`display_level`]).
@@ -3607,6 +3621,8 @@ impl Renderer {
         let trail = self.trail_draw.as_ref().filter(|_| single && viewport.is_none());
         // The sense of speed: one view covering the frame (FUN_001DC108 returns with more than one local player).
         let sos_draw = frame.sense_of_speed.filter(|s| single && viewport.is_none() && s.draws());
+        // The headlight cone (FUN_001D7690 drops its list with more than one local player).
+        let cone_draw = self.cone_draw.as_ref().filter(|_| single && viewport.is_none());
         // Phase 4 (FUN_0024A810, bit 4) runs only with a network session or one local player, its renderers included
         // (the test at its top skips the whole phase); with the city manager's +0x1D0 (the car environment map's
         // manager, `env_map`) its draws go into the manager's 256 × 256 target and reach the frame through
@@ -4182,7 +4198,7 @@ impl Renderer {
                     load: if first { wgpu::LoadOp::Clear(wgpu::Color { r: cr as f64, g: cg as f64, b: cb as f64, a: 0.0 }) } else { wgpu::LoadOp::Load },
                     // The multisampled buffer is only needed until it is resolved (or the overlay pass or the
                     // next view loads it).
-                    store: if cloaked || phase4 || glow.is_some() || sos_draw.is_some() { wgpu::StoreOp::Store } else { scene_store },
+                    store: if cloaked || phase4 || glow.is_some() || sos_draw.is_some() || cone_draw.is_some() { wgpu::StoreOp::Store } else { scene_store },
                 },
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
@@ -4214,6 +4230,30 @@ impl Renderer {
                         if frame.color_filter[3] > 0.0 {
                             pass.set_pipeline(&p.color_filter);
                             pass.draw(0..3, 0..1);
+                        }
+                        // The headlight cone (slot 13): its count reads the depth, then its two sprites draw.
+                        if let Some(c) = cone_draw {
+                            drop(pass);
+                            self.cone.run(queue, &mut encoder, &targets.cone, c, depth, &zbuf::frame_depth(frame.view_proj));
+                            pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                                label: Some("scene (after the headlight cone's count)"),
+                                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                                    view: color,
+                                    depth_slice: None,
+                                    resolve_target: $resolve,
+                                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: if sos_draw.is_some() { wgpu::StoreOp::Store } else { $store } },
+                                })],
+                                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                                    view: depth,
+                                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }),
+                                    stencil_ops: None,
+                                }),
+                                timestamp_writes: None,
+                                occlusion_query_set: None,
+                                multiview_mask: None,
+                            });
+                            self.cone.composite(&mut pass, &targets.cone);
+                            pass.set_bind_group(0, &self.camera_group, &[]);
                         }
                         if let Some(s) = &sos_draw {
                             drop(pass);

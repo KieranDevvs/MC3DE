@@ -1149,7 +1149,8 @@ setup.SetAction(r =>
     rc |= Gltf("model/hud_powerup.mod", Path.Combine(outDir.FullName, "hud_powerup.glb"));
     // The Shield's bubble and Ice's cube (abilities.md "Shield's draw", set up at 0x553738: DAT_00622FDC
     // `fx/powerup_shield`, DAT_00622FD8 `fx/powerup_icecube`).
-    foreach (var m in new[] { "powerup_shield", "powerup_icecube" })
+    // The player's headlight cone (glow.md "Headlight cone", FUN_001D6928).
+    foreach (var m in new[] { "powerup_shield", "powerup_icecube", "fx_headlight_cone_car" })
         rc |= Gltf($"fx/{m}/{m}.type", Path.Combine(outDir.FullName, m + ".glb"));
     List<string> trainTypes;
     using (var assets = GameArchive.Open(assetsDat))

@@ -1699,6 +1699,7 @@ public sealed class ModelLoader
             list.AddRange(tagList.Where(t => t.Key.StartsWith("glow_") && t.Value >= 0 && t.Value < bones!.Count && bones[t.Value].Name != t.Key && bones[t.Value].Name.StartsWith(t.Key + "_"))
                 .Select(t => (bones![t.Value].Name, t.Value)));
             list.AddRange(CarDefinition.ReadEngineSmokeBones(data).Select((bone, k) => ($"engine_smk_{k}", bone)));
+            if (CarDefinition.ReadHeadlightCone(data) is { } cone) list.Add(("headlight_cone", cone.Bone));
             if (exhaustTables is { } et)
                 list.AddRange(et.Sides.SelectMany((l, side) => l.Take(Math.Clamp(et.SideCounts[side], 0, 4)).Select((bone, k) => ($"side{side}_exhaust{k}", bone))));
             exhaustLocators = list.Where(b => b.Bone >= 0 && b.Bone < pose.Length).GroupBy(b => b.Key).ToDictionary(g => g.Key, g => pose[g.First().Bone]);

@@ -573,7 +573,7 @@ drift/Spin180/burnout yaw; +0x74 == 0 for brake-drift) fits a handbrake at +0x78
 8. The meaning of car+0x7C on the car side (written from STEER_AXIS_UP_DN).
 9. The NITRO consumers: car+0x184 (FUN_002E14D0/FUN_002E1560) and car+0x180 (FUN_002DA558/FUN_002DABC0). Which is
    nitrous? Also why are bits 0x4/0x8 left stale when neither condition holds?
-10. The consumers of HEADLIGHTS (FUN_002F7608 on veh+8) and HORN (FUN_002D1A78 on veh+0xC) were not verified
+10. The consumers of HEADLIGHTS (FUN_002F7608 on veh+8: glow.md, the high beams and the cop lights) and HORN (FUN_002D1A78 on veh+0xC) were not verified
     beyond the call. The controller vtable +0x28 call is unidentified.
 11. Game mode `*(DAT_00619B10+0x18) == 0x12` (no negative pedal) and the guards `*(DAT_00619DB8+4) < 6` and
     `DAT_00619958 +8/+9` are not identified.

@@ -459,6 +459,27 @@ public static class CarDefinition
     }
 
     /// <summary>
+    /// The player's headlight cone (glow.md "Headlight cone"): the bone it hangs on (model object +0x2AF8, −1: the car
+    /// itself; FUN_002FD818 at pass 0x80) and its record (+0x3864, fields registered by FUN_001D6600). Null without them.
+    /// </summary>
+    public static (int Bone, HeadlightCone Record)? ReadHeadlightCone(byte[] data)
+    {
+        if (data.Length < 0x90) return null;
+        long b = U32(data, 0);
+        long m = U32(data, 0x88) - b + 0x80;
+        if (U32(data, 0x88) == 0 || m < 0x80 || m + 0x3868 > data.Length) return null;
+        long r = U32(data, (int)m + 0x3864) - b + 0x80;
+        if (r < 0x80 || r + 0x64 > data.Length) return null;
+        float F(int o) => BitConverter.ToSingle(data, (int)r + o);
+        return (BitConverter.ToInt32(data, (int)m + 0x2AF8), new HeadlightCone(
+            (F(0x20), F(0x24), F(0x28)), (F(0x2C), F(0x30), F(0x34)), F(0x38), F(0x40), F(0x44), F(0x48), F(0x54), BitConverter.ToInt32(data, (int)r + 0x60)));
+    }
+
+    /// <summary>The cone's record: `xscale`.., `xOffset`.., `m_hiBeamYScale`, `sharpness`, `falloff`, `m_aimTweak`,
+    /// `m_hiBeamTweak` and the count a layer adds (+0x60, not a registered field).</summary>
+    public sealed record HeadlightCone((float X, float Y, float Z) Scale, (float X, float Y, float Z) Offset, float HiBeamYScale, float Sharpness, float Falloff, float AimTweak, float HiBeamTweak, int Intensity);
+
+    /// <summary>
     /// A two-wheeler's per-wheel width value v (front, rear) the parts draw FUN_00304278 multiplies into the tyre and rim
     /// width (x row × 0.89 × 4v): the vehicle model object (pack root +0x08) → wheel bone record (+0x3824 / +0x3828, bone
     /// index +8) → model +0xDC → +8 (0x44-byte records by bone index) → record +0x40 → +0x24. Null when any link is

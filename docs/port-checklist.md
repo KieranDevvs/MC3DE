@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 442 / 453 items checked (98%)**
+**Progress: 443 / 453 items checked (98%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -3148,8 +3148,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       blended in before the trim (FUN_00303880, `paint.wgsl`) and the key light's spot (FUN_002CD848, `direction_spot`), for
       every car. Checked by reading the code against both functions; that commit compared the garage view with the PS2's
       software frame.
-- [ ] GU-193 The player's headlight cone volume (FUN_001D6928, FUN_001D7690, FUN_001D8698; R-12). How visible it is in the
-      shipped game is not established.
+- [x] GU-193 The player's headlight cone (opened and closed 2026-12-22; FUN_001D7888, FUN_001D7690, FUN_001D8698; R-12): it
+      lights the road ahead, as PCSX2 shows with its flag on and off. Glow.md "Headlight cone". Tests in `headlight_cone.rs`,
+      `headlight.rs` and `Every_car_has_the_same_headlight_cone`; the mask's shape, steps and strength compared with the
+      PS2's GS memory. The cars must be exported again (`mc3de setup`); older exports draw no cone.
 - [ ] GU-194 Texture detail bias (FUN_002B64D0): -3.5 with one player, +0.5 in split screen. The port has none; whether to
       reproduce a PS2 sampling choice is undecided.
 - [x] GU-195 Break parts and props (opened and closed 2026-12-22): impact and bounce sounds (FUN_0038B2E0, FUN_0038B510), a
