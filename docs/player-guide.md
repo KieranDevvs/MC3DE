@@ -124,6 +124,7 @@ reset. Command-line options override it.
 | `sharpening` | 0.0 | Sharpening, 0 – 1 |
 | `render_scale` | 1.0 | Scene resolution, 0.25 – 2 |
 | `fxaa` | false | FXAA post filter |
+| `dlss` | `off` | NVIDIA RTX cards on Vulkan, in builds made with DLSS: `dlaa` (full resolution, the best picture), `quality`, `balanced`, `performance` or `ultra-performance`. Takes the place of MSAA, FXAA and the render scale. There is no frame generation |
 | `backend` | `auto` | `vulkan`, `dx12`, `metal` or `gl` |
 | `volume_master`, `volume_music`, `volume_effects` | 1.0 | Volume sliders on top of the game's own mix |
 | `mute` | false | No audio |

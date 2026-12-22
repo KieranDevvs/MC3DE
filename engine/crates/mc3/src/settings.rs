@@ -6,6 +6,19 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
+/// NVIDIA DLSS (PC-only, PC-08; `dlss`): off, antialiasing at the full size, or how small the scene is drawn before it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DlssMode {
+    #[default]
+    Off,
+    Dlaa,
+    Quality,
+    Balanced,
+    Performance,
+    UltraPerformance,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum WindowMode {
@@ -36,6 +49,8 @@ pub struct Settings {
     pub bloom: u8,
     /// Sharpening, 0 (off)..1.
     pub sharpening: f32,
+    /// DLSS or DLAA, where the GPU has it; it takes the place of MSAA, FXAA and the render scale. Off by default.
+    pub dlss: DlssMode,
     /// Scene resolution relative to the window, 0.25..2 (1 = native).
     pub render_scale: f32,
     /// FXAA post filter.
@@ -163,6 +178,17 @@ pub fn set_msaa_counts(counts: u32) {
     MSAA_COUNTS.store(counts | 1 | 4, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// Whether the session's GPU runs DLSS (`dlss::device`).
+static DLSS_AVAILABLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_dlss_available(yes: bool) {
+    DLSS_AVAILABLE.store(yes, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn dlss_available() -> bool {
+    DLSS_AVAILABLE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// The largest count the GPU has up to `wanted`.
 pub fn supported_samples(wanted: u32) -> u32 {
     let has = MSAA_COUNTS.load(std::sync::atomic::Ordering::Relaxed);
@@ -252,6 +278,7 @@ impl Default for Settings {
             road_reflections: 0,
             bloom: 0,
             sharpening: 0.0,
+            dlss: DlssMode::Off,
             render_scale: 1.0,
             fxaa: false,
             ps2_look: false,
@@ -416,7 +443,12 @@ impl Settings {
 
     /// The MSAA sample count to use: 4 for any value above 1, else 1.
     pub fn msaa_samples(&self) -> u32 {
-        if self.ps2_look { 1 } else { supported_samples(self.msaa) }
+        if self.ps2_look || self.dlss_mode().is_some() { 1 } else { supported_samples(self.msaa) }
+    }
+
+    /// DLSS's mode, where it runs: on this GPU, without the PS2 look.
+    pub fn dlss_mode(&self) -> Option<mc3_dlss::Mode> {
+        self.dlss.mode().filter(|_| dlss_available() && !self.ps2_look)
     }
 
     /// The renderer's picture options (none in the PS2 look).

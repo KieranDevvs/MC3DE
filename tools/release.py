@@ -1,6 +1,7 @@
 """Release build (D-03): builds the engine and the setup tool and packs them into dist/mc3de-<version>-<target>.zip.
 
     python tools/release.py            # Windows x64 (the host build)
+    python tools/release.py --dlss     # with DLSS: needs DLSS_SDK and VULKAN_SDK, and NVIDIA's licence kept (CONTRIBUTING.md)
 
 The version is the engine's (engine/crates/mc3/Cargo.toml); the tool's <Version> (src/MC3DE.Tool/MC3DE.Tool.csproj)
 must match and CHANGELOG.md must have a section for it. The archive holds:
@@ -14,6 +15,7 @@ No game code or data goes in: the user's own disc is extracted and exported by `
 game/ and out/ beside the executables (README "Legal"). Linux packages wait on a Linux build of the engine (E-10).
 """
 
+import os
 import re
 import shutil
 import subprocess
@@ -44,9 +46,9 @@ def version() -> str:
     return v
 
 
-def run(*cmd, cwd=ROOT):
+def run(*cmd, cwd=ROOT, env=None):
     print(">", " ".join(map(str, cmd)), flush=True)
-    subprocess.run(cmd, cwd=cwd, check=True)
+    subprocess.run(cmd, cwd=cwd, env=env, check=True)
 
 
 def main():
@@ -58,7 +60,16 @@ def main():
     shutil.rmtree(stage, ignore_errors=True)
     stage.mkdir(parents=True)
 
-    run("cargo", "build", "--release", "-p", "mc3", cwd=ROOT / "engine")
+    dlss = "--dlss" in sys.argv[1:]
+    env = {k: v for k, v in os.environ.items() if dlss or k != "DLSS_SDK"}
+    if dlss and "DLSS_SDK" not in env:
+        sys.exit("--dlss needs DLSS_SDK (CONTRIBUTING.md)")
+    run("cargo", "build", "--release", "-p", "mc3", cwd=ROOT / "engine", env=env)
+    if dlss:
+        sdk = Path(env["DLSS_SDK"])
+        shutil.copy2(sdk / "lib/Windows_x86_64/rel/nvngx_dlss.dll", stage)
+        shutil.copy2(sdk / "LICENSE.txt", stage / "NVIDIA_DLSS_LICENSE.txt")
+        shutil.copy2(ROOT / "docs/dlss-notices.txt", stage / "NVIDIA_DLSS_NOTICES.txt")
     shutil.copy2(ROOT / "engine/target/release" / f"mc3{exe}", stage)
     run("dotnet", "publish", "src/MC3DE.Tool/MC3DE.Tool.csproj", "-c", "Release", "-r", rid, "--self-contained", "true",
         "-p:PublishSingleFile=true", "-p:IncludeNativeLibrariesForSelfExtract=true", "-o", stage / "publish")

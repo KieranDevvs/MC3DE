@@ -9,6 +9,8 @@ it. A release needs its section here. Progress is tracked item by item in `docs/
 - New picture options under PC Options: texture filtering, ambient occlusion, road reflections, bloom and sharpening, and
   MSAA at 2x and 8x. All are off by default, as is everything the PS2 game does not do. The textures' 16x filtering,
   which was always on, is now off until chosen.
+- DLSS and DLAA under PC Options, off by default, on NVIDIA RTX cards in builds made with NVIDIA's SDK. There is no frame
+  generation.
 - Every PC option takes effect as soon as it is changed, without restarting the game.
 - `Keyboard Mappings`, under Options beside `Controller Mappings`, sets the key of every driving and menu action.
 - With the keyboard in use, button prompts show the bound key as a picture of a keyboard key; with a pad, the pad's

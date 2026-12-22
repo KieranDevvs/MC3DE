@@ -18,7 +18,8 @@ struct Camera {
     view: vec4<f32>,             // x = the rider reflection scale's field-of-view factor (rider::fov_factor),
                                  // y = 1 when the HUD arrow's full ambient lights the parked car (GU-182),
                                  // zw = the view's size in pixels (the AA1 edge draw, vs_aa1_edge)
-    picture: vec4<f32>,          // x = 1 / the picture's share of the frame's height (the garage's letterbox)
+    picture: vec4<f32>,          // x = 1 / the picture's share of the frame's height (the garage's letterbox); with DLSS
+                                 // (else 0) yz = the frame's jitter in clip units, w = the textures' level bias
     car_rig: array<vec4<f32>, 8>, // the car light rig: 0..2 directions, 3..5 colours, 6 ambient, 7.x = set
     car_dent: array<vec4<f32>, 64>, // 16 cars' 16 damage zone scales (VU mem 792..807 .w), four vec4 per car
     object_rigs: array<vec4<f32>, 1024>, // 128 objects' own rigs in car_rig's rows (instance rig k > 0: entry k − 1)
@@ -359,7 +360,8 @@ fn scene_vertex(v: VertexIn) -> VertexOut {
     let clip_n = camera.view_proj * vec4<f32>(out.normal, 0.0);
     // The garage's letterboxed picture is full height on the PS2 (`Frame::picture`).
     let picture = vec2<f32>(GUARD_BAND, GUARD_BAND * camera.picture.x);
-    out.clip_xy = picture * out.clip.xy;
+    // DLSS's jitter moves the picture, not what a texgen sees in it.
+    out.clip_xy = picture * (out.clip.xy - camera.picture.yz * out.clip.w);
     out.clip_n = vec3<f32>(picture * clip_n.xy, clip_n.w);
     // `texgen reflect` (VU program 14 city_reflect_ci, 0x115..0x166, vu1.md): (u, v) = the vertex's clip x / w, y / w
     // plus the clip-space x, y of its normal (model -> clip without w), through the texture matrix (FUN_002AF440:
@@ -804,6 +806,43 @@ fn fs_additive_wrap(in: VertexOut) -> @location(0) vec4<f32> {
     return vec4<f32>(wrap_add(textureLoad(frame_copy, vec2<i32>(in.clip.xy), 0).rgb, s), s.a);
 }
 
+// PC-only (PC-08): the layers drawn past DLSS's upscale (`Renderer::set_loose`): the scene's depth, at its own size, and
+// the jitter it was drawn with (its pixels), then the output's size.
+@group(2) @binding(0) var loose_depth: texture_2d<f32>;
+@group(2) @binding(1) var<uniform> loose: vec4<f32>;
+
+// How much of the fragment is in front of the scene: the depth test at the nine nearest depths, weighted by a quadratic
+// B-spline, so that a small, jittered depth picture cuts a soft and steady edge and not steps.
+fn in_front(at: vec4<f32>) -> f32 {
+    let size = vec2<f32>(textureDimensions(loose_depth));
+    let end = vec2<i32>(size) - 1;
+    let p = at.xy / loose.zw * size + loose.xy;
+    let i = floor(p);
+    let f = p - i - 0.5;
+    let w = array<vec2<f32>, 3>(0.5 * (0.5 - f) * (0.5 - f), 0.75 - f * f, 0.5 * (0.5 + f) * (0.5 + f));
+    let z = at.z - 0.5 / 65535.0;
+    var sum = 0.0;
+    for (var y = 0; y < 3; y++) {
+        for (var x = 0; x < 3; x++) {
+            let d = textureLoad(loose_depth, clamp(vec2<i32>(i) + vec2<i32>(x, y) - 1, vec2<i32>(0), end), 0).r;
+            sum += select(0.0, w[x].x * w[y].y, z <= d);
+        }
+    }
+    return sum;
+}
+
+@fragment
+fn fs_loose_translucent(in: VertexOut) -> @location(0) vec4<f32> {
+    let c = shade(in);
+    return fogged(in, vec4<f32>(c.rgb, max(c.a, 0.0) * in_front(in.clip)));
+}
+
+@fragment
+fn fs_loose_additive(in: VertexOut) -> @location(0) vec4<f32> {
+    let c = shade(in);
+    return fogged(in, vec4<f32>(c.rgb, c.a * in_front(in.clip)));
+}
+
 @fragment
 fn fs_dest_scaled(in: VertexOut) -> @location(0) vec4<f32> {
     // `ps2blend Cd 0 As Cd` (Cd * As + Cd, pipeline blend Dst, One): the source alpha as the colour.
@@ -951,7 +990,7 @@ fn fs_city_blend_fail(in: VertexOut) -> @location(0) vec4<f32> {
 fn gs_sample(t: texture_2d<f32>, uv: vec2<f32>, depth: f32) -> vec4<f32> {
     let own = material.kind == 5u || (material.flags & 0x02003000u) != 0u || (material.flags & 0x48000000u) == 0x40000000u;
     let level = clamp(floor(log2(max(depth, 1e-6)) - select(camera.time.y, 4.0, own) + 0.5), 0.0, f32(textureNumLevels(t) - 1u));
-    return select(textureSample(t, tex_sampler, uv), textureSampleLevel(t, tex_sampler, uv, level), camera.time.y > 0.0);
+    return select(textureSampleBias(t, tex_sampler, uv, camera.picture.w), textureSampleLevel(t, tex_sampler, uv, level), camera.time.y > 0.0);
 }
 
 // CLAMP_1 = 5 (clamp u and v) for a texture bound through the repeating sampler: `__metalflake__`, the 256 × 256 render

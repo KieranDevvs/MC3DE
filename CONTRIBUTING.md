@@ -26,6 +26,15 @@ engine system.
      game to check purchase, race payout, free-roam position, save reload and garage entry.
      `tools/arcade_smoke.py` (an arcade race from the menus) and `tools/autocross_smoke.py` work the same way.
 
+### Building with DLSS (optional)
+
+Set `DLSS_SDK` to a clone of NVIDIA's DLSS SDK (github.com/NVIDIA/DLSS, 310.9.1 used) and `VULKAN_SDK` to the Vulkan SDK
+before `cargo build`; it needs a C compiler. Without them the engine builds the same but its DLSS option stays off.
+Nothing of the SDK goes in the repository. `mc3 <scene> --shot x.png --dlss quality --dlss-check 48 <dir>` compares the
+last frames of a drive with a 16-sample picture of each. `python tools/release.py` leaves DLSS out; `--dlss` packs it.
+Read the SDK's licence before passing such a build on: among other things it asks for NVIDIA's marks on the splash or
+credits screen, which the game does not show, and for notice to NVIDIA before a commercial release.
+
 ## Architecture
 
 ```
@@ -42,6 +51,7 @@ disc (.iso) ──setup──> game/ ──MC3DE.Tool exports──> out/engine/
 | `tests/MC3DE.Formats.Tests` | C# / xUnit | Format tests. |
 | `engine/crates/mc3-assets` | Rust | Engine-side readers (glTF scenes, tunes, packed runtime data such as fog packs, props, road graph). |
 | `engine/crates/mc3-render` | Rust | wgpu renderer: scene passes reproducing the PS2 GS states, UI / sprite layer, post. |
+| `engine/crates/mc3-dlss` | Rust, C | PC-only: the calls into NVIDIA's DLSS SDK; a stub without it. |
 | `engine/crates/mc3-audio` | Rust | cpal mixer, PS-ADPCM and WAV decoding, banks. |
 | `engine/crates/mc3` | Rust | The game: car simulation (`carsim`), camera, input, sound models, HUD, particles, movies, main loop. |
 | `tools/` | PowerShell / Python | Ghidra headless scripts, ISO extraction, VU disassembler. |

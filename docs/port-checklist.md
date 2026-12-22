@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 449 / 456 items checked (98%)**
+**Progress: 450 / 457 items checked (98%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -6108,7 +6108,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       each view's clear colour fills its rectangle, the rest is black, GU-76), `--split MODE` draws a shot in a layout. The second player's
       car, camera and input are M-01 / I-05, its HUD variants U-06)
 - [x] R-22 Render scale, MSAA/FXAA, widescreen FOV, uncapped frame rate, V-sync options (partial: v-sync on/off
-      (off = uncapped frame rate), resolution, MSAA 1/2/4/8 (`msaa`, `--msaa`; more: PC-07), render scale 0.25..2 (`render_scale`) and FXAA (`fxaa`) through
+      (off = uncapped frame rate), resolution, MSAA 1/2/4/8 (`msaa`, `--msaa`; more: PC-07; DLSS: PC-08), render scale 0.25..2 (`render_scale`) and FXAA (`fxaa`) through
       a post pass (post.wgsl), all in settings.json (E-07); widescreen: the game keeps the vertical FOV and uses the
       display aspect (16:9 option, FUN_00527DE0), which the engine does with any window aspect)
 - [x] R-23 PS2 look parity mode vs enhanced mode (filtering, resolution of effects) (closed 2026-12-07: `ps2_look`
@@ -7760,6 +7760,39 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
         split-screen; MSAA 2x and 8x. At 2560 x 1440 on an RTX 4080 SUPER everything at its highest with 4x MSAA took
         9.9 ms a frame against 7.2 ms (`--bench`, Tokyo in rain; runs vary by about 1 ms). Slower GPUs and other backends
         than Vulkan are not measured.
+- [x] PC-08 PC-only: DLSS and DLAA, off by default (2026-12-22, asked for by Kieran; not PS2 behaviour)
+      - `engine/crates/mc3-dlss` calls NVIDIA's NGX SDK 310.9.1 (DLSS 4.5's model, preset L) on Vulkan. Super
+        resolution and DLAA only: frame generation and ray reconstruction are neither called, built in nor shipped.
+        Without the SDK the crate is a stub; without the DLL, an RTX card or Vulkan the option reads Off. Building:
+        CONTRIBUTING.md.
+      - With it on, the scene is drawn at the mode's size with a sub-pixel jitter, and `motion.rs` / `motion.wgsl` give
+        every pixel's motion: from the depth and both cameras for the city and sky, from both frames' matrices and
+        vertices for what moves or changes shape (cars, wheels, traffic, people, props, dents). A camera cut clears the
+        history. It takes the place of MSAA, FXAA and the render scale; the PS2 look leaves it out.
+      - Drawn after the upscale at the output's size: the HUD, the 3D arrow, and what has no motion of its own (rain,
+        snow, smoke, sparks, glass, debris, water; `Renderer::set_loose`), behind the scene's depth with a soft edge.
+        Inside it, DLSS wiped out rain and left smoke trailing.
+      - Setting `dlss`, `--dlss`, and a line in PC Options that applies at once. `--dlss-check N DIR` measures it.
+      - Checked at 1280 x 720 against a 16-sample picture, eight frames in each of three drives (Atlanta; Tokyo in rain;
+        San Diego in tyre smoke); mean error / worst 0.1 % of pixels, of 255:
+
+        | | Off (no antialiasing) | DLAA | Quality | Performance | Ultra Performance |
+        |---|---|---|---|---|---|
+        | Atlanta | 0.95 / 28 | 0.76 / 17 | 0.90 / 21 | 1.07 / 25 | 1.41 / 34 |
+        | Rain | 0.59 / 20 | 0.56 / 12 | 0.66 / 16 | 0.76 / 20 | 0.95 / 28 |
+        | Smoke | 0.29 / 27 | 0.30 / 18 | 0.39 / 26 | 0.48 / 35 | 0.64 / 50 |
+
+        So it is not free of artefacts: the lower modes are softer, and what a moving car uncovers has no history for
+        its first frames. Leading the last picture along the motion took the error between frames from 5.85 to 1.16
+        (Atlanta).
+      - Also checked: off, five scenes are pixel-identical to the build before (split-screen and 4x MSAA among them);
+        every mode stepped in the running game, then a race; two-player split-screen; a window; a missing DLL; a build
+        without the SDK. Vulkan's validation layer reports only NGX's own images in its first two frames.
+      - Cost at 2560 x 1440 on an RTX 4080 SUPER (`--bench`, Tokyo in rain, 200 frames): off 7.0 ms a frame, DLAA 11.4,
+        Quality 9.7, Performance 9.4, Ultra Performance 8.9. The processor is the limit there (T-09), so the modes that
+        draw fewer pixels do not make the game faster on this card; slower cards are not measured.
+      - Not done: NVIDIA's marks on a splash or credits screen, which its licence asks of a build passed on, so
+        `tools/release.py` leaves DLSS out unless given `--dlss`.
 
 ## 19. Tooling, testing and QA (`T`)
 

@@ -1362,12 +1362,12 @@ The PS2 front end reads only the pad word. The port adds the keyboard and mouse:
   moved, as the debug teleport) and `log` also lists the player's and the opponents' positions and speeds; with `MC3_SAVES` pointing at a copy of the saves they drive a career through its states.
 - **PC options.** MenuGeneral's list ends with a port line, `PC Options` (screen 0xF0, unused by the game), opening
   a screen on MenuGameOptions' layout and movie with the `settings.json` options the game has no screen for:
-  resolution (1280 x 720 .. 3840 x 2160, `frontend::RESOLUTIONS`), window mode, v-sync, MSAA, FXAA, render scale, texture filtering, ambient occlusion,
+  resolution (1280 x 720 .. 3840 x 2160, `frontend::RESOLUTIONS`), window mode, v-sync, MSAA, FXAA, render scale, DLSS (PC-08), texture filtering, ambient occlusion,
   road reflections, bloom, sharpening (PC-07), PS2 look, draw distance, car detail distance, HUD aspect, mouse
   steering and manual gearbox (`frontend::pc_options_items` / `pc_option_step`, scales in 0.25 steps).
   It shows eight rows at a time and scrolls. The labels are English: the game's string tables have none for them, and
   its font has no `%`.
-  Each step takes effect at once (`App::apply_pc_option`); back saves the values. The resolution is the window's: a
+  DLSS reads Off and does not step where it cannot run. Each step takes effect at once (`App::apply_pc_option`); back saves the values. The resolution is the window's: a
   borderless window keeps the screen's size and takes the resolution up when it goes back to windowed. MSAA makes the
   renderer's pipelines again and keeps the uploaded models (`Renderer::reconfigure`); the PS2 look and the
   texture filtering also change how textures are sampled, so the running game's models are uploaded again (`Game::forget_models`, `upload`).

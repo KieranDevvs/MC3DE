@@ -820,6 +820,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "37bfe73dc8ec21f54d181e5a60554327ec3f1c600c455a75ccbfc65d2106a6c4"
 dependencies = [
  "approx",
+ "bytemuck",
  "libm",
 ]
 
@@ -1272,6 +1273,7 @@ dependencies = [
  "log",
  "mc3-assets",
  "mc3-audio",
+ "mc3-dlss",
  "mc3-render",
  "pollster",
  "rand",
@@ -1304,13 +1306,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "mc3-dlss"
+version = "0.1.0"
+dependencies = [
+ "ash",
+ "cc",
+ "log",
+ "wgpu",
+]
+
+[[package]]
 name = "mc3-render"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "bytemuck",
  "glam 0.33.12",
+ "log",
  "mc3-assets",
+ "mc3-dlss",
  "wgpu",
 ]
 

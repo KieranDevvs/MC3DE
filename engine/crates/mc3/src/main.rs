@@ -26,6 +26,7 @@
 //! (arrows / Enter, pad d-pad / cross); `--pause` draws it into a --shot.
 
 mod ability;
+mod dlss;
 mod control;
 mod breakwin;
 mod bolt;
@@ -351,6 +352,8 @@ struct Args {
     overlay: bool,
     /// `--bench N`: after the shot, render N frames headless and report frame times (T-09).
     bench: u32,
+    /// `--dlss-check N DIR`: after the shot, `dlss::check`.
+    dlss_check: Option<(u32, std::path::PathBuf)>,
     /// Movies to play before the game (`--movie a,b`, the default start's boot movies), by name under `<data>/movies` or path.
     movies: Vec<String>,
     /// `--flash NAME` / `--flash-frames N` (with --shot): a front-end Flash movie played N steps (default 60).
@@ -611,7 +614,7 @@ fn floats(s: &str) -> Result<Vec<f32>> {
 /// The flags that keep the default start (no scene): settings, the control channel and the start mode, not a developer
 /// run.
 const FRONT_END_FLAGS: &[&str] = &[
-    "--mute", "--hidden", "--control", "--data", "--backend", "--size", "--msaa", "--render-scale", "--fxaa", "--texture-filtering", "--ambient-occlusion", "--road-reflections", "--bloom", "--sharpening", "--ps2-look", "--hud-aspect",
+    "--mute", "--hidden", "--control", "--data", "--backend", "--size", "--msaa", "--render-scale", "--fxaa", "--dlss", "--texture-filtering", "--ambient-occlusion", "--road-reflections", "--bloom", "--sharpening", "--ps2-look", "--hud-aspect",
     "--language", "--music-channel", "--rear-mirror", "--overlay", "--profile", "--no-intro", "--intro",
 ];
 
@@ -673,6 +676,7 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
         forced_mirror: None,
         unlock_profile: None,
         bench: 0,
+        dlss_check: None,
         reset_point: 0,
         garage: false,
         garage_view: None,
@@ -932,6 +936,11 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
             "--msaa" => out.settings.msaa = value()?.parse()?,
             "--render-scale" => out.settings.render_scale = value()?.parse()?,
             "--fxaa" => out.settings.fxaa = true,
+            "--dlss" => {
+                let v = value()?;
+                out.settings.dlss = serde_json::from_value(v.clone().into()).map_err(|_| anyhow::anyhow!("--dlss {v}: off, dlaa, quality, balanced, performance or ultra-performance"))?;
+            }
+            "--dlss-check" => out.dlss_check = Some((value()?.parse()?, value()?.into())),
             "--texture-filtering" => out.settings.texture_filtering = value()?.parse()?,
             "--ambient-occlusion" => out.settings.ambient_occlusion = value()?.parse()?,
             "--road-reflections" => out.settings.road_reflections = value()?.parse()?,
@@ -11884,6 +11893,20 @@ impl Game {
             for l in after {
                 renderer.set_after_glow(l, true);
             }
+            // PC-only (PC-08): what DLSS would smear, drawn past its upscale: the particles, the weather, the
+            // explosions and the sparks. The fog, the lamps' glows and the pickups stand still and stay in the scene.
+            let loose = self
+                .wheel_fx_layer
+                .into_iter()
+                .chain(self.shared_pool_layers.into_iter().flat_map(|(a, b)| [a, b]))
+                .chain(self.window_layers.map(|l| l[3]))
+                .chain([self.tyre_smoke_layer, self.glass_layer, self.body_bit_layer, self.roar_smoke_layer, self.water_trail_layer, self.exhaust_smoke_layer, self.exhaust_layer].into_iter().flatten())
+                .chain(self.weather_layers.iter().flat_map(|&(a, b)| std::iter::once(a).chain(b)))
+                .chain(self.explosion_layers.iter().flatten().flatten().copied())
+                .chain(self.spark_layer);
+            for l in loose {
+                renderer.set_loose(l, true);
+            }
             // The sun (FUN_0024FFB0, 0x511D48) comes between the sparks and the pickups; its texture is the glow
             // manager's `fx_hlight_glow` (+0x128).
             for l in self.pickup_layers.iter().flatten() {
@@ -13959,7 +13982,7 @@ async fn gpu(instance: &wgpu::Instance, surface: Option<&wgpu::Surface<'_>>) -> 
         });
         settings::set_msaa_counts(counts);
     }
-    let (device, queue) = adapter.request_device(&wgpu::DeviceDescriptor { required_features: features, ..Default::default() }).await?;
+    let (device, queue) = dlss::device(&adapter, &wgpu::DeviceDescriptor { required_features: features, ..Default::default() })?;
     Ok((adapter, device, queue))
 }
 
@@ -14080,6 +14103,7 @@ fn set_picture(renderer: &mut Renderer, s: &settings::Settings) {
     renderer.fxaa = s.post_fxaa();
     renderer.fixed_size = s.fixed_scene_size();
     renderer.enhance = s.enhance();
+    dlss::set(renderer, s);
 }
 
 /// A new renderer's settings, before any model is uploaded.
@@ -14092,7 +14116,7 @@ fn set_up_renderer(renderer: &mut Renderer, device: &wgpu::Device, s: &settings:
 }
 
 fn screenshot(args: &Args, mut game: Game) -> Result<()> {
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor { backends: args.backends, ..wgpu::InstanceDescriptor::new_without_display_handle() });
+    let instance = dlss::instance(args.backends);
     let (adapter, device, queue) = pollster::block_on(gpu(&instance, None))?;
     let mut renderer = Renderer::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm, args.settings.msaa_samples());
     set_up_renderer(&mut renderer, &device, &args.settings);
@@ -14509,6 +14533,17 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
     let path = args.shot.as_deref().unwrap();
     image::save_buffer(path, &pixels, w, h, image::ColorType::Rgba8)?;
     println!("{} ({:?}): {} draw calls -> {path}", adapter.get_info().name, adapter.get_info().backend, renderer.draw_calls());
+    if let Some((frames, dir)) = &args.dlss_check {
+        let controls = Controls { throttle: args.throttle.max(0.0), brake: (-args.throttle).max(0.0), steer: args.steer, ..Default::default() };
+        let aspect = args.size.0 as f32 / args.size.1.max(1) as f32;
+        dlss::check(&mut renderer, &device, &queue, &args.settings, args.size, *frames, dir, |renderer| {
+            game.tick(controls, PHYSICS_DT);
+            game.sync(renderer, &device, &queue, aspect);
+            let frame = game.frame(aspect);
+            game.queue_paint(renderer, &queue, &[(frame, None)]);
+            frame
+        })?;
+    }
     if 0 < args.bench {
         bench(args, &mut game, &mut renderer, &device, &queue)?;
     }
@@ -20887,7 +20922,7 @@ impl App {
                 .with_inner_size(winit::dpi::PhysicalSize::new(self.args.size.0, self.args.size.1))
                 .with_fullscreen(fullscreen(&self.args.settings)),
         )?);
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor { backends: self.args.backends, ..wgpu::InstanceDescriptor::new_without_display_handle() });
+        let instance = dlss::instance(self.args.backends);
         let surface = instance.create_surface(window.clone())?;
         let (adapter, device, queue) = pollster::block_on(gpu(&instance, Some(&surface)))?;
         let size = window.inner_size();
@@ -20906,9 +20941,7 @@ impl App {
     // Live automation uses the same draw calls and control readback as the
     // desktop path, without creating an event loop, native window or swapchain.
     fn run_hidden(&mut self) -> Result<()> {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends: self.args.backends, ..wgpu::InstanceDescriptor::new_without_display_handle()
-        });
+        let instance = dlss::instance(self.args.backends);
         let (_, device, queue) = pollster::block_on(gpu(&instance, None))?;
         let (width, height) = self.args.size;
         let config = wgpu::SurfaceConfiguration {
@@ -22181,7 +22214,7 @@ impl App {
         let s = &self.args.settings;
         settings::set_graphics(s);
         self.input.set_manual(s.manual_transmission);
-        if line == 15 {
+        if line == 16 {
             let map = mouse_map(&self.args);
             self.input.set_mouse_map(map);
         }
@@ -22210,10 +22243,10 @@ impl App {
                 g.config.present_mode = present_mode(s);
                 g.configure();
             }
-            3..=11 => {
+            3..=12 => {
                 set_picture(&mut g.renderer, s);
                 let samples = s.msaa_samples();
-                if (line == 6 || line == 11 || g.renderer.samples != samples) && g.renderer.reconfigure(&g.device, &g.queue, samples, s.ps2_look, s.texture_filtering) {
+                if (line == 7 || line == 12 || g.renderer.samples != samples) && g.renderer.reconfigure(&g.device, &g.queue, samples, s.ps2_look, s.texture_filtering) {
                     self.game.forget_models();
                     self.game.upload(&mut g.renderer, &g.device, &g.queue);
                 }

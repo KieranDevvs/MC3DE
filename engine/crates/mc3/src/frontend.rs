@@ -270,6 +270,7 @@ pub fn pc_options_items(s: &crate::settings::Settings) -> Vec<Item> {
         format!("FXAA: {}", on(s.fxaa)),
         // The game's font has no `%`.
         format!("Render Scale: {:.2}x", s.render_scale),
+        format!("DLSS: {}", if crate::settings::dlss_available() { s.dlss.name() } else { "Off" }),
         format!("Texture Filtering: {}", times(u32::from(s.texture_filtering))),
         format!("Ambient Occlusion: {}", level(s.ambient_occlusion)),
         format!("Road Reflections: {}", level(s.road_reflections)),
@@ -308,17 +309,21 @@ pub fn pc_option_step(s: &mut crate::settings::Settings, line: u8, dir: i32) {
         }
         4 => s.fxaa = !s.fxaa,
         5 => s.render_scale = scale(s.render_scale, 2.0),
-        6 => s.texture_filtering = if dir > 0 { (s.texture_filtering.max(1) * 2).min(mc3_render::MAX_ANISOTROPY) } else { (s.texture_filtering / 2).max(1) },
-        7 => s.ambient_occlusion = level(s.ambient_occlusion),
-        8 => s.road_reflections = level(s.road_reflections),
-        9 => s.bloom = level(s.bloom),
-        10 => s.sharpening = (s.sharpening + 0.25 * dir as f32).clamp(0.0, 1.0),
-        11 => s.ps2_look = !s.ps2_look,
-        12 => s.draw_distance = scale(s.draw_distance, 8.0),
-        13 => s.lod_bias = scale(s.lod_bias, 8.0),
-        14 => s.hud_aspect = if s.hud_aspect == "stretch" { "4:3".into() } else { "stretch".into() },
-        15 => s.mouse_steering = !s.mouse_steering,
-        16 => s.manual_transmission = !s.manual_transmission,
+        6 if crate::settings::dlss_available() => {
+            use crate::settings::DlssMode;
+            s.dlss = DlssMode::ALL[(s.dlss as i32 + dir).clamp(0, DlssMode::ALL.len() as i32 - 1) as usize];
+        }
+        7 => s.texture_filtering = if dir > 0 { (s.texture_filtering.max(1) * 2).min(mc3_render::MAX_ANISOTROPY) } else { (s.texture_filtering / 2).max(1) },
+        8 => s.ambient_occlusion = level(s.ambient_occlusion),
+        9 => s.road_reflections = level(s.road_reflections),
+        10 => s.bloom = level(s.bloom),
+        11 => s.sharpening = (s.sharpening + 0.25 * dir as f32).clamp(0.0, 1.0),
+        12 => s.ps2_look = !s.ps2_look,
+        13 => s.draw_distance = scale(s.draw_distance, 8.0),
+        14 => s.lod_bias = scale(s.lod_bias, 8.0),
+        15 => s.hud_aspect = if s.hud_aspect == "stretch" { "4:3".into() } else { "stretch".into() },
+        16 => s.mouse_steering = !s.mouse_steering,
+        17 => s.manual_transmission = !s.manual_transmission,
         _ => {}
     }
 }
@@ -1840,9 +1845,9 @@ mod tests {
     fn pc_options() {
         let mut s = crate::settings::Settings::default();
         let items = pc_options_items(&s);
-        assert_eq!(items.len(), 17);
+        assert_eq!(items.len(), 18);
         // Nothing the PS2 does not do is on by default.
-        for l in ["MSAA", "FXAA", "Texture Filtering", "Ambient Occlusion", "Road Reflections", "Bloom", "Sharpening", "Mouse Steering", "Manual Gearbox"] {
+        for l in ["MSAA", "FXAA", "DLSS", "Texture Filtering", "Ambient Occlusion", "Road Reflections", "Bloom", "Sharpening", "Mouse Steering", "Manual Gearbox"] {
             assert!(items.iter().any(|i| i.label.to_string() == format!("{l}: Off")), "{l}");
         }
         assert!(items.iter().all(|i| i.value));

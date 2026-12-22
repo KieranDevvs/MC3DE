@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/mc3-assets", "crates/mc3-render", "crates/mc3", "crates/mc3-audio"]
+members = ["crates/mc3-assets", "crates/mc3-render", "crates/mc3-dlss", "crates/mc3", "crates/mc3-audio"]
 
 [workspace.package]
 edition = "2024"

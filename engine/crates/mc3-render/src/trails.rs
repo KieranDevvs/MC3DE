@@ -280,12 +280,18 @@ impl TrailPipelines {
     }
 
     /// The strips, in the resumed scene pass.
-    pub fn strips(&self, queue: &wgpu::Queue, pass: &mut wgpu::RenderPass<'_>, d: &TrailDraw) {
+    pub fn strips(&self, queue: &wgpu::Queue, pass: &mut wgpu::RenderPass<'_>, d: &TrailDraw, offset: [f32; 2]) {
         let n = d.strips.len().min(TRAILS);
         if n == 0 {
             return;
         }
-        queue.write_buffer(&self.vertices, 0, bytemuck::cast_slice(&d.strips[..n]));
+        let mut strips = d.strips[..n].to_vec();
+        // DLSS's jitter (zero without it).
+        for v in strips.iter_mut().flatten() {
+            v.ndc[0] += offset[0];
+            v.ndc[1] += offset[1];
+        }
+        queue.write_buffer(&self.vertices, 0, bytemuck::cast_slice(&strips));
         pass.set_pipeline(&self.strip);
         pass.set_bind_group(0, &self.strip_group, &[]);
         pass.set_vertex_buffer(0, self.vertices.slice(..));

@@ -19,6 +19,7 @@ const ENV_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 pub mod envmap;
 pub mod fbglow;
 pub mod lighting;
+mod motion;
 pub mod panel;
 pub mod rider;
 pub mod enhance;
@@ -355,6 +356,8 @@ struct GpuPrimitive {
     edges: Option<EdgeMesh>,
     /// Model-space bounding box (min, max) of the vertices (updated by [`Renderer::update_vertices`]).
     bounds: std::cell::Cell<(Vec3, Vec3)>,
+    /// With DLSS, the vertices of `update_vertices` in the last frames (`motion`).
+    track: std::cell::RefCell<motion::Track<GpuVertex>>,
 }
 
 /// Draw call: one primitive for a run of instances (instances of a mesh are contiguous in the instance buffer).
@@ -677,6 +680,8 @@ impl GpuModel {
 }
 
 struct GpuModel {
+    /// With DLSS, the instances' matrices in the last frames, by slot (`motion`).
+    track: std::cell::RefCell<motion::Track<Mat4>>,
     material_groups: Vec<wgpu::BindGroup>,
     texture_frames: std::collections::HashMap<usize, TextureFrames>,
     window_params: Vec<(wgpu::Buffer, [f32; 4])>,
@@ -1065,6 +1070,7 @@ impl ModelBuilder {
                     index_count: p.indices.len() as u32,
                     material: p.material,
                     bounds: std::cell::Cell::new(vertex_bounds(&p.vertices)),
+                    track: Default::default(),
                 });
             }
             mesh_primitives.push(start..primitives.len());
@@ -1134,6 +1140,7 @@ impl ModelBuilder {
         });
         let spheres = order.iter().map(|&i| scene.instances[i].sphere.map(glam::Vec4::from)).collect();
         BuiltModel(GpuModel {
+            track: Default::default(),
             material_groups,
             texture_frames,
             thumbs,
@@ -1401,6 +1408,8 @@ struct Pipelines {
     /// `sprite_blend` without fog (`DynKind::BlendUnfogged`).
     sprite_unfogged: wgpu::RenderPipeline,
     sprite_additive: wgpu::RenderPipeline,
+    /// With DLSS, `set_loose`'s layers: blended, blended without fog, additive, additive without fog.
+    loose: [wgpu::RenderPipeline; 4],
     /// The breakable window's layers ([`DynKind::WindowPane`], [`DynKind::WindowShard`], [`DynKind::WindowSheen`]).
     window_pass: wgpu::RenderPipeline,
     window_fail: wgpu::RenderPipeline,
@@ -1566,6 +1575,8 @@ struct DynLayer {
     after_glow: bool,
     /// Drawn after the sun (`Renderer::set_after_sun`).
     after_sun: bool,
+    /// With DLSS, drawn past the upscale (`Renderer::set_loose`).
+    loose: bool,
     /// Drawn into phase 4's target after the additive slot (`Renderer::set_reflection`).
     reflection: bool,
     /// Drawn in this view only (`Renderer::set_layer_view`); None = in every view.
@@ -1613,6 +1624,12 @@ pub const MAX_ANISOTROPY: u16 = 16;
 pub const FADE_VIEWS: usize = 4;
 /// The fades' place in an instance's data, in floats.
 const FADE_OFFSET: usize = 22;
+
+/// The overlay pass's frame values: no fog, and the overlay's own rig (or none), so the models are drawn as their
+/// materials say.
+fn overlay_uniform(uniform: FrameUniform, frame: &Frame, view_proj: Mat4) -> FrameUniform {
+    FrameUniform { view_proj: zbuf::frame_depth(view_proj).to_cols_array(), fog: [0.0, 1.0, 0.0, 0.0], car_rig: rig_rows(frame.overlay_rig), picture: [uniform.picture[0], 0.0, 0.0, 0.0], ..uniform }
+}
 
 fn instance_data(transform: &Mat4, color: [f32; 4], dent: Option<u8>, rig: u32, fade: [f32; FADE_VIEWS]) -> [f32; 26] {
     let mut d = [0.0; 26];
@@ -1663,6 +1680,10 @@ pub struct Renderer {
     /// The textures' anisotropic filtering, 1 (off)..16 (`use_anisotropy`; the PS2 look has none).
     anisotropy: u16,
     enhance_pipelines: enhance::EnhancePipelines,
+    /// PC-only (PC-08): DLSS and its mode, with the motion pass. None: off, and nothing of it runs.
+    dlss: Option<Dlss>,
+    /// The frames drawn so far.
+    frame: std::cell::Cell<u64>,
     post_pipeline: wgpu::RenderPipeline,
     level_pipeline: wgpu::RenderPipeline,
     /// The present's vertex colour ([`display_level`]) for the frames drawn from now on.
@@ -1681,6 +1702,7 @@ pub struct Renderer {
     /// The whole frame copied for [`DynKind::AdditiveWrap`], and the layout its shader reads the copy through.
     frame_copy_pipeline: wgpu::RenderPipeline,
     frame_copy_layout: wgpu::BindGroupLayout,
+    loose_layout: wgpu::BindGroupLayout,
     dynamic: Vec<DynLayer>,
     /// The view draw's effects after the pickups, in order (`set_effects`).
     effects: Vec<Effect>,
@@ -2125,7 +2147,55 @@ struct ReflectTarget {
 
 /// Per-size render targets: depth and, with MSAA, the multisampled colour buffer; with a render scale or FXAA, the
 /// scene texture the post pass reads.
+/// PC-only (PC-08): DLSS as the renderer uses it.
+struct Dlss {
+    sdk: mc3_dlss::Sdk,
+    mode: mc3_dlss::Mode,
+    motion: motion::MotionPipelines,
+}
+
+/// What DLSS keeps for one set of targets.
+struct DlssTargets {
+    motion: motion::MotionTargets,
+    /// The upscaled frame, at the output's size, and its depth buffer for the overlay models.
+    output: wgpu::TextureView,
+    overlay_depth: wgpu::TextureView,
+    size: (u32, u32),
+    mode: mc3_dlss::Mode,
+    /// Made with the first frame.
+    feature: std::cell::RefCell<Option<mc3_dlss::Feature>>,
+    /// The views' cameras of the last frame, and those of the frame being drawn.
+    cameras: std::cell::RefCell<[Vec<motion::Camera>; 2]>,
+    /// Whether this frame follows from the last (no cut in any view).
+    follows: std::cell::Cell<bool>,
+    count: std::cell::Cell<u32>,
+    last: std::cell::Cell<Option<std::time::Instant>>,
+}
+
+impl Targets {
+    /// With DLSS, the last frame's motion (Rg16Float, in render pixels).
+    pub fn motion(&self) -> Option<&wgpu::Texture> {
+        self.dlss.as_ref().map(|d| d.motion.motion.texture())
+    }
+}
+
+impl DlssTargets {
+    /// Starts a frame of these views: whether they follow from the last frame's.
+    fn begin(&self, views: &[(Frame, Option<[f32; 4]>)]) {
+        let mut c = self.cameras.borrow_mut();
+        c.swap(0, 1);
+        c[1] = views.iter().map(|(f, _)| motion::Camera::of(f)).collect();
+        self.follows.set(c[0].len() == c[1].len() && !c[0].iter().zip(&c[1]).any(|(last, now)| now.cut(last)));
+    }
+
+    /// This frame's jitter in render pixels, y down.
+    fn jitter(&self, render: (u32, u32)) -> [f32; 2] {
+        mc3_dlss::jitter(self.count.get(), render, self.size)
+    }
+}
+
 pub struct Targets {
+    dlss: Option<DlssTargets>,
     enhance: enhance::EnhanceTargets,
     /// The picture options these targets were made for.
     options: enhance::Enhance,
@@ -2235,6 +2305,20 @@ impl Renderer {
             immediate_size: 0,
         });
 
+        // The depth `Renderer::set_loose`'s layers are tested against, and the sizes.
+        let loose_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("loose"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: false }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false },
+                    count: None,
+                },
+                uniform_entry(1, wgpu::ShaderStages::FRAGMENT),
+            ],
+        });
+        let loose_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("loose"), bind_group_layouts: &[Some(&camera_layout), Some(&material_layout), Some(&loose_layout)], immediate_size: 0 });
         // `fs_additive_wrap`'s copy of the frame.
         let frame_copy_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("frame copy"), entries: &[texture_entry(0)] });
         let wrap_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -2487,6 +2571,8 @@ impl Renderer {
             sprite_blend: make("sprite-blend", "fs_translucent", Some(normal), false),
             sprite_unfogged: make_with("sprite-unfogged", "vs_unfogged", "fs_translucent", Some(normal), false),
             sprite_additive: make("sprite-additive", "fs_additive", Some(additive), false),
+            loose: [("vs_main", "fs_loose_translucent", normal), ("vs_unfogged", "fs_loose_translucent", normal), ("vs_main", "fs_loose_additive", additive), ("vs_unfogged", "fs_loose_additive", additive)]
+                .map(|(vs, fs, blend)| make_depth_in(&loose_pipeline_layout, "loose", vs, fs, Some(blend), false, None, wgpu::ColorWrites::ALL, wgpu::CompareFunction::Always)),
             window_pass: make_full("window-pass", "vs_main", "fs_blend_pass", Some(normal), true, None, wgpu::ColorWrites::COLOR),
             window_fail: make_full("window-fail", "vs_main", "fs_alpha_fail", Some(normal), false, None, wgpu::ColorWrites::COLOR),
             shard_pass: make("shard-pass", "fs_blend_pass", Some(normal), true),
@@ -2854,6 +2940,8 @@ impl Renderer {
             enhance: Default::default(),
             anisotropy: MAX_ANISOTROPY,
             enhance_pipelines,
+            dlss: None,
+            frame: std::cell::Cell::new(1),
             glow,
             sun,
             sos,
@@ -2864,7 +2952,7 @@ impl Renderer {
             cone,
             cone_draw: None,
             pipelines, camera_buffer, camera_group, overlay_buffer, overlay_group, clear_buffer, clear_group, stealth_group, material_layout, sampler, ps2_mips: false, object_rigs: [[[0.0; 4]; 8]; OBJECT_RIGS], white, models: Vec::new(), color_format, samples,
-            render_scale: 1.0, fixed_size: None, gpu_timer: None, drawn: std::cell::Cell::new(0), fxaa: false, post_pipeline, level_pipeline, display_level: display_level(None), paint: Vec::new(), paint_pipeline, paint_layout, post_layout, post_sampler, clamp_sampler: env_sampler, grab_pipeline, grab_layout, frame_copy_pipeline, frame_copy_layout, dynamic: Vec::new(), effects: Vec::new(), bolt_state: BoltState::default(), traffic: Vec::new(), debris: None, env,
+            render_scale: 1.0, fixed_size: None, gpu_timer: None, drawn: std::cell::Cell::new(0), fxaa: false, post_pipeline, level_pipeline, display_level: display_level(None), paint: Vec::new(), paint_pipeline, paint_layout, post_layout, post_sampler, clamp_sampler: env_sampler, grab_pipeline, grab_layout, frame_copy_pipeline, frame_copy_layout, loose_layout, dynamic: Vec::new(), effects: Vec::new(), bolt_state: BoltState::default(), traffic: Vec::new(), debris: None, env,
             reflect,
         }
     }
@@ -3004,7 +3092,7 @@ impl Renderer {
             contents: bytemuck::cast_slice(&instance_data(&Mat4::IDENTITY, [1.0; 4], None, 0, [1.0; FADE_VIEWS])),
             usage: wgpu::BufferUsages::VERTEX,
         });
-        self.dynamic.push(DynLayer { kind, group, params: buffer, texture: view, identity, vertices: None, indices: None, index_count: 0, after_glow: false, after_sun: false, reflection: false, view: None });
+        self.dynamic.push(DynLayer { kind, group, params: buffer, texture: view, identity, vertices: None, indices: None, index_count: 0, after_glow: false, after_sun: false, loose: false, reflection: false, view: None });
         DynLayerId(self.dynamic.len() - 1)
     }
 
@@ -3036,6 +3124,12 @@ impl Renderer {
         });
     }
 
+    /// PC-only (PC-08): draws through DLSS from the next targets on (`create_targets`), or not. It needs a renderer
+    /// without MSAA.
+    pub fn use_dlss(&mut self, device: &wgpu::Device, dlss: Option<(&mc3_dlss::Sdk, mc3_dlss::Mode)>) {
+        self.dlss = dlss.map(|(sdk, mode)| Dlss { sdk: sdk.clone(), mode, motion: motion::MotionPipelines::new(device) });
+    }
+
     /// Changes the MSAA sample count and the texture filtering (the PS2 look's, or the anisotropy) of a renderer in use (PC options, U-09): the
     /// pipelines are made again. The dynamic layers and the sun's texture keep their ids. The models stay while the
     /// filtering does; a change of it needs their textures uploaded again, so they are dropped and true is returned:
@@ -3051,6 +3145,8 @@ impl Renderer {
         self.fixed_size = old.fixed_size;
         self.fxaa = old.fxaa;
         self.enhance = old.enhance;
+        self.dlss = old.dlss;
+        self.frame = old.frame;
         self.gpu_timer = old.gpu_timer;
         self.display_level = old.display_level;
         self.object_rigs = old.object_rigs;
@@ -3074,6 +3170,15 @@ impl Renderer {
     pub fn set_after_glow(&mut self, layer: DynLayerId, on: bool) {
         if let Some(l) = self.dynamic.get_mut(layer.0) {
             l.after_glow = on;
+        }
+    }
+
+    /// PC-only (PC-08): a layer of fast, see-through things after the frame-buffer glow (rain, smoke). They have no motion
+    /// of their own for DLSS, which would smear or lose them, so with it they are drawn past the upscale, at the
+    /// output's size and behind the scene's depth. Without DLSS this changes nothing.
+    pub fn set_loose(&mut self, layer: DynLayerId, on: bool) {
+        if let Some(l) = self.dynamic.get_mut(layer.0) {
+            l.loose = on;
         }
     }
 
@@ -3239,6 +3344,13 @@ impl Renderer {
         self.models[model.0].dent = slot.filter(|&s| (s as usize) < DENT_TABLES);
     }
 
+    /// Keeps the instances' places for the next frames' motion (DLSS only).
+    fn track_instances(&self, m: &GpuModel, transforms: &[Mat4]) {
+        if self.dlss.is_some() {
+            m.track.borrow_mut().set(self.frame.get(), m.order.iter().map(|&i| transforms[i]).collect());
+        }
+    }
+
     /// Replaces a model's instance transforms (indexed like the scene's `instances`).
     pub fn set_instances(&self, queue: &wgpu::Queue, model: ModelId, transforms: &[Mat4]) {
         let m = &self.models[model.0];
@@ -3246,6 +3358,7 @@ impl Renderer {
         if !data.is_empty() {
             queue.write_buffer(&m.instance_buffer, 0, bytemuck::cast_slice(&data));
         }
+        self.track_instances(m, transforms);
         m.update_bounds(transforms);
     }
 
@@ -3256,6 +3369,7 @@ impl Renderer {
         if !data.is_empty() {
             queue.write_buffer(&m.instance_buffer, 0, bytemuck::cast_slice(&data));
         }
+        self.track_instances(m, transforms);
         m.update_bounds(transforms);
     }
 
@@ -3268,6 +3382,7 @@ impl Renderer {
         if !data.is_empty() {
             queue.write_buffer(&m.instance_buffer, 0, bytemuck::cast_slice(&data));
         }
+        self.track_instances(m, transforms);
         m.update_bounds(transforms);
     }
 
@@ -3278,6 +3393,7 @@ impl Renderer {
         if !data.is_empty() {
             queue.write_buffer(&m.instance_buffer, 0, bytemuck::cast_slice(&data));
         }
+        self.track_instances(m, transforms);
         m.update_bounds(transforms);
     }
 
@@ -3305,6 +3421,9 @@ impl Renderer {
                 if !corners.is_empty() && corners.len() as u32 == e.count {
                     queue.write_buffer(&e.vertices, 0, bytemuck::cast_slice(&corners));
                 }
+            }
+            if self.dlss.is_some() {
+                p.track.borrow_mut().set(self.frame.get(), data);
             }
         }
     }
@@ -3479,12 +3598,41 @@ impl Renderer {
     pub fn create_targets(&self, device: &wgpu::Device, width: u32, height: u32) -> Targets {
         let post = self.fxaa || (self.render_scale - 1.0).abs() > 1e-3 || self.fixed_size.is_some();
         let scale = if post { self.render_scale.clamp(0.25, 2.0) } else { 1.0 };
+        // DLSS renders at its mode's size and takes the place of the render scale, FXAA and MSAA.
+        let storage = self.color_format != wgpu::TextureFormat::Bgra8Unorm || device.features().contains(wgpu::Features::BGRA8UNORM_STORAGE);
+        let output_size = (width.max(1), height.max(1));
+        let upscale = self.dlss.as_ref().filter(|_| storage && self.fixed_size.is_none() && self.samples == 1).and_then(|d| Some((d, d.sdk.render_size(output_size, d.mode)?)));
+        let fxaa = self.fxaa && upscale.is_none();
         let (width, height) = match self.fixed_size {
+            _ if upscale.is_some() => upscale.as_ref().map_or(output_size, |u| u.1),
             Some((w, h)) => (w.max(1), h.max(1)),
             None => (((width.max(1) as f32) * scale).round().max(1.0) as u32, ((height.max(1) as f32) * scale).round().max(1.0) as u32),
         };
         let options = if self.ps2_mips { enhance::Enhance::default() } else { self.enhance };
         let depth = create_depth(device, width, height, self.samples);
+        let dlss = upscale.map(|(d, _)| DlssTargets {
+            motion: d.motion.targets(device, &depth, (width, height)),
+            output: device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some("DLSS output"),
+                    size: wgpu::Extent3d { width: output_size.0, height: output_size.1, depth_or_array_layers: 1 },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: self.color_format,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING,
+                    view_formats: &[],
+                })
+                .create_view(&Default::default()),
+            overlay_depth: create_depth(device, output_size.0, output_size.1, 1),
+            size: output_size,
+            mode: d.mode,
+            feature: Default::default(),
+            cameras: Default::default(),
+            follows: std::cell::Cell::new(false),
+            count: std::cell::Cell::new(0),
+            last: std::cell::Cell::new(None),
+        });
         // The cloak's copy and the frame-buffer glow read the frame, so the scene target always exists.
         let enhance;
         let post_uniform;
@@ -3501,8 +3649,10 @@ impl Renderer {
                     view_formats: &[],
                 })
                 .create_view(&Default::default());
-            let uniform = PostUniform { texel: [1.0 / width as f32, 1.0 / height as f32], fxaa: self.fxaa as u32, ps2: self.ps2_mips as u32, level: 1.0, bloom: options.bloom_weight(), sharpen: options.sharpening, pad: 0.0 };
-            enhance = self.enhance_pipelines.targets(device, &options, &view, &depth, (width, height));
+            // The post pass's source: the upscaled frame with DLSS.
+            let (picture, picture_size) = dlss.as_ref().map_or((&view, (width, height)), |d| (&d.output, d.size));
+            let uniform = PostUniform { texel: [1.0 / picture_size.0 as f32, 1.0 / picture_size.1 as f32], fxaa: fxaa as u32, ps2: self.ps2_mips as u32, level: 1.0, bloom: options.bloom_weight(), sharpen: options.sharpening, pad: 0.0 };
+            enhance = self.enhance_pipelines.targets(device, &options, &view, &depth, (width, height), (picture, picture_size));
             let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("post"),
                 contents: bytemuck::bytes_of(&uniform),
@@ -3512,7 +3662,7 @@ impl Renderer {
                 label: Some("post"),
                 layout: &self.post_layout,
                 entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
+                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(picture) },
                     wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.post_sampler) },
                     wgpu::BindGroupEntry { binding: 2, resource: buffer.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(enhance.bloom().unwrap_or(&self.enhance_pipelines.black)) },
@@ -3586,7 +3736,7 @@ impl Renderer {
         let sos = self.sos.targets(device, &frames, &depth, (width, height));
         let trails = self.trails.targets(device, &depth, (width, height));
         let cone = self.cone.targets(device, (width, height));
-        Targets { enhance, options, depth, msaa, scene, post_uniform, size: (width, height), cloak, glow, sun, sos, cone, trails }
+        Targets { dlss, enhance, options, depth, msaa, scene, post_uniform, size: (width, height), cloak, glow, sun, sos, cone, trails }
     }
 
     /// The present's modulate over the finished picture, the interface included ([`display_level`]).
@@ -3645,6 +3795,9 @@ impl Renderer {
     ) {
         let scene_out = targets.scene.as_ref().map_or(output, |(v, _)| v);
         let mut drawn = 0;
+        if let Some(d) = &targets.dlss {
+            d.begin(views);
+        }
         for (i, (frame, rect)) in views.iter().enumerate() {
             let viewport = rect.map(|[x, y, w, h]| {
                 let (tw, th) = (targets.size.0 as f32, targets.size.1 as f32);
@@ -3653,6 +3806,10 @@ impl Renderer {
             drawn += self.draw_view(device, queue, scene_out, targets, frame, viewport, i, i + 1 == views.len(), views.len() == 1);
         }
         self.drawn.set(drawn);
+        if let Some(d) = &targets.dlss {
+            self.upscale(device, queue, scene_out, targets, d, views);
+        }
+        self.frame.set(self.frame.get() + 1);
         if let Some(b) = &targets.post_uniform {
             queue.write_buffer(b, std::mem::offset_of!(PostUniform, level) as u64, bytemuck::bytes_of(&(f32::from(self.display_level) / 128.0)));
         }
@@ -3701,6 +3858,20 @@ impl Renderer {
         single: bool,
     ) -> usize {
         let first = view == 0;
+        // DLSS: the picture moves by a part of a pixel each frame, everything drawn into the scene with it.
+        let steady = frame;
+        let offset = targets.dlss.as_ref().map_or([0.0; 2], |d| {
+            let [w, h] = viewport.map_or([targets.size.0 as f32, targets.size.1 as f32], |v| [v[2], v[3]]);
+            let [x, y] = d.jitter(targets.size);
+            [2.0 * x / w, -2.0 * y / h]
+        });
+        let jittered;
+        let frame = if targets.dlss.is_some() {
+            jittered = Frame { view_proj: motion::shifted(steady.view_proj, offset), sky_view_proj: motion::shifted(steady.sky_view_proj, offset), ..*steady };
+            &jittered
+        } else {
+            steady
+        };
         // The frame-buffer glow: one view covering the frame only.
         let glow = frame.fb_glow.filter(|g| single && viewport.is_none() && g.tap_count > 0);
         // The sun: one view covering the frame (0x511D48 is behind the same player-count test), with its texture.
@@ -3722,40 +3893,14 @@ impl Renderer {
             None => (scene_out, None),
         };
         let depth = &targets.depth;
-        let uniform = FrameUniform {
-            // GU-181: the frame's 16-bit Z (`zbuf::frame_depth`: LessEqual on the stored value is GEQUAL on the GS Z).
-            view_proj: zbuf::frame_depth(frame.view_proj).to_cols_array(),
-            sky_view_proj: zbuf::frame_depth(frame.sky_view_proj).to_cols_array(),
-            // w: the sky hat's base colour factor (vs_sky).
-            camera_pos: frame.camera_pos.extend(frame.sky_base).to_array(),
-            // w: the main view's sky alpha (vs_sky).
-            fog_color: [frame.fog_color[0], frame.fog_color[1], frame.fog_color[2], SKY_ALPHA],
-            fog: [frame.fog_start, frame.fog_end, frame.fog_max, (frame.fog_max > 0.0) as u32 as f32],
-            color_filter: frame.color_filter,
-            // z: 1 when this view drew the environment map (the `__envmap__` passes are drawn).
-            // w: the view, which picks the props' fade (`set_view_fades`).
-            time: [frame.time, if self.ps2_mips { ps2_lod_offset(single) } else { 0.0 }, frame.env_map.is_some() as u32 as f32, view.min(FADE_VIEWS - 1) as f32],
-            // zw: the view's size in pixels (the AA1 edge draw's screen distances, `vs_aa1_edge`).
-            view: {
-                let [w, h] = viewport.map_or([targets.size.0 as f32, targets.size.1 as f32], |v| [v[2], v[3]]);
-                // y: the last HUD draw left the arrow's rig with a full ambient (GU-182).
-                let full = frame.overlay_rig.is_some_and(|(_, _, a)| a.iter().all(|&c| c >= 1.0));
-                [rider::fov_factor(frame.fov), full as u32 as f32, w, h]
-            },
-            picture: [1.0 / frame.picture, 0.0, 0.0, 0.0],
-            car_rig: rig_rows(frame.car_rig),
-            object_rigs: self.object_rigs,
-            car_dent: std::array::from_fn(|r| {
-                let t = &frame.car_dent[r / 4];
-                let k = (r % 4) * 4;
-                [t[k], t[k + 1], t[k + 2], t[k + 3]]
-            }),
-        };
+        let [w, h] = viewport.map_or([targets.size.0 as f32, targets.size.1 as f32], |v| [v[2], v[3]]);
+        let bias = targets.dlss.as_ref().map_or(0.0, |d| (targets.size.0 as f32 / d.size.0 as f32).log2() - 1.0);
+        let uniform = self.frame_uniform(frame, [w, h], view, single, offset, bias);
         queue.write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&uniform));
-        let overlay = frame.overlay_view_proj.filter(|_| self.models.iter().any(|m| m.visible && m.overlay));
+        let overlay = frame.overlay_view_proj.filter(|_| targets.dlss.is_none()).filter(|_| self.models.iter().any(|m| m.visible && m.overlay));
         if let Some(vp) = overlay {
             // No fog; the overlay's own rig (or none): the overlay models are drawn as their materials say.
-            let u = FrameUniform { view_proj: zbuf::frame_depth(vp).to_cols_array(), fog: [0.0, 1.0, 0.0, 0.0], car_rig: rig_rows(frame.overlay_rig), ..uniform };
+            let u = overlay_uniform(uniform, frame, vp);
             queue.write_buffer(&self.overlay_buffer, 0, bytemuck::bytes_of(&u));
         }
         // Split views: the game clears only each view's own rectangle with its clear colour (FUN_005116C0 →
@@ -3979,7 +4124,7 @@ impl Renderer {
         let draw_layers = |pass: &mut wgpu::RenderPass<'_>, stage: u8| {
             for (k, layer) in self.dynamic.iter().enumerate() {
                 let site = layer_stage(DynLayerId(k), self.debris, layer.stage());
-                if site == stage && layer.view.is_none_or(|v| v == view) && !self.effects.contains(&Effect::Layer(DynLayerId(k))) {
+                if site == stage && !(layer.loose && targets.dlss.is_some()) && layer.view.is_none_or(|v| v == view) && !self.effects.contains(&Effect::Layer(DynLayerId(k))) {
                     draw_layer(pass, layer, true);
                 }
             }
@@ -4221,9 +4366,10 @@ impl Renderer {
             // second mesh mirrored (FUN_0025C1E8 with its mirror flag, fog off, no z write, colour mask 0xF); then the
             // phase's renderers (the additive slot) and the road reflection list (FUN_00253F48).
             let u = FrameUniform {
-                view_proj: zbuf::frame_depth(fbglow::phase4_camera(frame.view_proj)).to_cols_array(),
-                sky_view_proj: zbuf::frame_depth(fbglow::phase4_camera(fbglow::reflection_sky(frame.sky_view_proj))).to_cols_array(),
+                view_proj: zbuf::frame_depth(fbglow::phase4_camera(steady.view_proj)).to_cols_array(),
+                sky_view_proj: zbuf::frame_depth(fbglow::phase4_camera(fbglow::reflection_sky(steady.sky_view_proj))).to_cols_array(),
                 fog_color: [uniform.fog_color[0], uniform.fog_color[1], uniform.fog_color[2], 1.0],
+                picture: [uniform.picture[0], 0.0, 0.0, 0.0],
                 ..uniform
             };
             queue.write_buffer(&self.reflect.buffer, 0, bytemuck::bytes_of(&u));
@@ -4549,7 +4695,7 @@ impl Renderer {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            self.trails.strips(queue, &mut pass, t);
+            self.trails.strips(queue, &mut pass, t, offset);
             pass.set_bind_group(0, &self.camera_group, &[]);
         }
         if let Some((s, glow_group)) = &sun {
@@ -4664,46 +4810,185 @@ impl Renderer {
         }
         let total = drawn;
         drop(pass);
+        if let (Some(d), Some(t)) = (&self.dlss, &targets.dlss) {
+            let now = motion::Camera::of(steady);
+            let before = t.cameras.borrow()[0].get(view).copied().filter(|_| t.follows.get()).unwrap_or(now);
+            let models = self.models.iter().filter(|m| m.visible && !m.overlay);
+            d.motion.run(device, queue, &mut encoder, &t.motion, models, &now, &before, offset, viewport, view, uniform.car_dent, self.frame.get());
+        }
         if overlay.is_some() {
+            self.draw_overlay(&mut encoder, (color, resolve_target), depth, frame.time, viewport, last);
+        }
+        queue.submit([encoder.finish()]);
+        total
+    }
+
+    /// The frame values of view `view`, `w` x `h` pixels, moved by `offset` (clip units) with its textures' levels moved
+    /// by `bias`.
+    fn frame_uniform(&self, frame: &Frame, [w, h]: [f32; 2], view: usize, single: bool, offset: [f32; 2], bias: f32) -> FrameUniform {
+        FrameUniform {
+            // GU-181: the frame's 16-bit Z (`zbuf::frame_depth`: LessEqual on the stored value is GEQUAL on the GS Z).
+            view_proj: zbuf::frame_depth(frame.view_proj).to_cols_array(),
+            sky_view_proj: zbuf::frame_depth(frame.sky_view_proj).to_cols_array(),
+            // w: the sky hat's base colour factor (vs_sky).
+            camera_pos: frame.camera_pos.extend(frame.sky_base).to_array(),
+            // w: the main view's sky alpha (vs_sky).
+            fog_color: [frame.fog_color[0], frame.fog_color[1], frame.fog_color[2], SKY_ALPHA],
+            fog: [frame.fog_start, frame.fog_end, frame.fog_max, (frame.fog_max > 0.0) as u32 as f32],
+            color_filter: frame.color_filter,
+            // z: 1 when this view drew the environment map (the `__envmap__` passes are drawn).
+            // w: the view, which picks the props' fade (`set_view_fades`).
+            time: [frame.time, if self.ps2_mips { ps2_lod_offset(single) } else { 0.0 }, frame.env_map.is_some() as u32 as f32, view.min(FADE_VIEWS - 1) as f32],
+            // zw: the view's size in pixels (the AA1 edge draw's screen distances, `vs_aa1_edge`).
+            view: {
+                // y: the last HUD draw left the arrow's rig with a full ambient (GU-182).
+                let full = frame.overlay_rig.is_some_and(|(_, _, a)| a.iter().all(|&c| c >= 1.0));
+                [rider::fov_factor(frame.fov), full as u32 as f32, w, h]
+            },
+            picture: [1.0 / frame.picture, offset[0], offset[1], bias],
+            car_rig: rig_rows(frame.car_rig),
+            object_rigs: self.object_rigs,
+            car_dent: std::array::from_fn(|r| {
+                let t = &frame.car_dent[r / 4];
+                let k = (r % 4) * 4;
+                [t[k], t[k + 1], t[k + 2], t[k + 3]]
+            }),
+        }
+    }
+
+    /// The overlay models (`Frame::overlay_view_proj`) over the frame, with `overlay_buffer` written.
+    fn draw_overlay(&self, encoder: &mut wgpu::CommandEncoder, (color, resolve_target): (&wgpu::TextureView, Option<&wgpu::TextureView>), depth: &wgpu::TextureView, time: f32, viewport: Option<[f32; 4]>, last: bool) {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("overlay"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: color,
+                depth_slice: None,
+                resolve_target,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: if resolve_target.is_some() && last { wgpu::StoreOp::Discard } else { wgpu::StoreOp::Store } },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: depth,
+                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Discard }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        if let Some([x, y, w, h]) = viewport {
+            pass.set_viewport(x, y, w, h, 0.0, 1.0);
+            pass.set_scissor_rect(x as u32, y as u32, w as u32, h as u32);
+        }
+        pass.set_bind_group(0, &self.overlay_group, &[]);
+        let p = &self.pipelines;
+        for (step, pipeline) in [(Pass::Opaque, &p.opaque), (Pass::Default, &p.blend_pass), (Pass::Additive, &p.additive), (Pass::Translucent, &p.translucent)] {
+            pass.set_pipeline(pipeline);
+            for model in self.models.iter().filter(|m| m.visible && m.overlay) {
+                pass.set_vertex_buffer(1, model.instance_buffer.slice(..));
+                for batch in model.batches.iter().filter(|b| b.pass == step) {
+                    let prim = &model.primitives[batch.primitive];
+                    pass.set_bind_group(1, model.group(prim.material, time), &[]);
+                    pass.set_vertex_buffer(0, prim.vertices.slice(..));
+                    pass.set_index_buffer(prim.indices.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.draw_indexed(0..prim.index_count, 0, batch.instances.clone());
+                }
+            }
+        }
+    }
+
+    /// The layers of `set_loose` over the upscaled frame.
+    fn draw_loose(&self, device: &wgpu::Device, queue: &wgpu::Queue, targets: &Targets, d: &DlssTargets, views: &[(Frame, Option<[f32; 4]>)]) {
+        let layers = |view: usize| self.dynamic.iter().filter(move |l| l.loose && 0 < l.index_count && l.view.is_none_or(|v| v == view));
+        let [x, y] = d.jitter(targets.size);
+        let sizes = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("loose"), contents: bytemuck::cast_slice(&[x, y, d.size.0 as f32, d.size.1 as f32]), usage: wgpu::BufferUsages::UNIFORM });
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("loose"),
+            layout: &self.loose_layout,
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&d.motion.depth) }, wgpu::BindGroupEntry { binding: 1, resource: sizes.as_entire_binding() }],
+        });
+        for (k, (frame, rect)) in views.iter().enumerate().filter(|&(k, _)| layers(k).next().is_some()) {
+            let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("past the upscale") });
+            let (w, h) = (d.size.0 as f32, d.size.1 as f32);
+            let [x, y, w, h] = rect.map_or([0.0, 0.0, w, h], |[x, y, rw, rh]| [x * w, y * h, rw * w, rh * h]);
+            let uniform = self.frame_uniform(frame, [w, h], k, views.len() == 1, [0.0; 2], 0.0);
+            queue.write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&uniform));
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("overlay"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: color,
-                    depth_slice: None,
-                    resolve_target,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: if resolve_target.is_some() && last { wgpu::StoreOp::Discard } else { wgpu::StoreOp::Store } },
-                })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: depth,
-                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Discard }),
-                    stencil_ops: None,
-                }),
+                label: Some("past the upscale"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &d.output, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store } })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment { view: &d.overlay_depth, depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Discard }), stencil_ops: None }),
                 timestamp_writes: None,
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            if let Some([x, y, w, h]) = viewport {
-                pass.set_viewport(x, y, w, h, 0.0, 1.0);
-                pass.set_scissor_rect(x as u32, y as u32, w as u32, h as u32);
+            pass.set_viewport(x, y, w, h, 0.0, 1.0);
+            pass.set_scissor_rect(x as u32, y as u32, w as u32, h as u32);
+            pass.set_bind_group(0, &self.camera_group, &[]);
+            pass.set_bind_group(2, &group, &[]);
+            for l in layers(k) {
+                let (Some(vertices), Some(indices)) = (&l.vertices, &l.indices) else { continue };
+                pass.set_pipeline(match l.kind {
+                    DynKind::Blend => &self.pipelines.loose[0],
+                    DynKind::BlendUnfogged => &self.pipelines.loose[1],
+                    DynKind::Additive => &self.pipelines.loose[2],
+                    DynKind::AdditiveUnfogged => &self.pipelines.loose[3],
+                    _ => continue,
+                });
+                pass.set_bind_group(1, &l.group, &[]);
+                pass.set_vertex_buffer(0, vertices.slice(..));
+                pass.set_vertex_buffer(1, l.identity.slice(..));
+                pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..l.index_count, 0, 0..1);
             }
-            pass.set_bind_group(0, &self.overlay_group, &[]);
-            let p = &self.pipelines;
-            for (step, pipeline) in [(Pass::Opaque, &p.opaque), (Pass::Default, &p.blend_pass), (Pass::Additive, &p.additive), (Pass::Translucent, &p.translucent)] {
-                pass.set_pipeline(pipeline);
-                for model in self.models.iter().filter(|m| m.visible && m.overlay) {
-                    pass.set_vertex_buffer(1, model.instance_buffer.slice(..));
-                    for batch in model.batches.iter().filter(|b| b.pass == step) {
-                        let prim = &model.primitives[batch.primitive];
-                        pass.set_bind_group(1, model.group(prim.material, frame.time), &[]);
-                        pass.set_vertex_buffer(0, prim.vertices.slice(..));
-                        pass.set_index_buffer(prim.indices.slice(..), wgpu::IndexFormat::Uint32);
-                        pass.draw_indexed(0..prim.index_count, 0, batch.instances.clone());
-                    }
-                }
+            drop(pass);
+            queue.submit([encoder.finish()]);
+        }
+    }
+
+    /// The finished scene through DLSS into its output, and the overlay models over that: they have their own camera, so
+    /// they are drawn at the output's size, past the upscale.
+    fn upscale(&self, device: &wgpu::Device, queue: &wgpu::Queue, scene: &wgpu::TextureView, targets: &Targets, d: &DlssTargets, views: &[(Frame, Option<[f32; 4]>)]) {
+        let Some(dlss) = &self.dlss else { return };
+        let mut feature = d.feature.borrow_mut();
+        if feature.is_none() {
+            // wgpu does not see DLSS write the output, and clears a texture it holds for unwritten at its first use.
+            let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("DLSS output") });
+            encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("DLSS output"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &d.output, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store } })],
+                ..Default::default()
+            });
+            queue.submit([encoder.finish()]);
+            *feature = dlss.sdk.feature(queue, targets.size, d.size, d.mode).map_err(|e| log::error!("DLSS: {e}")).ok();
+        }
+        let now = std::time::Instant::now();
+        let ms = d.last.replace(Some(now)).map_or(0.0, |t| (now - t).as_secs_f32() * 1000.0);
+        if let Some(f) = &*feature {
+            let inputs = mc3_dlss::Inputs {
+                color: scene,
+                depth: &d.motion.depth,
+                motion: &d.motion.motion,
+                output: &d.output,
+                jitter: d.jitter(targets.size),
+                reset: !d.follows.get(),
+                frame_ms: ms.min(200.0),
+            };
+            if let Err(e) = f.evaluate(queue, &inputs) {
+                log::error!("DLSS: {e}");
             }
         }
-        queue.submit([encoder.finish()]);
-        total
+        self.draw_loose(device, queue, targets, d, views);
+        d.count.set(d.count.get().wrapping_add(1));
+        let overlay = self.models.iter().any(|m| m.visible && m.overlay);
+        for (k, (frame, rect)) in views.iter().enumerate().filter(|_| overlay) {
+            let Some(vp) = frame.overlay_view_proj else { continue };
+            let (w, h) = (d.size.0 as f32, d.size.1 as f32);
+            let viewport = rect.map(|[x, y, rw, rh]| [x * w, y * h, rw * w, rh * h]);
+            let uniform = self.frame_uniform(frame, viewport.map_or([w, h], |v| [v[2], v[3]]), k, views.len() == 1, [0.0; 2], 0.0);
+            queue.write_buffer(&self.overlay_buffer, 0, bytemuck::bytes_of(&overlay_uniform(uniform, frame, vp)));
+            let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("overlay") });
+            self.draw_overlay(&mut encoder, (&d.output, None), &d.overlay_depth, frame.time, viewport, true);
+            queue.submit([encoder.finish()]);
+        }
     }
 
     /// A car's paint map with its lights and with the view's environment map over it (paint.wgsl).

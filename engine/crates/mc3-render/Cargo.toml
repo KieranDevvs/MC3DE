@@ -7,6 +7,8 @@ license.workspace = true
 [dependencies]
 anyhow = "1.0.105"
 bytemuck = { version = "1.25.2", features = ["derive"] }
-glam = "0.33"
+glam = { version = "0.33", features = ["bytemuck"] }
+log = "0.4.35"
 mc3-assets = { version = "0.1.0", path = "../mc3-assets" }
+mc3-dlss = { version = "0.1.0", path = "../mc3-dlss" }
 wgpu = "30.0.2"

@@ -228,7 +228,8 @@ impl EnhancePipelines {
         }
     }
 
-    pub fn targets(&self, device: &wgpu::Device, options: &Enhance, scene: &wgpu::TextureView, depth: &wgpu::TextureView, size: (u32, u32)) -> EnhanceTargets {
+    /// `picture` and its size: what the post pass reads, the scene itself or DLSS's output.
+    pub fn targets(&self, device: &wgpu::Device, options: &Enhance, scene: &wgpu::TextureView, depth: &wgpu::TextureView, size: (u32, u32), (picture, picture_size): (&wgpu::TextureView, (u32, u32))) -> EnhanceTargets {
         let buffer = device.create_buffer(&wgpu::BufferDescriptor { label: Some("enhance"), size: std::mem::size_of::<Uniform>() as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let group = |color: &wgpu::TextureView, linear: &wgpu::TextureView, input: &wgpu::TextureView| {
             device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -244,7 +245,7 @@ impl EnhancePipelines {
             })
         };
         let bloom = (0 < options.bloom).then(|| {
-            let mut s = size;
+            let mut s = picture_size;
             let levels = (0..LEVELS)
                 .map(|_| {
                     s = (s.0.div_ceil(2), s.1.div_ceil(2));
@@ -253,7 +254,7 @@ impl EnhancePipelines {
                     (v, g)
                 })
                 .collect();
-            (group(scene, &self.black, &self.black), levels)
+            (group(picture, &self.black, &self.black), levels)
         });
         let scene = options.scene().then(|| {
             let linear = target(device, "view depth", size, LINEAR);
